@@ -205,6 +205,9 @@ Stage 8 game test (SnowRunner, 8BitDo dongle, `deadzone = 0`): `factor = 0.3` ga
 and the vehicle, `factor = 0.4` gave slowed response. The game's dead zone lies between 0.3 and 0.4 of the
 stick range.
 
+Stage 9 game test (SnowRunner, BIGBIG WON dongle): with `deadzone` set, the scaled stick speed reaches the
+game.
+
 ## 7. State change transition
 
 A state change is a master switch change, a swap toggle change while the master switch is on, or a profile
