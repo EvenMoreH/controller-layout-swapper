@@ -42,17 +42,17 @@ profile directory that cannot be created or written, an invalid command line, or
 
 ### Screen
 
-The screen shows the controller, the profile (name, file, `★ default`, the profile switch in large block
-letters, the on-load flag, `● unsaved`), the stick speed and the swaps in panels, and the last message (`✔`
+The screen shows the controller, the profile (name, file, `★ default`, the on-load flag, `● unsaved`), the
+profile switch in large block letters, the stick speed and the swaps in panels, and the last message (`✔`
 done, `✖` error). The profile list and the prompts open as boxes in the middle.
 
 | Terminal size | Layout |
 |---|---|
-| 80 × 20 cells or more | the panels on the left, all keys in the `Controls` panel on the right |
-| 44 × 19 cells or more | the panels in one column, one line of keys; `?` shows all keys in a box |
+| 80 × 18 cells or more | the panels on the left, all keys in the `Controls` panel on the right |
+| 48 × 17 cells or more | the panels without the `Controls` panel, one line of keys; `?` shows all keys in a box |
 | smaller | the terminal size and the size needed |
 
-The text size is the font size of the terminal: a larger font gives fewer cells, and below 80 × 20 the compact
+The text size is the font size of the terminal: a larger font gives fewer cells, and below 80 × 18 the compact
 layout is shown. With `NO_COLOR` set to a non-empty value, the screen uses bold, dim and reverse text instead
 of colors.
 

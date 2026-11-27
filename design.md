@@ -598,21 +598,21 @@ Wide layout at 80 × 24:
 
 ```
  Controller Layout Swapper   ● 8BitDo Ultimate 2C Wireless…  /dev/input/event28
-╭─ Profile ────────────────────────────────────╮╭─ Controls ───────────────────╮
-│ One-hand (right)                   ★ default ││ space    switch on/off       │
-│ one-hand-right.toml                          ││ L3+R3    switch, hold 1.0 s  │
-│ Switch       █▀█ █▄ █                        ││ 1-9      swap on/off         │
-│              █▄█ █ ▀█                        ││ s        stick speed on/off  │
-│ On at load   ON                    ● unsaved ││ z x      left speed - +      │
-╰──────────────────────────────────────────────╯│ c v      right speed - +     │
-╭─ Stick speed ─────────────────────────── ON ─╮│ Z X      left dead zone - +  │
-│ Left   1.00  █████░░░░░  dead zone 0.00      ││ C V      right dead zone - + │
-│ Right  0.60  ███░░░░░░░  dead zone 0.25      ││ o        on at load on/off   │
-╰──────────────────────────────────────────────╯│ w        save profile        │
-╭─ Swaps ──────────────────────────────────────╮│ r        reload profile      │
-│ 1 ■ Sticks            2 ■ LT / RB            ││ p        profiles            │
-│ 3 □ LB / RT                                  ││ q        quit                │
-╰──────────────────────────────────────────────╯╰──────────────────────────────╯
+╭─ Profile ──────────────────╮╭─ Switch ───────╮╭─ Controls ───────────────────╮
+│ One-hand (right) ★ default ││   ▄▀▀▄ █▄ █    ││ space    switch on/off       │
+│ one-hand-right.toml        ││   █  █ █▀▄█    ││ L3+R3    switch, hold 1.0 s  │
+│ On at load   ON  ● unsaved ││   ▀▄▄▀ █ ▀█    ││ 1-9      swap on/off         │
+╰────────────────────────────╯╰────────────────╯│ s        stick speed on/off  │
+╭─ Stick speed ─────────────────────────── ON ─╮│ z x      left speed - +      │
+│ Left   1.00  █████░░░░░  dead zone 0.00      ││ c v      right speed - +     │
+│ Right  0.60  ███░░░░░░░  dead zone 0.25      ││ Z X      left dead zone - +  │
+╰──────────────────────────────────────────────╯│ C V      right dead zone - + │
+╭─ Swaps ──────────────────────────────────────╮│ o        on at load on/off   │
+│ 1 ■ Sticks            2 ■ LT / RB            ││ w        save profile        │
+│ 3 □ LB / RT                                  ││ r        reload profile      │
+╰──────────────────────────────────────────────╯│ p        profiles            │
+                                                │ q        quit                │
+                                                ╰──────────────────────────────╯
 
 
 
@@ -623,24 +623,22 @@ Wide layout at 80 × 24:
  ✔ Profile saved: /p/one-hand-right.toml
 ```
 
-Compact layout at 44 × 19, master switch off:
+Compact layout at 48 × 17, master switch off:
 
 ```
- ● 8BitDo Ultimate 2C…  /dev/input/event28
-╭─ Profile ────────────────────────────────╮
-│ One-hand (right)               ★ default │
-│ one-hand-right.toml                      │
-│ Switch       █▀█ █▀▀ █▀▀                 │
-│              █▄█ █▀  █▀                  │
-│ On at load   ON                ● unsaved │
-╰──────────────────────────────────────────╯
-╭─ Stick speed ─────────────────────── ON ─╮
-│ Left   1.00  █████░░░░░  dead zone 0.00  │
-│ Right  0.60  ███░░░░░░░  dead zone 0.25  │
-╰──────────────────────────────────────────╯
-╭─ Swaps ──────────────────── not applied ─╮
-│ 1 ■ Sticks   2 ■ LT / RB  3 □ LB / RT    │
-╰──────────────────────────────────────────╯
+ ● 8BitDo Ultimate 2C Wire…  /dev/input/event28
+╭─ Profile ──────────────────╮╭─ Switch ───────╮
+│ One-hand (right) ★ default ││ ▄▀▀▄ █▀▀▀ █▀▀▀ │
+│ one-hand-right.toml        ││ █  █ █▀▀  █▀▀  │
+│ On at load   ON  ● unsaved ││ ▀▄▄▀ █    █    │
+╰────────────────────────────╯╰────────────────╯
+╭─ Stick speed ─────────────────────────── ON ─╮
+│ Left   1.00  █████░░░░░  dead zone 0.00      │
+│ Right  0.60  ███░░░░░░░  dead zone 0.25      │
+╰──────────────────────────────────────────────╯
+╭─ Swaps ──────────────────────── not applied ─╮
+│ 1 ■ Sticks    2 ■ LT / RB   3 □ LB / RT      │
+╰──────────────────────────────────────────────╯
 
 
  ✔ Profile saved: /p/one-hand-right.toml
@@ -650,30 +648,30 @@ Compact layout at 44 × 19, master switch off:
 Profile list over the wide layout:
 
 ```
-╰──────────────────────────────────────────────╯│ c v      right speed - +     │
-╭─ S╭─ Profiles ───────────────────────────────────────────────────────────╮+  │
-│ Le│   B                       b.toml                  ★ default          │ + │
-│ Ri│   ! broken.toml           /p/broken.toml: invalid TOML               │   │
-╰───│ ▶ One-hand (right)        one-hand-right.toml     active             │   │
-╭─ S├──────────────────────────────────────────────────────────────────────┤   │
-│ 1 │ Enter load  d default  n new  r rename  x delete  Esc close          │   │
-│ 3 ╰──────────────────────────────────────────────────────────────────────╯   │
-╰──────────────────────────────────────────────╯╰──────────────────────────────╯
+│ Left   1.00  █████░░░░░  dead zone 0.00      ││ c v      right speed - +     │
+│ Ri╭─ Profiles ───────────────────────────────────────────────────────────╮+  │
+╰───│   B                       b.toml                  ★ default          │ + │
+╭─ S│   ! broken.toml           /p/broken.toml: invalid TOML               │   │
+│ 1 │ ▶ One-hand (right)        one-hand-right.toml     active             │   │
+│ 3 ├──────────────────────────────────────────────────────────────────────┤   │
+╰───│ Enter load  d default  n new  r rename  x delete  Esc close          │   │
+    ╰──────────────────────────────────────────────────────────────────────╯   │
+                                                ╰──────────────────────────────╯
 ```
 
 Profile list over the compact layout:
 
 ```
-│ Switch       █▀█ █▄ █                    │
-│   ╭─ Profiles ───────────────────────╮   │
-│ On│   B                            ★ │ed │
-╰───│   ! broken.toml  /p/broken.toml… │───╯
-╭─ S│ ▶ One-hand (right)        active │N ─╮
-│ Le├──────────────────────────────────┤0  │
-│ Ri│ Enter load  d default  n new     │5  │
-╰───│ r rename  x delete  Esc close    │───╯
-╭─ S╰──────────────────────────────────╯───╮
-│ 1 ■ Sticks   2 ■ LT / RB  3 □ LB / RT    │
+│ one-hand-right.toml        ││   █  █ █▀▄█    │
+│ On╭─ Profiles ───────────────────────────╮   │
+╰───│   B                                ★ │───╯
+╭─ S│   ! broken.toml  /p/broken.toml: in… │N ─╮
+│ Le│ ▶ One-hand (right)            active │   │
+│ Ri├──────────────────────────────────────┤   │
+╰───│ Enter load  d default  n new         │───╯
+╭─ S│ r rename  x delete  Esc close        │───╮
+│ 1 ╰──────────────────────────────────────╯   │
+╰──────────────────────────────────────────────╯
 ```
 
 Wide layout, rows from the top (L = `width − 32`, the left column width):

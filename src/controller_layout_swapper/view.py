@@ -23,9 +23,9 @@ from controller_layout_swapper.app import (
 from controller_layout_swapper.profile import SpeedSettings
 
 WIDE_MIN_WIDTH = 80
-WIDE_MIN_HEIGHT = 20
-MIN_WIDTH = 44
-MIN_HEIGHT = 19
+WIDE_MIN_HEIGHT = 18
+MIN_WIDTH = 48
+MIN_HEIGHT = 17
 TITLE = "Controller Layout Swapper"
 ELLIPSIS = "…"
 TIMES = "\N{MULTIPLICATION SIGN}"
@@ -33,7 +33,8 @@ EN_DASH = "\N{EN DASH}"
 HEADER_RIGHT_START = 28
 HEADER_NAME_MIN = 8
 CONTROLS_WIDTH = 32
-PROFILE_HEIGHT = 7
+SWITCH_WIDTH = 18
+PROFILE_HEIGHT = 5
 SPEED_HEIGHT = 4
 VALUE_COLUMN = 13
 FACTOR_COLUMN = 7
@@ -57,10 +58,10 @@ UNSAVED_MARK = "● unsaved"
 
 type Part = tuple[str, Style]
 
-BIG_LETTERS: Mapping[str, tuple[str, str]] = {
-    "O": ("█▀█", "█▄█"),
-    "N": ("█▄ █", "█ ▀█"),
-    "F": ("█▀▀", "█▀ "),
+BIG_LETTERS: Mapping[str, tuple[str, str, str]] = {
+    "O": ("▄▀▀▄", "█  █", "▀▄▄▀"),
+    "N": ("█▄ █", "█▀▄█", "█ ▀█"),
+    "F": ("█▀▀▀", "█▀▀ ", "█   "),
 }
 COMPACT_KEYS = (
     ("space", "switch"),
@@ -107,10 +108,11 @@ class Span:
 type Row = tuple[Span, ...]
 
 
-def big_text(text: str) -> tuple[str, str]:
-    """The 2 rows of ``text`` in block letters; ``text`` has the letters O, N and F."""
+def big_text(text: str) -> tuple[str, str, str]:
+    """The 3 rows of ``text`` in block letters; ``text`` has the letters O, N and F."""
     letters = [BIG_LETTERS[letter] for letter in text]
-    return (" ".join(top for top, _ in letters), " ".join(bottom for _, bottom in letters))
+    first, second, third = (" ".join(rows[index] for rows in letters) for index in range(3))
+    return first, second, third
 
 
 def controls(hold_ms: int) -> tuple[tuple[str, str], ...]:
@@ -315,9 +317,12 @@ def _compact_screen(canvas: _Canvas, model: ScreenModel) -> None:
 
 
 def _panels(canvas: _Canvas, model: ScreenModel, width: int, swap_columns: int) -> None:
-    """The Profile, Stick speed and Swaps panels from row 1, ``width`` cells wide."""
-    _frame(canvas, 1, 0, (width, PROFILE_HEIGHT), "Profile")
-    _profile_panel(canvas, 2, 2, width - 4, model)
+    """The Profile and Switch panels, then the Stick speed and Swaps panels, from row 1, ``width`` cells wide."""
+    profile_width = width - SWITCH_WIDTH
+    _frame(canvas, 1, 0, (profile_width, PROFILE_HEIGHT), "Profile")
+    _profile_panel(canvas, 2, 2, profile_width - 4, model)
+    _frame(canvas, 1, profile_width, (SWITCH_WIDTH, PROFILE_HEIGHT), "Switch")
+    _switch_panel(canvas, 2, profile_width + 2, master=model.master)
     speed_row = 1 + PROFILE_HEIGHT
     speed = ("ON", Style.ON) if model.speed.enabled else ("OFF", Style.OFF)
     _frame(canvas, speed_row, 0, (width, SPEED_HEIGHT), "Stick speed", speed)
@@ -365,15 +370,19 @@ def _profile_panel(canvas: _Canvas, row: int, col: int, width: int, model: Scree
         if model.default:
             canvas.put(row, col + width - cell_width(DEFAULT_MARK), DEFAULT_MARK, Style.WARN)
         canvas.put(row + 1, col, _fit(model.profile_file, width), Style.DIM)
-    canvas.put(row + 2, col, "Switch", Style.NORMAL)
-    state, style = ("ON", Style.ON) if model.master else ("OFF", Style.OFF)
-    for offset, letters in enumerate(big_text(state)):
-        canvas.put(row + 2 + offset, col + VALUE_COLUMN, letters, style)
-    canvas.put(row + 4, col, "On at load", Style.NORMAL)
+    canvas.put(row + 2, col, "On at load", Style.NORMAL)
     on_load = ("ON", Style.ON) if model.on_load else ("OFF", Style.OFF)
-    canvas.put(row + 4, col + VALUE_COLUMN, *on_load)
+    canvas.put(row + 2, col + VALUE_COLUMN, *on_load)
     if model.unsaved:
-        canvas.put(row + 4, col + width - cell_width(UNSAVED_MARK), UNSAVED_MARK, Style.WARN)
+        canvas.put(row + 2, col + width - cell_width(UNSAVED_MARK), UNSAVED_MARK, Style.WARN)
+
+
+def _switch_panel(canvas: _Canvas, row: int, col: int, *, master: bool) -> None:
+    state, style = ("ON", Style.ON) if master else ("OFF", Style.OFF)
+    letters = big_text(state)
+    start = col + (SWITCH_WIDTH - 4 - cell_width(letters[0])) // 2
+    for offset, text in enumerate(letters):
+        canvas.put(row + offset, start, text, style)
 
 
 def _speed_panel(canvas: _Canvas, row: int, col: int, speed: SpeedSettings) -> None:

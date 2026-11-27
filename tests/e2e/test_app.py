@@ -36,6 +36,7 @@ from tests.unit.test_view import (
     entry_row,
     left,
     top,
+    upper,
 )
 
 STARTUP_S = 5.0
@@ -371,13 +372,7 @@ CONTROLS_A = (
     + [bottom(32)]
 )
 SCREEN_LEFT = [
-    top("Profile", 48),
-    left("A" + " " * 34 + "★ default"),
-    left("a.toml"),
-    left("Switch" + " " * 7 + BIG_ON[0]),
-    left(" " * 13 + BIG_ON[1]),
-    left("On at load   ON"),
-    bottom(48),
+    *upper(["A" + " " * 16 + "★ default", "a.toml", "On at load   ON"], BIG_ON),
     top("Stick speed", 48, "OFF"),
     left("Left   1.00  " + "█" * 5 + "░" * 5 + "  dead zone 0.00"),
     left("Right  1.00  " + "█" * 5 + "░" * 5 + "  dead zone 0.00"),
@@ -385,6 +380,8 @@ SCREEN_LEFT = [
     top("Swaps", 48),
     left("1 ■ Bumpers"),
     bottom(48),
+    " " * 48,
+    " " * 48,
     " " * 48,
 ]
 SCREEN_PANELS = [left_row + right for left_row, right in zip(SCREEN_LEFT, CONTROLS_A, strict=True)]
@@ -418,7 +415,7 @@ def test_the_screen_shows_the_panels_in_colors_and_the_profile_list_box(
         assert lines[23].startswith(" ✔ Controller connected: controller-layout-swapper")
         title = reader.screen.buffer[0][1]
         assert (title.data, title.fg, title.bold) == ("C", "cyan", True)
-        letter = reader.screen.buffer[4][15]
+        letter = reader.screen.buffer[3][34]
         assert (letter.data, letter.fg, letter.bg, letter.bold) == ("█", "green", "default", True)
 
         terminal.type("p")
@@ -463,7 +460,7 @@ def test_no_color_draws_with_attributes_only(tmp_path: Path, source_pad: UInput)
         reader = ScreenReader(terminal)
         lines = reader.wait_for(connected, time.monotonic() + STARTUP_S)
         assert lines[1:16] == SCREEN_PANELS
-        letter = reader.screen.buffer[4][15]
+        letter = reader.screen.buffer[3][34]
         assert (letter.data, letter.fg, letter.bold, letter.reverse) == (
             "█",
             "default",
@@ -485,7 +482,7 @@ def test_a_resize_redraws_the_screen_at_the_new_size(tmp_path: Path, source_pad:
         reader.resize(100, 30)
         process.send_signal(signal.SIGWINCH)
         lines = reader.wait_for(
-            lambda lines: lines[1] == top("Profile", 68) + top("Controls", 32),
+            lambda lines: lines[1] == top("Profile", 50) + top("Switch", 18) + top("Controls", 32),
             time.monotonic() + STARTUP_S,
         )
         assert lines[0].endswith(f"  {source_path} ")
@@ -496,16 +493,16 @@ def test_a_resize_redraws_the_screen_at_the_new_size(tmp_path: Path, source_pad:
         lines = reader.wait_for(
             lambda lines: lines[19] == COMPACT_KEYS.ljust(60), time.monotonic() + STARTUP_S
         )
-        assert lines[1] == top("Profile", 60)
+        assert lines[1] == top("Profile", 42) + top("Switch", 18)
         assert lines[18].startswith(" ✔ Controller connected: controller-layout-swapper")
-        terminal.resize(42, 20)
-        reader.resize(42, 20)
+        terminal.resize(46, 20)
+        reader.resize(46, 20)
         process.send_signal(signal.SIGWINCH)
         lines = reader.wait_for(
             lambda lines: "Terminal too small" in lines[10], time.monotonic() + STARTUP_S
         )
         assert lines[10] == (
-            "Terminal too small: 42 \N{MULTIPLICATION SIGN} 20, needs 44 \N{MULTIPLICATION SIGN} 19"
+            "  Terminal too small: 46 \N{MULTIPLICATION SIGN} 20, needs 48 \N{MULTIPLICATION SIGN} 17  "
         )
         terminal.type("q")
         assert process.wait(timeout=STARTUP_S) == 0
