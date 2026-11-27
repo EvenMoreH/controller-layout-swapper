@@ -114,6 +114,7 @@
 | Q16 | Switch with unsaved changes | prompt: `w` save and switch, `n` discard and switch, Esc stay |
 | Q17 | Profile files | `profiles/*.toml` and `settings.toml`; the earlier `profile.toml` moves into `profiles/` |
 | Q18 | New profile | copy of the active profile from the TUI with a typed name |
+| Q19 | Rename and delete | in the TUI; rename changes `name` and the file name; delete moves the file to the XDG trash; the active profile cannot be deleted |
 
 ## Needs hardware
 

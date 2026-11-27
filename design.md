@@ -412,6 +412,18 @@ previous profile file is not changed.
 Default profile (`d` in the profile list): `default_profile` of `settings.toml` is set to the selected file
 (tomlkit; other content kept; the file is created when missing).
 
+Rename (`r` in the profile list): the name entry opens with the current name. Enter writes the new `name`
+into the file (comments kept) and moves the file to `profiles/<slug>.toml` (slug as for a new profile; the
+file name stays when the slug is the same). When the file is the default profile or the active profile,
+`default_profile` and the active profile follow the new file. Unsaved changes of the active profile stay
+unsaved.
+
+Delete (`x` or Delete in the profile list): a prompt asks first; `y` moves the file to the trash, Esc keeps
+it. The active profile cannot be deleted. The trash follows the XDG trash specification:
+`$XDG_DATA_HOME/Trash` (`~/.local/share/Trash`), the file in `files/` and a `.trashinfo` file with `Path` and
+`DeletionDate` in `info/`; a name that exists in the trash gets `.2`, `.3`, … When the deleted file was the
+default profile, `default_profile` is removed from `settings.toml`.
+
 ## 11. Virtual pad
 
 | Property | Value |
@@ -491,11 +503,14 @@ Profile list (section 10a), open over the main screen:
 | Enter | load the selected profile; with unsaved changes the unsaved prompt opens first |
 | `d` | set the selected profile as the default profile |
 | `n` | new profile: opens the name entry |
+| `r` | rename the selected profile: opens the name entry with its name |
+| `x`, Delete | delete the selected profile: opens the delete prompt |
 | Esc, `p` | close the list |
 
 Name entry: typed characters are added, Backspace removes the last one, Enter creates the profile, Esc closes
-the entry. Unsaved prompt: `w` saves and switches, `n` discards and switches, Esc closes the prompt. While the
-list, the entry or the prompt is open, other keys do nothing; pad input and the chord work.
+the entry. Unsaved prompt: `w` saves and switches, `n` discards and switches, Esc closes the prompt. Delete
+prompt: `y` moves the file to the trash, Esc closes the prompt. While the list, the entry or a prompt is open,
+other keys do nothing; pad input and the chord work.
 
 Reload reads the profile file again (the `--profile` path or the default path; a missing file is not
 created). On success the new profile replaces the old one: name, swaps and their toggles, trigger thresholds,
@@ -557,7 +572,9 @@ A profile without swaps shows `  (no swaps in profile)` in place of the swap lin
 `Profile reloaded: <name>`, `Reload failed: <load error message>`, `Profile saved: <path>`,
 `Save failed: <save error message>`, `No profile loaded`, `On at load: on|off`, `Profile loaded: <name>`,
 `Load failed: <load error message>`, `Default profile: <name>`, `Default failed: <message>`,
-`Profile created: <file name>`, `Create failed: <message>`, `Name is empty`.
+`Profile created: <file name>`, `Create failed: <message>`, `Name is empty`, `Profile renamed: <file name>`,
+`Rename failed: <message>`, `Moved to trash: <file name>`, `Delete failed: <message>`,
+`The active profile cannot be deleted`.
 
 ## 15. Hardware probe results
 
@@ -622,6 +639,7 @@ src/controller_layout_swapper/
   events.py          PadEvent types
   normalize.py       raw → virtual pad range
   profile.py         TOML → Profile or ProfileError; default profile text
+  profile_dir.py     profile directory, settings.toml, trash, FileProfileStore
   profile_edit.py    stick speed written into profile text (tomlkit)
   engine.py          mapping, swaps, master switch, transition, chord, stick speed routing
   speed.py           stick speed curve (section 6a)
@@ -1085,7 +1103,7 @@ type Saver = Callable[[ProfileState], Saved | str]
 ### Stage 13–15 contracts
 
 ```python
-# config.py
+# profile_dir.py (profile directory, settings, trash)
 PROFILES_DIR = "profiles"
 SETTINGS_FILE = "settings.toml"
 LEGACY_PROFILE_FILE = "profile.toml"
@@ -1099,7 +1117,8 @@ class ConfigDir:
     @property
     def settings(self) -> Path: ...
 
-def config_dir(env: Mapping[str, str]) -> ConfigDir: ...        # replaces default_profile_path
+def config_dir(env: Mapping[str, str]) -> ConfigDir: ...        # replaces config.default_profile_path
+def trash_dir(env: Mapping[str, str]) -> Path: ...              # $XDG_DATA_HOME/Trash
 
 @dataclass(frozen=True, slots=True)
 class ProfileFile:
@@ -1121,9 +1140,13 @@ class SettingsInvalid:
 def prepare_profiles(directory: ConfigDir) -> SaveError | None: ...
 def list_profiles(directory: Path) -> tuple[ProfileEntry, ...]: ...
 def read_default(directory: ConfigDir) -> Path | None | SettingsInvalid: ...
-def write_default(directory: ConfigDir, profile: Path) -> SaveError | SettingsInvalid | None: ...
+def write_default(directory: ConfigDir, profile: Path | None) -> SaveError | SettingsInvalid | None: ...
 def profile_slug(name: str) -> str: ...
 def create_profile(directory: Path, name: str, text: str) -> Path | SaveError: ...
+def rename_profile(path: Path, name: str) -> Path | SaveError: ...
+def trash_profile(path: Path, trash: Path, now: datetime) -> SaveError | None: ...
+
+class FileProfileStore: ...                                     # ProfileStore on a ConfigDir
 
 # profile_edit.py
 def with_name(text: str, name: str) -> str | ProfileError: ...
@@ -1137,6 +1160,8 @@ class ProfileStore(Protocol):
     def save(self, path: Path, state: ProfileState) -> str | None: ...    # message on error
     def create(self, name: str, source: Path | None, state: ProfileState | None) -> Path | str: ...
     def set_default(self, path: Path) -> str | None: ...
+    def rename(self, path: Path, name: str) -> Path | str: ...            # new path or message
+    def delete(self, path: Path) -> str | None: ...                       # message on error
 
 @dataclass(frozen=True, slots=True)
 class Loaded:
@@ -1151,7 +1176,8 @@ type StartProfile = Loaded | NoProfile
 # Session(start: StartProfile, sink, notifier, opener, finder, device_path, store); Reloader and Saver go
 
 # key actions added: FlipOnLoad, OpenProfiles, MoveSelection(step: int), LoadSelected, SetDefaultSelected,
-# NewProfile, TypeText(text: str), DeleteText, CreateProfile, SaveAndSwitch, DiscardAndSwitch, CloseOverlay
+# NewProfile, RenameSelected, DeleteSelected, TypeText(text: str), DeleteText, ConfirmName, SaveAndSwitch,
+# DiscardAndSwitch, ConfirmDelete, CloseOverlay
 
 @dataclass(frozen=True, slots=True)
 class ListEntry:
@@ -1174,8 +1200,14 @@ class UnsavedPrompt:
 @dataclass(frozen=True, slots=True)
 class NameEntry:
     text: str
+    renaming: str | None     # file name of the profile being renamed; None for a new profile
 
-type Overlay = ProfileList | UnsavedPrompt | NameEntry
+@dataclass(frozen=True, slots=True)
+class DeletePrompt:
+    file: str
+    name: str
+
+type Overlay = ProfileList | UnsavedPrompt | NameEntry | DeletePrompt
 # ScreenModel gains: profile_file: str | None, on_load: bool, default: bool, unsaved: bool,
 #                    overlay: Overlay | None
 
@@ -1346,6 +1378,9 @@ def key_action(key: int | str, overlay: Overlay | None) -> KeyAction | None: ...
   file.
 - **AC65** `profile_slug` follows section 10a; `create_profile` writes a new file with the slug name and a
   free suffix, never overwriting; `with_name` sets `name` and keeps comments.
+- **AC65a** `rename_profile` writes the new name and moves the file to its slug name (same file when the slug
+  is the same, a free suffix otherwise); `trash_profile` moves the file into the trash with a `.trashinfo`
+  entry and a free name; errors leave the file in place.
 
 ### Stage 14: profiles in the session
 
@@ -1364,6 +1399,9 @@ def key_action(key: int | str, overlay: Overlay | None) -> KeyAction | None: ...
   store and makes it active without unsaved changes, keeping the master switch; an empty name shows
   `Name is empty`; Esc closes the entry.
 - **AC72** While an overlay is open, main screen keys do nothing; pad input and the chord work.
+- **AC72a** `r` in the list opens the name entry with the selected name; Enter renames through the store; the
+  active profile and the default follow the new file. `x` opens the delete prompt; `y` deletes through the
+  store and refreshes the list; the active entry shows `The active profile cannot be deleted`.
 
 ### Stage 15: profile list in the TUI and start
 
@@ -1583,6 +1621,8 @@ nodes by polling with a deadline. They do not write `BTN_MODE`.
 | 138 | list_profiles: sorted, broken files, other files, missing directory | unit (tmp_path) | AC63 |
 | 139 | read_default and write_default | unit (tmp_path) | AC64 |
 | 140 | profile_slug cases; create_profile suffixes; with_name | unit | AC65 |
+| 140a | rename_profile and trash_profile | unit (tmp_path) | AC65a |
+| 140b | FileProfileStore: default follows rename, delete clears the default | unit (tmp_path) | AC62–AC65a |
 | 141 | session start: Loaded and NoProfile | unit | AC66 |
 | 142 | session o, unsaved, w through the store, no profile messages | unit | AC67 |
 | 143 | session profile list: open, move, load, broken entry, active entry, load error | unit | AC68 |
@@ -1590,6 +1630,7 @@ nodes by polling with a deadline. They do not write `BTN_MODE`.
 | 145 | session default | unit | AC70 |
 | 146 | session name entry and create | unit | AC71 |
 | 147 | session overlay blocks main keys; pad input works | unit | AC72 |
+| 147a | session rename and delete | unit | AC72a |
 | 148 | key_action for the main screen and the overlays | unit | AC73 |
 | 149 | render profile line and overlays | unit | AC74 |
 | 150 | main: preparation, start profile, exit statuses | unit | AC75 |
