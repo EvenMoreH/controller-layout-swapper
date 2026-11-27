@@ -480,8 +480,8 @@ No root.
 
 ## 14. TUI
 
-curses, standard library. The screen is redrawn after every input batch, key and tick. Lines longer than the
-terminal width are cut; lines below the terminal height are not drawn.
+curses, standard library. The screen is redrawn after every input batch, key and tick. The layout is in
+section 14b.
 
 | Key | Action |
 |---|---|
@@ -554,41 +554,7 @@ Without a terminal on standard input and output, the tool prints
 `controller-layout-swapper: standard input and output must be a terminal` to stderr and exits 2, before
 creating the virtual pad. The check runs after the profile is loaded.
 
-```
-Controller Layout Swapper
-Device:  <name> (<path>) | waiting for controller
-Profile: One-hand (right)  Master: ON
-File:    one-hand-right.toml (default)  On at load: ON  * unsaved changes
-  1 [x] Sticks
-  2 [x] LT / RB
-  3 [x] LB / RT
-Speed:   ON  left 1.00  right 0.60 (dead zone 0.25)
-Hold L3 + R3 for 1.0 s to switch.
-space: master  1-9: toggle swap  s: speed  w: save  r: reload  q: quit
-z/x: left speed -/+  c/v: right speed -/+  with Shift: dead zone -/+
-p: profiles  o: on at load
-<message>
-<overlay lines>
-```
-
-The file line shows ` (default)` for the default profile and `  * unsaved changes` with unsaved changes;
-without a profile it is `File:    -`. Overlay lines, below the message line:
-
-```
-Profiles  Enter: load  d: default  n: new  r: rename  x: delete  Esc: close
-  > One-hand (right)  [one-hand-right.toml] (active) (default)
-    ! broken.toml: <load error message>
-    (no profiles)                                              (an empty list)
-<name> has unsaved changes.  w: save and load <target>  n: discard and load <target>  Esc: back
-New profile name: <text>_   Enter: create  Esc: back
-New name for <file>: <text>_   Enter: rename  Esc: back
-Move <name> (<file>) to the trash?  y: yes  Esc: no
-```
-
-A prompt or the name entry replaces the list lines.
-
-A profile without swaps shows `  (no swaps in profile)` in place of the swap lines. The speed line shows
-`(dead zone <d>)` after a stick's factor only when its dead zone is above 0. Message line texts:
+The screen layout is in section 14b. Message line texts:
 `Controller connected: <name>`, `Controller disconnected`, `Controller disconnected: <error text>`,
 `Cannot open <path>: <error text>`, `Profile ON`, `Profile OFF`, `Swap <n> <label>: on|off`, `Speed: on|off`,
 `Left stick speed: <f>`, `Right stick speed: <f>`, `Left stick dead zone: <d>`, `Right stick dead zone: <d>`
@@ -599,6 +565,105 @@ A profile without swaps shows `  (no swaps in profile)` in place of the swap lin
 `Profile created: <file name>`, `Create failed: <message>`, `Name is empty`, `Profile renamed: <file name>`,
 `Rename failed: <message>`, `Moved to trash: <file name>`, `Delete failed: <message>`,
 `The active profile cannot be deleted`, `Default profile not set`.
+
+Each message has a tone (`Tone`), which sets its symbol and style on the message line:
+
+| Tone | Messages |
+|---|---|
+| `SUCCESS` (`✔`, green) | `Controller connected`, `Profile reloaded`, `Profile saved`, `Profile loaded`, `Default profile`, `Profile created`, `Profile renamed`, `Moved to trash` |
+| `ERROR` (`✖`, red) | `Controller disconnected` (both), `Cannot open`, `Reload failed`, `Save failed`, `No profile loaded`, `Load failed`, `Default failed`, `Create failed`, `Name is empty`, `Rename failed`, `Delete failed`, `The active profile cannot be deleted`, the start message without a profile, `Profile ON` / `Profile OFF` with a notification error |
+| `INFO` (no symbol) | the other messages, and no message |
+
+## 14b. Screen layout
+
+curses with colors when the terminal has them and `NO_COLOR` is unset or empty; otherwise bold, dim and
+reverse only. The terminal background stays (`use_default_colors`). Box and block characters are Unicode
+(`╭─╮│╰╯├┤`, `■□`, `█░`, `●○★▶✔✖`). Text width is counted in terminal cells: East Asian wide and full-width
+characters take 2 cells, combining characters 0; characters that are not printable are shown as `?`. Text that
+does not fit its place ends with `…`.
+
+`render(model, width, height)` returns `height` rows of `width` cells. Below 80 × 20 the screen is empty except
+`Terminal too small: <w> × <h>, needs 80 × 20` in the middle row, centered (`WARN`).
+
+Main screen, rows from the top (L = `width // 2`, the left panel width; the right panel takes the rest):
+
+| Rows | Content |
+|---|---|
+| 0 | ` Controller Layout Swapper` (`TITLE`); on the right, ending one cell before the edge: `● <name>  <path>` (`●` `ON`, path `DIM`) or `○ waiting for controller` (`DIM`). The name is shortened first (down to 8 cells), then the path. |
+| 1–6 | Panel `Profile` (columns 0 … L−1) and panel `Stick speed` (L … width−1), 4 content rows each |
+| 7 … | Panel `Swaps`, full width, one content row per 3 swaps (at least one row) |
+| height−3 | message line: ` ✔ <text>` (`SUCCESS`), ` ✖ <text>` (`ERROR`), ` <text>` (`INFO`, `NORMAL`) |
+| height−2, height−1 | key lines (below) |
+
+A panel: top border `╭─ <title> ─…─╮` (title `TITLE`), content rows `│ <content> │` (content width = panel width
+− 4), bottom border `╰─…─╯`; borders `BORDER`. A right title ends as `─ <right title> ─╮`.
+
+Profile panel content (columns counted from the content start):
+
+| Row | Content |
+|---|---|
+| 1 | profile name (`STRONG`); `★ default` right-aligned (`WARN`) for the default profile. Without a profile: `No profile` (`DIM`) |
+| 2 | file name (`DIM`). Without a profile: `Press p to load a profile` (`DIM`) |
+| 3 | `Switch`; at column 13 ` ON ` (`BADGE_ON`) or ` OFF ` (`BADGE_OFF`); then `  hold L3+R3 <s> s` (`DIM`, seconds with 1 decimal) |
+| 4 | `On at load`; at column 13 `ON` (`ON`) or `OFF` (`OFF`); `● unsaved` right-aligned (`WARN`) with unsaved changes |
+
+Stick speed panel: right title `ON` (`ON`) or `OFF` (`OFF`). Rows 1 and 3: `Left` / `Right`, at column 8 the
+factor with 2 decimals, at column 14 a bar of 10 cells: `int(factor × 5 + 0.5)` cells `█`, the rest `░`. Rows 2
+and 4: at column 8 `dead zone <d>` (2 decimals, `DIM`). With stick speed on, the factor is `NORMAL` and `█` is
+`ACCENT`; with stick speed off, both are `DIM`. `░` is `DIM`.
+
+Swaps panel: with the master switch off and at least one swap, right title `not applied` (`DIM`). Swaps in 3
+columns of `(width − 4) // 3` cells, row by row (1 2 3 / 4 5 6 / 7 8 9): `<n>` (`KEY`), ` `, `■` (`ON`) or `□`
+(`DIM`), ` `, label (`NORMAL` when on, `DIM` when off), the label shortened to the column width − 5. Without
+swaps: `(no swaps in profile)` (`DIM`).
+
+Key lines, from column 1, pairs `<key> <description>` (key `KEY`, description `NORMAL`) separated by 2 spaces:
+
+```
+space switch  1-9 swap  w save  r reload  o on at load  p profiles  q quit
+s speed  z/x left speed -/+  c/v right speed -/+  Z/X C/V dead zone -/+
+```
+
+While an overlay is open, every cell of the main screen is `DIM` and the overlay is drawn over it in the
+middle: a box like a panel, its top row `(height − box height) // 2`, its left column `(width − box width) // 2`,
+the inside cleared.
+
+| Overlay | Box | Content |
+|---|---|---|
+| profile list | title `Profiles`, width `min(width − 8, 72)` | one row per visible entry; a separator `├─…─┤` (with ` <first>–<last> of <n> ` at its right end when not all entries are visible); `Enter load  d default  n new  r rename  x delete  Esc close` (keys `KEY`) |
+| unsaved prompt | title `Unsaved changes` | `<name> has unsaved changes.`; `w  save, then load <target>`; `n  discard, then load <target>`; `Esc  back` |
+| name entry | title `New profile` or `Rename <file>`, width `min(width − 8, 56)` | `Name: <text>█` (`█` `KEY`; a text longer than the field shows its end after `…`); `File: <file name>` (`DIM`); `Enter create  Esc back` or `Enter rename  Esc back` |
+| delete prompt | title `Move to trash` | `<name> (<file>)`; `y  move to the trash`; `Esc  back` |
+
+Prompt boxes are as wide as their longest row + 4, at least 40 and at most `width − 8` cells.
+
+Profile list entry rows: column 0 `▶` (`ACCENT`) for the selected entry; the name at column 2 (22 cells), the
+file name at column 26 (22 cells, `DIM`), at column 50 `active` (`ACCENT`) and `★ default` (`WARN`) separated by
+a space, each only when it applies. A broken entry: `! <file name>` at column 2 (`ERROR`), the load error at
+column 26 (`DIM`, up to the end of the row). The selected row has the `SELECTED` style in every cell. An empty
+list shows `(no profiles)` (`DIM`). At most `height − 6` entries are visible; the first visible entry is
+`max(0, selected − visible + 1)`.
+
+Styles (`Style`) and their curses attributes:
+
+| Style | Colors | Without colors |
+|---|---|---|
+| `NORMAL` | default | normal |
+| `STRONG` | bold | bold |
+| `DIM` | dim | dim |
+| `TITLE`, `KEY` | cyan, bold | bold |
+| `ACCENT` | cyan | normal |
+| `BORDER` | dim | dim |
+| `ON` | green, bold | bold |
+| `OFF` | dim | dim |
+| `BADGE_ON` | black on green, bold | reverse, bold |
+| `BADGE_OFF` | reverse, dim | dim |
+| `WARN` | yellow | bold |
+| `ERROR` | red, bold | bold |
+| `SUCCESS` | green | bold |
+| `SELECTED` | black on cyan | reverse |
+
+A terminal resize (`KEY_RESIZE`) is followed by a redraw at the new size.
 
 ## 15. Hardware probe results
 
@@ -1246,6 +1311,40 @@ def load_profile(path: Path) -> Profile | LoadError: ...       # create_default 
 def start_profile(profile: Path | None, directory: ConfigDir) -> StartProfile | str: ...  # str: exit 2
 ```
 
+### Stage 16 contracts
+
+```python
+# view.py (pure)
+class Style(Enum):
+    NORMAL, STRONG, DIM, TITLE, KEY, ACCENT, BORDER, ON, OFF, BADGE_ON, BADGE_OFF, WARN, ERROR, SUCCESS, SELECTED
+
+@dataclass(frozen=True, slots=True)
+class Span:
+    text: str
+    style: Style
+
+type Row = tuple[Span, ...]          # adjacent cells of one style form one span
+
+MIN_WIDTH = 80
+MIN_HEIGHT = 20
+def cell_width(text: str) -> int: ...
+def render(model: ScreenModel, width: int, height: int) -> tuple[Row, ...]: ...   # moved from tui.py
+
+# app.py
+class Tone(Enum):
+    INFO, SUCCESS, ERROR
+# ScreenModel gains: tone: Tone
+# NameEntry gains: file: str          # file name the profile gets; "" while the name is empty
+
+# profile_dir.py
+def profile_file_name(name: str, taken: Collection[str], current: str | None) -> str: ...
+#   the first of <slug>.toml, <slug>-2.toml, … that is current or not in taken
+
+# tui.py
+COLOR_PAIRS: Mapping[int, tuple[int, int]]
+def style_attributes(*, colors: bool) -> Mapping[Style, tuple[int, int]]: ...   # (color pair, attribute bits)
+```
+
 ## 19. Acceptance criteria
 
 ### Stage 1: project skeleton
@@ -1445,6 +1544,27 @@ def start_profile(profile: Path | None, directory: ConfigDir) -> StartProfile | 
   a profile, and exits 2 for a `--profile` load error or a preparation error.
 - **AC76** End to end: with two profiles and a default, the tool starts in the default profile; `p`, ↓, Enter
   switch to the other profile and the virtual pad follows its swaps; `d` writes it as the default.
+
+### Stage 16: screen layout
+
+- **AC77** `render` returns `height` rows of `width` cells; below 80 × 20 it shows the size message.
+- **AC78** Header: title; `● <name>  <path>` with the name shortened first, then the path; `○ waiting for
+  controller`.
+- **AC79** Profile panel: name, `★ default`, file name or the no-profile text, switch badge with the hold time,
+  on-load flag, `● unsaved`.
+- **AC80** Stick speed panel: `ON` / `OFF` title, factors with bars, dead zones, dim values when off.
+- **AC81** Swaps panel: 3 columns row by row, marks, shortened labels, `(no swaps in profile)`, `not applied`.
+- **AC82** Message line with the tone symbol and style; two key lines; the main screen dim under an overlay.
+- **AC83** Overlays as boxes in the middle: profile list (selection, marks, broken entries, scrolling with the
+  range, empty list), unsaved prompt, name entry (cursor, long text end, file name), delete prompt.
+- **AC84** The session gives each message its tone (section 14a).
+- **AC85** `profile_file_name` gives the slug file name with the first free suffix; the renamed file keeps its
+  name when the slug matches; the session puts it into `NameEntry.file`.
+- **AC86** Wide characters take 2 cells, combining characters 0, other non-printable characters show as `?`;
+  an overlay over half of a wide character leaves a space.
+- **AC87** `style_attributes` has an entry for every style with and without colors. End to end in a
+  pseudo-terminal read with `pyte`: the main screen at 80 × 24, the green switch badge, the profile list box,
+  `NO_COLOR` without colors, and a redraw after a resize.
 
 ## 20. Test list (stage 2)
 
@@ -1669,6 +1789,27 @@ nodes by polling with a deadline. They do not write `BTN_MODE`.
 | 150 | main: preparation, start profile, exit statuses | unit | AC75 |
 | 151 | end to end: default profile at start, switch, set default | e2e | AC76 |
 
+## 20j. Test list (stage 16)
+
+| # | Test | Kind | AC |
+|---|---|---|---|
+| 152 | cell_width: ASCII, Polish letters, wide, combining | unit | AC86 |
+| 153 | render size: rows and cells for 80 × 24 and 120 × 40; size message below 80 × 20 | unit | AC77 |
+| 154 | main screen text at 80 × 24: connected, default, unsaved, three swaps, speed on | unit | AC78–AC82 |
+| 155 | main screen: waiting, no profile, no swaps, speed off, master off | unit | AC78–AC81 |
+| 156 | header shortening: long name, long path | unit | AC78 |
+| 157 | styles: badge, on-load flag, swap marks, bars, message tones, keys | unit | AC79–AC82 |
+| 158 | nine swaps in three rows; a long label is shortened | unit | AC81 |
+| 159 | profile list box: entries, selection style, marks, broken entry, empty list, dim main screen | unit | AC83 |
+| 160 | profile list scrolling and range | unit | AC83 |
+| 161 | prompts and name entry boxes, long name text | unit | AC83 |
+| 162 | wide characters in a name and under an overlay; non-printable characters | unit | AC86 |
+| 163 | session message tones | unit | AC84 |
+| 164 | profile_file_name: free name, suffix, current name | unit | AC85 |
+| 165 | session NameEntry.file for new and rename | unit | AC85 |
+| 166 | style_attributes covers every style in both modes | unit | AC87 |
+| 167 | end to end screen with pyte: main screen, badge color, list box, NO_COLOR, resize | e2e | AC87 |
+
 ## 21. Tooling
 
 | Tool | Use |
@@ -1679,6 +1820,7 @@ nodes by polling with a deadline. They do not write `BTN_MODE`.
 | `mypy` | strict type check of `src` and `tests` |
 | `ruff` | format and lint |
 | `pytest` | tests |
+| `pyte` 0.8.2 | dev dependency: terminal emulator that reads the tool's screen in end-to-end tests (LGPL-3.0, ships `py.typed`) |
 
 `pyproject.toml` settings:
 

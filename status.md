@@ -19,7 +19,7 @@
 | 13 | Profile directory `profiles/`, `settings.toml` with the default profile, move of the earlier `profile.toml` (design.md section 10a, AC61–AC65a) | done |
 | 14 | Profiles in the session: on-load flag, unsaved changes, profile list, switch, default, new profile, rename, delete (AC66–AC72a) | done |
 | 15 | Profile list in the TUI, start profile in `main`, end to end (AC73–AC76) | done |
-| 16 | TUI look and usability | planned |
+| 16 | TUI look: panels, colors, overlays as boxes (design.md section 14b, AC77–AC87, section 20j) | in progress |
 
 ## Done
 
@@ -101,7 +101,7 @@
 
 ## Next
 
-- Test of the profile list with the real pads. Then stage 16: TUI look and usability.
+- Stage 16: TUI look. Then the test of the profile list with the real pads.
 
 ## Later
 
@@ -130,6 +130,8 @@
 | Q17 | Profile files | `profiles/*.toml` and `settings.toml`; the earlier `profile.toml` moves into `profiles/` |
 | Q18 | New profile | copy of the active profile from the TUI with a typed name |
 | Q19 | Rename and delete | in the TUI; rename changes `name` and the file name; delete moves the file to the XDG trash; the active profile cannot be deleted |
+| Q20 | TUI look | curses; panels in boxes; profile list and prompts as boxes in the middle; all keys on screen |
+| Q21 | Screen check in tests | `pyte` as a dev dependency |
 
 ## Needs hardware
 
