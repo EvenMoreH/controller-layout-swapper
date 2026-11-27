@@ -131,7 +131,7 @@ A swap is a pair of controls. While a swap is active, input from either control 
 | Kind | Pair | Behavior |
 |---|---|---|
 | Button ↔ button | any two different buttons | press/release of A is emitted as press/release of B, and B as A |
-| Stick ↔ stick | `left_stick`, `right_stick` | `ABS_X` ↔ `ABS_RX`, `ABS_Y` ↔ `ABS_RY`; values unchanged; stick clicks are not part of it |
+| Stick ↔ stick | `left_stick`, `right_stick` | the whole stick: `ABS_X` ↔ `ABS_RX`, `ABS_Y` ↔ `ABS_RY`, `l3` ↔ `r3`; values unchanged |
 | Trigger ↔ trigger | `lt`, `rt` | `ABS_Z` ↔ `ABS_RZ`; values unchanged |
 | Trigger ↔ button | one trigger, one button | see below |
 
@@ -140,6 +140,9 @@ Trigger ↔ button:
 - Physical trigger → output button: the button is pressed when the trigger value rises to `press × 255` or more,
   and released when it falls below `release × 255`. Output is emitted only when the button state changes.
 - Physical button → output trigger: press emits 255, release emits 0.
+
+A stick swap covers `left_stick`, `right_stick`, `l3` and `r3`, so it shares a control with every swap that uses
+`l3` or `r3`.
 
 Controls not covered by an active swap pass through unchanged. The engine emits an output event only when the
 value of that virtual pad output changes. A stick can only be swapped with the other stick.
@@ -504,7 +507,8 @@ class Engine:
   source maximum → target maximum, values outside the source range are clamped, equal ranges return the input.
 - **AC2** With the master switch off, every event is output unchanged.
 - **AC3** Active button swap: A is output as B and B as A; other buttons unchanged.
-- **AC4** Active stick swap: LX ↔ RX and LY ↔ RY with values unchanged; L3/R3 unchanged.
+- **AC4** Active stick swap: LX ↔ RX and LY ↔ RY with values unchanged, and L3 ↔ R3. It shares a control with
+  any swap that uses `l3` or `r3`.
 - **AC5** Active trigger swap: LT ↔ RT with values unchanged.
 - **AC6** Active trigger ↔ button swap: the trigger outputs the button press once at or above the press
   threshold and the release once below the release threshold, with no output between; the button outputs 255
@@ -537,7 +541,9 @@ All unit tests.
 | 6 | button swap outputs A as B and B as A | AC3 |
 | 7 | button swap leaves other buttons unchanged | AC3 |
 | 8 | stick swap exchanges LX/RX and LY/RY values | AC4 |
-| 9 | stick swap leaves L3 and R3 unchanged | AC4 |
+| 9 | stick swap exchanges L3 and R3 | AC4 |
+| 9a | turning on the stick swap turns off an enabled swap that uses L3 | AC4 |
+| 9b | parse_profile reports ActiveOverlap for enabled stick swap and enabled swap with R3 | AC4 |
 | 10 | trigger swap exchanges LT and RT values | AC5 |
 | 11 | trigger → button presses once at the press threshold | AC6 |
 | 12 | trigger → button emits nothing between thresholds | AC6 |

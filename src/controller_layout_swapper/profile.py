@@ -16,7 +16,7 @@ class ButtonSwap:
 
 @dataclass(frozen=True, slots=True)
 class StickSwap:
-    """Left and right stick exchange their axes. Stick clicks are not part of it."""
+    """Left and right stick exchange their axes and their clicks (L3 and R3)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,7 +42,7 @@ def swap_controls(swap: Swap) -> frozenset[SwapControl]:
         case ButtonSwap(first=first, second=second):
             return frozenset({first, second})
         case StickSwap():
-            return frozenset({Stick.LEFT, Stick.RIGHT})
+            return frozenset({Stick.LEFT, Stick.RIGHT, Button.L3, Button.R3})
         case TriggerSwap():
             return frozenset({Trigger.LT, Trigger.RT})
         case TriggerButtonSwap(trigger=trigger, button=button):

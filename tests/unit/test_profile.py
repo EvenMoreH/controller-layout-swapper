@@ -242,6 +242,14 @@ ERROR_CASES: list[tuple[str, str, ProfileError]] = [
         DuplicateLabel("swaps[1].label", "s"),
     ),
     (
+        "enabled stick swap and enabled swap with r3",
+        swap_text(
+            'label = "s1"\npair = ["left_stick", "right_stick"]\nenabled = true',
+            'label = "s2"\npair = ["r3", "a"]\nenabled = true',
+        ),
+        ActiveOverlap("swaps[1]", other="swaps[0]"),
+    ),
+    (
         "enabled swaps share a control",
         swap_text(
             'label = "s1"\npair = ["lb", "rb"]\nenabled = true',

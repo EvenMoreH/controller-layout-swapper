@@ -97,16 +97,24 @@ class TestRouting:
             StickEvent(StickAxis.LY, -400),
         )
 
-    def test_stick_swap_leaves_stick_clicks_unchanged(self) -> None:
+    def test_stick_swap_exchanges_stick_clicks(self) -> None:
         engine = make_engine(entry(StickSwap()))
         assert outputs(engine, press(Button.L3), release(Button.L3)) == (
-            press(Button.L3),
-            release(Button.L3),
-        )
-        assert outputs(engine, press(Button.R3), release(Button.R3)) == (
             press(Button.R3),
             release(Button.R3),
         )
+        assert outputs(engine, press(Button.R3), release(Button.R3)) == (
+            press(Button.L3),
+            release(Button.L3),
+        )
+
+    def test_turning_on_the_stick_swap_turns_off_an_enabled_swap_using_l3(self) -> None:
+        engine = make_engine(
+            entry(ButtonSwap(Button.L3, Button.X), enabled=True),
+            entry(StickSwap(), enabled=False),
+        )
+        engine.set_swap(1, True)
+        assert engine.state == EngineState(master=True, swaps=(False, True))
 
     def test_trigger_swap_exchanges_lt_and_rt_values(self) -> None:
         engine = make_engine(entry(TriggerSwap()))

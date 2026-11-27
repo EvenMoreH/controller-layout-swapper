@@ -91,6 +91,7 @@ def _build_routes(swaps: Iterable[Swap]) -> _Routes:
             case TriggerButtonSwap(trigger=trigger, button=button):
                 digital[trigger], digital[button] = button, trigger
             case StickSwap():
+                digital[Button.L3], digital[Button.R3] = Button.R3, Button.L3
                 sticks[StickAxis.LX], sticks[StickAxis.RX] = StickAxis.RX, StickAxis.LX
                 sticks[StickAxis.LY], sticks[StickAxis.RY] = StickAxis.RY, StickAxis.LY
             case _:
