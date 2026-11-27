@@ -40,6 +40,14 @@ controller connects reach the game at once.
 Exit status: 0 after quitting; 1 when the virtual pad cannot be created; 2 for a `--profile` load error, a
 profile directory that cannot be created or written, an invalid command line, or no terminal.
 
+### Screen
+
+The screen shows the controller, the profile (name, file, `★ default`, the profile switch, the on-load flag,
+`● unsaved`), the stick speed and the swaps in panels, the last message (`✔` done, `✖` error) and all keys.
+The profile list and the prompts open as boxes in the middle. The terminal needs at least 80 × 20 cells; a
+smaller terminal shows its size instead. With `NO_COLOR` set to a non-empty value, the screen uses bold, dim
+and reverse text instead of colors.
+
 ### Keys
 
 | Input | Action |
@@ -104,7 +112,7 @@ loaded. While the list is open, the other keys do nothing; the controller and th
 
 - Loading a profile is a switch: the swaps, stick speed and the profile switch (by its on-load flag) come from
   the file. With unsaved changes (on-load flag, swap toggles or stick speed different from the file as last
-  loaded or saved; the screen shows `* unsaved changes`), a prompt asks first: `w` saves and loads, `n`
+  loaded or saved; the screen shows `● unsaved`), a prompt asks first: `w` saves and loads, `n`
   discards the changes and loads, Esc goes back.
 - A new profile is a copy of the active profile file with the new name and the current on-load flag, swap
   toggles and stick speed; comments stay. The active profile file is not changed. Without an active profile,

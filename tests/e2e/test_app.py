@@ -2,16 +2,18 @@ import errno
 import fcntl
 import os
 import pty
+import signal
 import struct
 import subprocess
 import sys
 import termios
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 
+import pyte
 import pytest
 from evdev import InputDevice, UInput, ecodes, list_devices
 
@@ -24,6 +26,7 @@ from controller_layout_swapper.profile import (
 )
 from controller_layout_swapper.virtual_pad import VIRTUAL_NAME, VIRTUAL_PHYS, create_uinput
 from tests.devices import SOURCE_SPEC, read_raw
+from tests.unit.test_view import KEYS_1, KEYS_2, LIST_KEYS, boxed, entry_row, panels, wide
 
 STARTUP_S = 5.0
 CHORD_HOLD_MS = 200
@@ -51,6 +54,34 @@ swaps = []
 """
 
 
+class ScreenReader:
+    """The screen of a terminal, read by the pyte terminal emulator from the output so far."""
+
+    def __init__(self, terminal: "Terminal", columns: int = 80, lines: int = 24) -> None:
+        self._terminal = terminal
+        self.screen = pyte.Screen(columns, lines)
+        self._stream = pyte.ByteStream(self.screen)
+        self._fed = 0
+
+    def update(self) -> list[str]:
+        output = bytes(self._terminal.output)
+        self._stream.feed(output[self._fed :])
+        self._fed = len(output)
+        return list(self.screen.display)
+
+    def wait_for(self, ready: Callable[[list[str]], bool], deadline: float) -> list[str]:
+        while time.monotonic() < deadline:
+            lines = self.update()
+            if ready(lines):
+                return lines
+            time.sleep(0.05)
+        pytest.fail("the screen did not show the expected content:\n" + "\n".join(self.update()))
+
+    def resize(self, columns: int, lines: int) -> None:
+        self.update()
+        self.screen.resize(lines, columns)
+
+
 class Terminal:
     """A pseudo-terminal of 80x24 whose output is drained in the background."""
 
@@ -73,6 +104,9 @@ class Terminal:
 
     def type(self, text: str) -> None:
         os.write(self.master, text.encode())
+
+    def resize(self, columns: int, lines: int) -> None:
+        fcntl.ioctl(self.slave, termios.TIOCSWINSZ, struct.pack("HHHH", lines, columns, 0, 0))
 
     def close(self) -> None:
         os.close(self.slave)
@@ -147,7 +181,12 @@ type Tool = tuple[subprocess.Popen[bytes], Terminal, str, frozenset[str]]
 
 
 @contextmanager
-def running_tool(home: Path, source_path: str, profile: Path | None = None) -> Iterator[Tool]:
+def running_tool(
+    home: Path,
+    source_path: str,
+    profile: Path | None = None,
+    extra_env: Mapping[str, str] | None = None,
+) -> Iterator[Tool]:
     """Run the tool in a pseudo-terminal until it has created the virtual pad and grabbed the source.
 
     ``home`` holds the configuration (``config``) and data (``data``) directories. Yields the process, the
@@ -160,6 +199,7 @@ def running_tool(home: Path, source_path: str, profile: Path | None = None) -> I
         "TERM": "xterm-256color",
         "XDG_CONFIG_HOME": str(home / "config"),
         "XDG_DATA_HOME": str(home / "data"),
+        **(extra_env or {}),
     }
     command = [sys.executable, "-m", "controller_layout_swapper"]
     if profile is not None:
@@ -310,5 +350,122 @@ def test_the_default_profile_is_loaded_at_start_and_the_list_switches_and_sets_t
         )
         assert written == 'default_profile = "b.toml"\n'
         terminal.type("\x1b")
+        terminal.type("q")
+        assert process.wait(timeout=STARTUP_S) == 0
+
+
+PROFILE_A = PROFILE.replace('"E2E"', '"A"')
+SCREEN_PANELS = [
+    "╭─ Profile " + "─" * 28 + "╮" + "╭─ Stick speed " + "─" * 18 + " OFF ─╮",
+    panels("A" + " " * 26 + "★ default", "Left    1.00  " + "█" * 5 + "░" * 5),
+    panels("a.toml", " " * 8 + "dead zone 0.00"),
+    panels(
+        "Switch" + " " * 7 + " ON " + "  hold L3+R3 0.2 s", "Right   1.00  " + "█" * 5 + "░" * 5
+    ),
+    panels("On at load   ON", " " * 8 + "dead zone 0.00"),
+    "╰" + "─" * 38 + "╯" + "╰" + "─" * 38 + "╯",
+    "╭─ Swaps " + "─" * 70 + "╮",
+    wide("1 ■ Bumpers"),
+    "╰" + "─" * 78 + "╯",
+]
+
+
+def profile_home(home: Path) -> None:
+    root = home / "config" / "controller-layout-swapper"
+    (root / "profiles").mkdir(parents=True)
+    (root / "profiles" / "a.toml").write_text(PROFILE_A, encoding="utf-8")
+    (root / "profiles" / "b.toml").write_text(PROFILE_WITHOUT_SWAPS, encoding="utf-8")
+    (root / "settings.toml").write_text('default_profile = "a.toml"\n', encoding="utf-8")
+
+
+def connected(lines: list[str]) -> bool:
+    return "Controller connected" in lines[21]
+
+
+def test_the_screen_shows_the_panels_in_colors_and_the_profile_list_box(
+    tmp_path: Path, source_pad: UInput
+) -> None:
+    profile_home(tmp_path)
+    source_path = os.fsdecode(source_pad.device.path)
+    with running_tool(tmp_path, source_path) as (process, terminal, _, _):
+        reader = ScreenReader(terminal)
+        lines = reader.wait_for(connected, time.monotonic() + STARTUP_S)
+        assert lines[0].startswith(" Controller Layout Swapper ")
+        assert "● controller-layout-swapper" in lines[0]
+        assert lines[0].endswith(f"  {source_path} ")
+        assert lines[1:10] == SCREEN_PANELS
+        assert lines[10:21] == [" " * 80] * 11
+        assert lines[21].startswith(" ✔ Controller connected: controller-layout-swapper")
+        assert lines[22:] == [KEYS_1.ljust(80), KEYS_2.ljust(80)]
+        title = reader.screen.buffer[0][1]
+        assert (title.data, title.fg, title.bold) == ("C", "cyan", True)
+        badge = reader.screen.buffer[4][16]
+        assert (badge.data, badge.fg, badge.bg, badge.bold) == ("O", "black", "green", True)
+
+        terminal.type("p")
+        lines = reader.wait_for(lambda lines: "Profiles" in lines[9], time.monotonic() + STARTUP_S)
+        assert [line[4:76] for line in lines[9:15]] == [
+            "╭─ Profiles " + "─" * 59 + "╮",
+            entry_row("▶", "A", "a.toml", "active ★ default"),
+            entry_row(" ", "E2E reloaded", "b.toml"),
+            "├" + "─" * 70 + "┤",
+            boxed(LIST_KEYS, 68),
+            "╰" + "─" * 70 + "╯",
+        ]
+        selected = reader.screen.buffer[10][6]
+        assert (selected.data, selected.fg, selected.bg) == ("▶", "black", "cyan")
+        terminal.type("\x1b")
+        terminal.type("q")
+        assert process.wait(timeout=STARTUP_S) == 0
+
+
+def test_no_color_draws_with_attributes_only(tmp_path: Path, source_pad: UInput) -> None:
+    profile_home(tmp_path)
+    source_path = os.fsdecode(source_pad.device.path)
+    with running_tool(tmp_path, source_path, extra_env={"NO_COLOR": "1"}) as (
+        process,
+        terminal,
+        _,
+        _,
+    ):
+        reader = ScreenReader(terminal)
+        lines = reader.wait_for(connected, time.monotonic() + STARTUP_S)
+        assert lines[1:10] == SCREEN_PANELS
+        badge = reader.screen.buffer[4][16]
+        assert (badge.data, badge.bg, badge.bold, badge.reverse) == ("O", "default", True, True)
+        assert reader.screen.buffer[0][1].fg == "default"
+        terminal.type("q")
+        assert process.wait(timeout=STARTUP_S) == 0
+
+
+def test_a_resize_redraws_the_screen_at_the_new_size(tmp_path: Path, source_pad: UInput) -> None:
+    profile_home(tmp_path)
+    source_path = os.fsdecode(source_pad.device.path)
+    with running_tool(tmp_path, source_path) as (process, terminal, _, _):
+        reader = ScreenReader(terminal)
+        reader.wait_for(connected, time.monotonic() + STARTUP_S)
+        terminal.resize(100, 30)
+        reader.resize(100, 30)
+        process.send_signal(signal.SIGWINCH)
+        lines = reader.wait_for(
+            lambda lines: lines[28] == KEYS_1.ljust(100), time.monotonic() + STARTUP_S
+        )
+        assert lines[1] == (
+            "╭─ Profile " + "─" * 38 + "╮" + "╭─ Stick speed " + "─" * 28 + " OFF ─╮"
+        )
+        assert lines[0].endswith(f"  {source_path} ")
+        assert lines[29] == KEYS_2.ljust(100)
+        terminal.resize(70, 20)
+        reader.resize(70, 20)
+        process.send_signal(signal.SIGWINCH)
+        lines = reader.wait_for(
+            lambda lines: "Terminal too small" in lines[10], time.monotonic() + STARTUP_S
+        )
+        assert (
+            lines[10]
+            == " " * 14
+            + "Terminal too small: 70 \N{MULTIPLICATION SIGN} 20, needs 80 \N{MULTIPLICATION SIGN} 20"
+            + " " * 14
+        )
         terminal.type("q")
         assert process.wait(timeout=STARTUP_S) == 0

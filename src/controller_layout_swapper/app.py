@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
+from enum import Enum
 from pathlib import Path
 from typing import Protocol, assert_never
 
@@ -20,7 +21,12 @@ from controller_layout_swapper.profile import (
     stick_speed,
     valid_stick_speed,
 )
-from controller_layout_swapper.profile_dir import BrokenProfileFile, ProfileEntry, ProfileFile
+from controller_layout_swapper.profile_dir import (
+    BrokenProfileFile,
+    ProfileEntry,
+    ProfileFile,
+    profile_file_name,
+)
 from controller_layout_swapper.profile_edit import ProfileState
 
 RECONNECT_MS = 1000
@@ -310,6 +316,8 @@ class NameEntry:
     text: str
     renaming: str | None
     """File name of the profile being renamed; ``None`` for a new profile."""
+    file: str
+    """File name the profile gets; empty while the name is empty."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -321,6 +329,14 @@ class DeletePrompt:
 
 
 type Overlay = ProfileList | UnsavedPrompt | NameEntry | DeletePrompt
+
+
+class Tone(Enum):
+    """Kind of a message line text."""
+
+    INFO = "info"
+    SUCCESS = "success"
+    ERROR = "error"
 
 
 @dataclass(frozen=True, slots=True)
@@ -338,6 +354,7 @@ class ScreenModel:
     speed: SpeedSettings
     hold_ms: int
     message: str
+    tone: Tone
     overlay: Overlay | None
 
 
@@ -396,11 +413,11 @@ class Session:
             case Loaded(path=path, profile=profile):
                 self._path: Path | None = path
                 self._profile = profile
-                self._message = ""
+                self._say("", Tone.INFO)
             case NoProfile(message=message):
                 self._path = None
                 self._profile = NO_PROFILE
-                self._message = message
+                self._say(message, Tone.ERROR)
                 self._mode = self._picking()
             case _:
                 assert_never(start)
@@ -486,6 +503,7 @@ class Session:
             speed=self._engine.speed,
             hold_ms=self._profile.hold_ms,
             message=self._message,
+            tone=self._tone,
             overlay=self._overlay(),
         )
 
@@ -500,11 +518,11 @@ class Session:
                 self._apply(self._engine.set_swap(index, not toggles[index]))
                 state = "on" if self._engine.state.swaps[index] else "off"
                 label = self._profile.swaps[index].label
-                self._message = f"Swap {index + 1} {label}: {state}"
+                self._say(f"Swap {index + 1} {label}: {state}", Tone.INFO)
             case FlipSpeed():
                 enabled = not self._engine.speed.enabled
                 self._apply(self._engine.set_speed_enabled(enabled))
-                self._message = f"Speed: {'on' if enabled else 'off'}"
+                self._say(f"Speed: {'on' if enabled else 'off'}", Tone.INFO)
             case StepSpeed(stick=stick, up=up):
                 self._step_speed(stick, up=up)
             case StepDeadzone(stick=stick, up=up):
@@ -538,11 +556,11 @@ class Session:
                 if isinstance(selected, ProfileFile):
                     self._mode = _Naming(mode, text=selected.name, renaming=selected)
                 elif isinstance(selected, BrokenProfileFile):
-                    self._message = f"Load failed: {selected.message}"
+                    self._say(f"Load failed: {selected.message}", Tone.ERROR)
             case _Picking(), DeleteSelected():
                 selected = _selected(mode)
                 if selected is not None and selected.path == self._path:
-                    self._message = "The active profile cannot be deleted"
+                    self._say("The active profile cannot be deleted", Tone.ERROR)
                 elif selected is not None:
                     self._mode = _Deleting(mode, selected)
             case _Picking(), CloseOverlay():
@@ -573,7 +591,7 @@ class Session:
             case None:
                 pass
             case BrokenProfileFile(message=message):
-                self._message = f"Load failed: {message}"
+                self._say(f"Load failed: {message}", Tone.ERROR)
             case ProfileFile(path=path) if path == self._path:
                 self._mode = None
             case ProfileFile() if self._unsaved():
@@ -586,13 +604,13 @@ class Session:
     def _switch(self, picking: _Picking, target: ProfileFile) -> None:
         result = self._store.load(target.path)
         if isinstance(result, str):
-            self._message = f"Load failed: {result}"
+            self._say(f"Load failed: {result}", Tone.ERROR)
             self._mode = picking
             return
         self._activate(target.path, result)
         self._apply(self._engine.set_master(result.enabled))
         self._mode = None
-        self._message = f"Profile loaded: {result.name}"
+        self._say(f"Profile loaded: {result.name}", Tone.SUCCESS)
 
     def _activate(self, path: Path, profile: Profile) -> None:
         """Make ``profile`` at ``path`` the active profile; the master switch stays."""
@@ -607,21 +625,21 @@ class Session:
             case None:
                 pass
             case BrokenProfileFile(message=message):
-                self._message = f"Load failed: {message}"
+                self._say(f"Load failed: {message}", Tone.ERROR)
             case ProfileFile(path=path, name=name):
                 error = self._store.set_default(path)
                 if error is not None:
-                    self._message = f"Default failed: {error}"
+                    self._say(f"Default failed: {error}", Tone.ERROR)
                     return
                 self._default = self._store.default()
-                self._message = f"Default profile: {name}"
+                self._say(f"Default profile: {name}", Tone.SUCCESS)
             case _:
                 assert_never(selected)
 
     def _confirm_name(self, naming: _Naming) -> None:
         name = naming.text.strip()
         if not name:
-            self._message = "Name is empty"
+            self._say("Name is empty", Tone.ERROR)
             return
         if naming.renaming is None:
             self._create(naming.picking, name)
@@ -632,22 +650,22 @@ class Session:
         state = self._current_state() if self._path is not None else None
         created = self._store.create(name, self._path, state)
         if isinstance(created, str):
-            self._message = f"Create failed: {created}"
+            self._say(f"Create failed: {created}", Tone.ERROR)
             self._mode = self._refreshed(picking)
             return
         loaded = self._store.load(created)
         if isinstance(loaded, str):
-            self._message = f"Load failed: {loaded}"
+            self._say(f"Load failed: {loaded}", Tone.ERROR)
             self._mode = self._refreshed(picking)
             return
         self._activate(created, loaded)
         self._mode = None
-        self._message = f"Profile created: {created.name}"
+        self._say(f"Profile created: {created.name}", Tone.SUCCESS)
 
     def _rename(self, picking: _Picking, target: ProfileFile, name: str) -> None:
         renamed = self._store.rename(target.path, name)
         if isinstance(renamed, str):
-            self._message = f"Rename failed: {renamed}"
+            self._say(f"Rename failed: {renamed}", Tone.ERROR)
             self._mode = picking
             return
         if target.path == self._path:
@@ -655,17 +673,17 @@ class Session:
             self._profile = replace(self._profile, name=name)
         self._default = self._store.default()
         self._mode = self._refreshed(picking, renamed)
-        self._message = f"Profile renamed: {renamed.name}"
+        self._say(f"Profile renamed: {renamed.name}", Tone.SUCCESS)
 
     def _delete(self, deleting: _Deleting) -> None:
         error = self._store.delete(deleting.target.path)
         if error is not None:
-            self._message = f"Delete failed: {error}"
+            self._say(f"Delete failed: {error}", Tone.ERROR)
             self._mode = deleting.picking
             return
         self._default = self._store.default()
         self._mode = self._refreshed(deleting.picking)
-        self._message = f"Moved to trash: {deleting.target.path.name}"
+        self._say(f"Moved to trash: {deleting.target.path.name}", Tone.SUCCESS)
 
     def _picking(self) -> _Picking:
         entries = self._store.entries()
@@ -689,10 +707,11 @@ class Session:
                 )
             case _Confirming(target=target):
                 return UnsavedPrompt(profile_name=self._profile.name, target_name=target.name)
-            case _Naming(text=text, renaming=renaming):
-                return NameEntry(
-                    text=text, renaming=renaming.path.name if renaming is not None else None
-                )
+            case _Naming(picking=picking, text=text, renaming=renaming):
+                current = renaming.path.name if renaming is not None else None
+                taken = {entry.path.name for entry in picking.entries}
+                file = profile_file_name(text, taken, current) if text.strip() else ""
+                return NameEntry(text=text, renaming=current, file=file)
             case _Deleting(target=target):
                 name = target.name if isinstance(target, ProfileFile) else target.path.name
                 return DeletePrompt(file=target.path.name, name=name)
@@ -711,10 +730,10 @@ class Session:
 
     def _flip_on_load(self) -> None:
         if self._path is None:
-            self._message = "No profile loaded"
+            self._say("No profile loaded", Tone.ERROR)
             return
         self._on_load = not self._on_load
-        self._message = f"On at load: {'on' if self._on_load else 'off'}"
+        self._say(f"On at load: {'on' if self._on_load else 'off'}", Tone.INFO)
 
     def _current_state(self) -> ProfileState:
         return ProfileState(
@@ -732,16 +751,16 @@ class Session:
         try:
             pad = self._opener(path)
         except OSError as error:
-            self._message = f"Cannot open {path}: {error.strerror or error}"
+            self._say(f"Cannot open {path}: {error.strerror or error}", Tone.ERROR)
             return
         try:
             initial = pad.state()
         except OSError as error:
             pad.close()
-            self._message = f"Cannot open {path}: {error.strerror or error}"
+            self._say(f"Cannot open {path}: {error.strerror or error}", Tone.ERROR)
             return
         self._pad = pad
-        self._message = f"Controller connected: {pad.name}"
+        self._say(f"Controller connected: {pad.name}", Tone.SUCCESS)
         self._handle(initial, now_ms)
 
     def _step_speed(self, stick: Stick, *, up: bool) -> None:
@@ -750,10 +769,10 @@ class Session:
         candidate = StickSpeed(factor=factor, deadzone=current.deadzone)
         label = "Left" if stick is Stick.LEFT else "Right"
         if not valid_stick_speed(candidate):
-            self._message = f"{label} stick speed: {current.factor:.2f} (limit)"
+            self._say(f"{label} stick speed: {current.factor:.2f} (limit)", Tone.INFO)
             return
         self._apply(self._engine.set_stick_speed(stick, candidate))
-        self._message = f"{label} stick speed: {factor:.2f}"
+        self._say(f"{label} stick speed: {factor:.2f}", Tone.INFO)
 
     def _step_deadzone(self, stick: Stick, *, up: bool) -> None:
         current = stick_speed(self._engine.speed, stick)
@@ -761,10 +780,10 @@ class Session:
         candidate = StickSpeed(factor=current.factor, deadzone=deadzone)
         label = "Left" if stick is Stick.LEFT else "Right"
         if not valid_stick_speed(candidate):
-            self._message = f"{label} stick dead zone: {current.deadzone:.2f} (limit)"
+            self._say(f"{label} stick dead zone: {current.deadzone:.2f} (limit)", Tone.INFO)
             return
         self._apply(self._engine.set_stick_speed(stick, candidate))
-        self._message = f"{label} stick dead zone: {deadzone:.2f}"
+        self._say(f"{label} stick dead zone: {deadzone:.2f}", Tone.INFO)
 
     def _swap_toggles(self) -> tuple[tuple[str, bool], ...]:
         """(label, enabled) of each swap of the loaded profile."""
@@ -778,29 +797,29 @@ class Session:
     def _save_profile(self) -> bool:
         """Write the current state into the active profile file; whether it was written."""
         if self._path is None:
-            self._message = "No profile loaded"
+            self._say("No profile loaded", Tone.ERROR)
             return False
         state = self._current_state()
         error = self._store.save(self._path, state)
         if error is not None:
-            self._message = f"Save failed: {error}"
+            self._say(f"Save failed: {error}", Tone.ERROR)
             return False
         self._profile = _with_state(self._profile, state)
-        self._message = f"Profile saved: {self._path}"
+        self._say(f"Profile saved: {self._path}", Tone.SUCCESS)
         return True
 
     def _reload(self) -> None:
         if self._path is None:
-            self._message = "No profile loaded"
+            self._say("No profile loaded", Tone.ERROR)
             return
         result = self._store.load(self._path)
         if isinstance(result, str):
-            self._message = f"Reload failed: {result}"
+            self._say(f"Reload failed: {result}", Tone.ERROR)
             return
         self._profile = result
         self._on_load = result.enabled
         self._apply(self._engine.set_profile(result))
-        self._message = f"Profile reloaded: {result.name}"
+        self._say(f"Profile reloaded: {result.name}", Tone.SUCCESS)
 
     def _handle(self, events: Sequence[PadEvent], now_ms: int) -> None:
         """Pass physical events through the engine and write the outputs in one write."""
@@ -817,7 +836,7 @@ class Session:
         if self._pad is not None:
             self._pad.close()
             self._pad = None
-        self._message = message
+        self._say(message, Tone.ERROR)
         self._next_attempt_ms = now_ms + RECONNECT_MS
 
     def _apply(self, step: Step) -> None:
@@ -828,7 +847,15 @@ class Session:
     def _report(self, change: MasterChanged) -> None:
         message = f"Profile {'ON' if change.enabled else 'OFF'}"
         failure = self._notifier.master_changed(change.enabled, self._profile.name)
-        self._message = message if failure is None else f"{message}; {failure}"
+        if failure is None:
+            self._say(message, Tone.INFO)
+        else:
+            self._say(f"{message}; {failure}", Tone.ERROR)
+
+    def _say(self, message: str, tone: Tone) -> None:
+        """Set the message line."""
+        self._message = message
+        self._tone = tone
 
     def _write(self, events: Sequence[PadEvent]) -> None:
         if events:

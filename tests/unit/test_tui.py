@@ -1,5 +1,4 @@
 import curses
-from dataclasses import replace
 
 import pytest
 
@@ -7,7 +6,6 @@ from controller_layout_swapper.app import (
     CloseOverlay,
     ConfirmDelete,
     ConfirmName,
-    Connected,
     DeletePrompt,
     DeleteSelected,
     DeleteText,
@@ -17,7 +15,6 @@ from controller_layout_swapper.app import (
     FlipSpeed,
     FlipSwap,
     KeyAction,
-    ListEntry,
     LoadSelected,
     MoveSelection,
     NameEntry,
@@ -30,17 +27,15 @@ from controller_layout_swapper.app import (
     RenameSelected,
     SaveAndSwitch,
     SaveProfile,
-    ScreenModel,
     SetDefaultSelected,
     StepDeadzone,
     StepSpeed,
     TypeText,
     UnsavedPrompt,
-    Waiting,
 )
 from controller_layout_swapper.controls import Stick
-from controller_layout_swapper.profile import DEFAULT_SPEED, SpeedSettings, StickSpeed
-from controller_layout_swapper.tui import key_action, render
+from controller_layout_swapper.tui import COLOR_PAIRS, colors_enabled, key_action, style_attributes
+from controller_layout_swapper.view import Style
 
 
 @pytest.mark.parametrize(
@@ -77,7 +72,7 @@ def test_key_action_returns_none_for_other_main_screen_keys(key: int | str) -> N
 
 LIST = ProfileList(entries=(), selected=0)
 PROMPT = UnsavedPrompt(profile_name="A", target_name="B")
-ENTRY = NameEntry(text="", renaming=None)
+ENTRY = NameEntry(text="", renaming=None, file="")
 DELETE = DeletePrompt(file="b.toml", name="B")
 
 
@@ -136,128 +131,70 @@ def test_key_action_returns_none_for_other_overlay_keys(overlay: Overlay, key: i
     assert key_action(key, overlay) is None
 
 
-def test_render_connected_screen() -> None:
-    model = ScreenModel(
-        device=Connected("8BitDo Ultimate 2C Wireless Controller", "/dev/input/event28"),
-        profile_name="One-hand (right)",
-        profile_file="one-hand-right.toml",
-        master=True,
-        on_load=True,
-        default=True,
-        unsaved=False,
-        swaps=(("Sticks", True), ("LT / RB", False)),
-        speed=SpeedSettings(enabled=True, left=StickSpeed(1.0, 0.0), right=StickSpeed(0.6, 0.25)),
-        hold_ms=1000,
-        message="Controller connected: 8BitDo Ultimate 2C Wireless Controller",
-        overlay=None,
-    )
-    assert render(model) == [
-        "Controller Layout Swapper",
-        "Device:  8BitDo Ultimate 2C Wireless Controller (/dev/input/event28)",
-        "Profile: One-hand (right)  Master: ON",
-        "File:    one-hand-right.toml (default)  On at load: ON",
-        "  1 [x] Sticks",
-        "  2 [ ] LT / RB",
-        "Speed:   ON  left 1.00  right 0.60 (dead zone 0.25)",
-        "Hold L3 + R3 for 1.0 s to switch.",
-        "space: master  1-9: toggle swap  s: speed  w: save  r: reload  q: quit",
-        "z/x: left speed -/+  c/v: right speed -/+  with Shift: dead zone -/+",
-        "p: profiles  o: on at load",
-        "Controller connected: 8BitDo Ultimate 2C Wireless Controller",
-    ]
-
-
-def test_render_waiting_screen_without_swaps() -> None:
-    model = ScreenModel(
-        device=Waiting(),
-        profile_name="Empty",
-        profile_file="empty.toml",
-        master=False,
-        on_load=False,
-        default=False,
-        unsaved=False,
-        swaps=(),
-        speed=DEFAULT_SPEED,
-        hold_ms=1500,
-        message="",
-        overlay=None,
-    )
-    assert render(model) == [
-        "Controller Layout Swapper",
-        "Device:  waiting for controller",
-        "Profile: Empty  Master: OFF",
-        "File:    empty.toml  On at load: OFF",
-        "  (no swaps in profile)",
-        "Speed:   OFF  left 1.00  right 1.00",
-        "Hold L3 + R3 for 1.5 s to switch.",
-        "space: master  1-9: toggle swap  s: speed  w: save  r: reload  q: quit",
-        "z/x: left speed -/+  c/v: right speed -/+  with Shift: dead zone -/+",
-        "p: profiles  o: on at load",
-        "",
-    ]
-
-
-MODEL = ScreenModel(
-    device=Waiting(),
-    profile_name="A",
-    profile_file="a.toml",
-    master=True,
-    on_load=True,
-    default=False,
-    unsaved=False,
-    swaps=(),
-    speed=DEFAULT_SPEED,
-    hold_ms=1000,
-    message="",
-    overlay=None,
-)
-
-
-def test_render_marks_unsaved_changes_and_no_profile() -> None:
-    assert (
-        render(replace(MODEL, unsaved=True))[3]
-        == "File:    a.toml  On at load: ON  * unsaved changes"
-    )
-    assert render(replace(MODEL, profile_name="No profile", profile_file=None))[2:4] == [
-        "Profile: No profile  Master: ON",
-        "File:    -",
-    ]
-
-
-def test_render_the_profile_list_below_the_main_screen() -> None:
-    entries = (
-        ListEntry("b.toml", "B", active=False, default=True, loadable=True),
-        ListEntry("broken.toml", "/p/broken.toml: invalid TOML", False, False, False),
-        ListEntry("one-hand.toml", "One-hand", active=True, default=False, loadable=True),
-    )
-    lines = render(replace(MODEL, overlay=ProfileList(entries, selected=1)))
-    assert lines[-4:] == [
-        "Profiles  Enter: load  d: default  n: new  r: rename  x: delete  Esc: close",
-        "    B  [b.toml] (default)",
-        "  > ! broken.toml: /p/broken.toml: invalid TOML",
-        "    One-hand  [one-hand.toml] (active)",
-    ]
-
-
-def test_render_an_empty_profile_list() -> None:
-    lines = render(replace(MODEL, overlay=ProfileList((), 0)))
-    assert lines[-2:] == [
-        "Profiles  Enter: load  d: default  n: new  r: rename  x: delete  Esc: close",
-        "    (no profiles)",
-    ]
-
-
 @pytest.mark.parametrize(
-    ("overlay", "line"),
+    ("env", "has_colors", "enabled"),
     [
-        (
-            UnsavedPrompt("A", "B"),
-            "A has unsaved changes.  w: save and load B  n: discard and load B  Esc: back",
-        ),
-        (NameEntry("Snow", None), "New profile name: Snow_   Enter: create  Esc: back"),
-        (NameEntry("Bee", "b.toml"), "New name for b.toml: Bee_   Enter: rename  Esc: back"),
-        (DeletePrompt("b.toml", "B"), "Move B (b.toml) to the trash?  y: yes  Esc: no"),
+        ({}, True, True),
+        ({"NO_COLOR": ""}, True, True),
+        ({"NO_COLOR": "1"}, True, False),
+        ({}, False, False),
     ],
 )
-def test_render_prompts_and_the_name_entry(overlay: Overlay, line: str) -> None:
-    assert render(replace(MODEL, overlay=overlay))[-1] == line
+def test_colors_follow_the_terminal_and_no_color(
+    env: dict[str, str], *, has_colors: bool, enabled: bool
+) -> None:
+    assert colors_enabled(env, has_colors=has_colors) is enabled
+
+
+def test_color_pairs() -> None:
+    assert COLOR_PAIRS == {
+        1: (curses.COLOR_CYAN, -1),
+        2: (curses.COLOR_GREEN, -1),
+        3: (curses.COLOR_YELLOW, -1),
+        4: (curses.COLOR_RED, -1),
+        5: (curses.COLOR_BLACK, curses.COLOR_GREEN),
+        6: (curses.COLOR_BLACK, curses.COLOR_CYAN),
+    }
+
+
+BOLD, DIM, REVERSE = curses.A_BOLD, curses.A_DIM, curses.A_REVERSE
+
+
+def test_style_attributes_with_colors() -> None:
+    assert style_attributes(colors=True) == {
+        Style.NORMAL: (0, 0),
+        Style.STRONG: (0, BOLD),
+        Style.DIM: (0, DIM),
+        Style.TITLE: (1, BOLD),
+        Style.KEY: (1, BOLD),
+        Style.ACCENT: (1, 0),
+        Style.BORDER: (0, DIM),
+        Style.ON: (2, BOLD),
+        Style.OFF: (0, DIM),
+        Style.BADGE_ON: (5, BOLD),
+        Style.BADGE_OFF: (0, REVERSE | DIM),
+        Style.WARN: (3, 0),
+        Style.ERROR: (4, BOLD),
+        Style.SUCCESS: (2, 0),
+        Style.SELECTED: (6, 0),
+    }
+
+
+def test_style_attributes_without_colors() -> None:
+    assert style_attributes(colors=False) == {
+        Style.NORMAL: (0, 0),
+        Style.STRONG: (0, BOLD),
+        Style.DIM: (0, DIM),
+        Style.TITLE: (0, BOLD),
+        Style.KEY: (0, BOLD),
+        Style.ACCENT: (0, 0),
+        Style.BORDER: (0, DIM),
+        Style.ON: (0, BOLD),
+        Style.OFF: (0, DIM),
+        Style.BADGE_ON: (0, REVERSE | BOLD),
+        Style.BADGE_OFF: (0, DIM),
+        Style.WARN: (0, BOLD),
+        Style.ERROR: (0, BOLD),
+        Style.SUCCESS: (0, BOLD),
+        Style.SELECTED: (0, REVERSE),
+    }

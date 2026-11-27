@@ -1,6 +1,7 @@
 """Terminal user interface."""
 
 import curses
+import os
 import select
 import sys
 import time
@@ -12,7 +13,6 @@ from controller_layout_swapper.app import (
     CloseOverlay,
     ConfirmDelete,
     ConfirmName,
-    Connected,
     DeletePrompt,
     DeleteSelected,
     DeleteText,
@@ -22,7 +22,6 @@ from controller_layout_swapper.app import (
     FlipSpeed,
     FlipSwap,
     KeyAction,
-    ListEntry,
     LoadSelected,
     MoveSelection,
     NameEntry,
@@ -42,18 +41,10 @@ from controller_layout_swapper.app import (
     StepSpeed,
     TypeText,
     UnsavedPrompt,
-    Waiting,
 )
 from controller_layout_swapper.controls import Stick
-from controller_layout_swapper.profile import StickSpeed
+from controller_layout_swapper.view import Style, cell_width, render
 
-TITLE = "Controller Layout Swapper"
-KEYS_HELP = (
-    "space: master  1-9: toggle swap  s: speed  w: save  r: reload  q: quit",
-    "z/x: left speed -/+  c/v: right speed -/+  with Shift: dead zone -/+",
-    "p: profiles  o: on at load",
-)
-LIST_HELP = "Profiles  Enter: load  d: default  n: new  r: rename  x: delete  Esc: close"
 ESCAPE = "\x1b"
 ENTER_KEYS: frozenset[int | str] = frozenset({"\n", "\r", curses.KEY_ENTER})
 BACKSPACE_KEYS: frozenset[int | str] = frozenset({"\x7f", "\b", curses.KEY_BACKSPACE})
@@ -100,6 +91,61 @@ _LETTER_ACTIONS: Mapping[str, KeyAction] = {
 TICK_S = 0.05
 
 
+COLOR_PAIRS: Mapping[int, tuple[int, int]] = {
+    1: (curses.COLOR_CYAN, -1),
+    2: (curses.COLOR_GREEN, -1),
+    3: (curses.COLOR_YELLOW, -1),
+    4: (curses.COLOR_RED, -1),
+    5: (curses.COLOR_BLACK, curses.COLOR_GREEN),
+    6: (curses.COLOR_BLACK, curses.COLOR_CYAN),
+}
+"""Color pair number → (foreground, background); -1 is the terminal default."""
+_COLOR_ATTRIBUTES: Mapping[Style, tuple[int, int]] = {
+    Style.NORMAL: (0, curses.A_NORMAL),
+    Style.STRONG: (0, curses.A_BOLD),
+    Style.DIM: (0, curses.A_DIM),
+    Style.TITLE: (1, curses.A_BOLD),
+    Style.KEY: (1, curses.A_BOLD),
+    Style.ACCENT: (1, curses.A_NORMAL),
+    Style.BORDER: (0, curses.A_DIM),
+    Style.ON: (2, curses.A_BOLD),
+    Style.OFF: (0, curses.A_DIM),
+    Style.BADGE_ON: (5, curses.A_BOLD),
+    Style.BADGE_OFF: (0, curses.A_REVERSE | curses.A_DIM),
+    Style.WARN: (3, curses.A_NORMAL),
+    Style.ERROR: (4, curses.A_BOLD),
+    Style.SUCCESS: (2, curses.A_NORMAL),
+    Style.SELECTED: (6, curses.A_NORMAL),
+}
+_PLAIN_ATTRIBUTES: Mapping[Style, tuple[int, int]] = {
+    Style.NORMAL: (0, curses.A_NORMAL),
+    Style.STRONG: (0, curses.A_BOLD),
+    Style.DIM: (0, curses.A_DIM),
+    Style.TITLE: (0, curses.A_BOLD),
+    Style.KEY: (0, curses.A_BOLD),
+    Style.ACCENT: (0, curses.A_NORMAL),
+    Style.BORDER: (0, curses.A_DIM),
+    Style.ON: (0, curses.A_BOLD),
+    Style.OFF: (0, curses.A_DIM),
+    Style.BADGE_ON: (0, curses.A_REVERSE | curses.A_BOLD),
+    Style.BADGE_OFF: (0, curses.A_DIM),
+    Style.WARN: (0, curses.A_BOLD),
+    Style.ERROR: (0, curses.A_BOLD),
+    Style.SUCCESS: (0, curses.A_BOLD),
+    Style.SELECTED: (0, curses.A_REVERSE),
+}
+
+
+def colors_enabled(env: Mapping[str, str], *, has_colors: bool) -> bool:
+    """Whether to draw with colors: the terminal has them and ``NO_COLOR`` is unset or empty."""
+    return has_colors and not env.get("NO_COLOR")
+
+
+def style_attributes(*, colors: bool) -> Mapping[Style, tuple[int, int]]:
+    """Style → (color pair number, attribute bits)."""
+    return _COLOR_ATTRIBUTES if colors else _PLAIN_ATTRIBUTES
+
+
 def monotonic_ms() -> int:
     """Monotonic clock in milliseconds."""
     return time.monotonic_ns() // 1_000_000
@@ -115,10 +161,11 @@ def _loop(window: curses.window, session: Session, clock: Callable[[], int]) -> 
     with suppress(curses.error):
         curses.curs_set(0)
     curses.set_escdelay(ESCAPE_DELAY_MS)
+    attributes = _start_colors()
     window.nodelay(True)
     stdin = sys.stdin.fileno()
     session.on_tick(clock())
-    _draw(window, render(session.screen))
+    _draw(window, session.screen, attributes)
     while not session.quit_requested:
         pad = session.fileno()
         watched = [stdin] if pad is None else [stdin, pad]
@@ -131,16 +178,40 @@ def _loop(window: curses.window, session: Session, clock: Callable[[], int]) -> 
             if action is not None:
                 session.on_key(action, now_ms)
         session.on_tick(now_ms)
-        _draw(window, render(session.screen))
+        _draw(window, session.screen, attributes)
 
 
-def _draw(window: curses.window, lines: list[str]) -> None:
-    window.erase()
-    height, width = window.getmaxyx()
-    for row, line in enumerate(lines[:height]):
-        # addnstr raises curses.error when the text reaches the last cell of the window.
+def _start_colors() -> Mapping[Style, int]:
+    """Set up the color pairs when colors are on; return the curses attribute of each style."""
+    has_colors = curses.has_colors()
+    background = curses.COLOR_BLACK
+    if has_colors:
+        # curses.wrapper starts colors; use_default_colors makes pair 0 the terminal's own colors.
+        # It raises curses.error on terminals without default colors.
         with suppress(curses.error):
-            window.addnstr(row, 0, line, max(width - 1, 0))
+            curses.use_default_colors()
+            background = -1
+    colors = colors_enabled(os.environ, has_colors=has_colors)
+    if colors:
+        for number, (foreground, back) in COLOR_PAIRS.items():
+            curses.init_pair(number, foreground, background if back == -1 else back)
+    return {
+        style: curses.color_pair(pair) | bits
+        for style, (pair, bits) in style_attributes(colors=colors).items()
+    }
+
+
+def _draw(window: curses.window, model: ScreenModel, attributes: Mapping[Style, int]) -> None:
+    """Draw the screen at the current window size."""
+    height, width = window.getmaxyx()
+    window.erase()
+    for row, spans in enumerate(render(model, width, height)):
+        col = 0
+        for span in spans:
+            # addstr raises curses.error when the text reaches the last cell of the window.
+            with suppress(curses.error):
+                window.addstr(row, col, span.text, attributes[span.style])
+            col += cell_width(span.text)
     window.refresh()
 
 
@@ -189,80 +260,3 @@ def _name_action(key: int | str) -> KeyAction | None:
     if isinstance(key, str) and key.isprintable():
         return TypeText(key)
     return None
-
-
-def render(model: ScreenModel) -> list[str]:
-    """Return the screen lines for ``model``."""
-    match model.device:
-        case Connected(name=name, path=path):
-            device = f"{name} ({path})"
-        case Waiting():
-            device = "waiting for controller"
-        case _:
-            assert_never(model.device)
-    swaps = [
-        f"  {number} [{'x' if enabled else ' '}] {label}"
-        for number, (label, enabled) in enumerate(model.swaps, start=1)
-    ] or ["  (no swaps in profile)"]
-    speed = model.speed
-    left, right = _stick_speed_text(speed.left), _stick_speed_text(speed.right)
-    return [
-        TITLE,
-        f"Device:  {device}",
-        f"Profile: {model.profile_name}  Master: {'ON' if model.master else 'OFF'}",
-        _file_line(model),
-        *swaps,
-        f"Speed:   {'ON' if speed.enabled else 'OFF'}  left {left}  right {right}",
-        f"Hold L3 + R3 for {model.hold_ms / 1000:.1f} s to switch.",
-        *KEYS_HELP,
-        model.message,
-        *_overlay_lines(model.overlay),
-    ]
-
-
-def _file_line(model: ScreenModel) -> str:
-    if model.profile_file is None:
-        return "File:    -"
-    default = " (default)" if model.default else ""
-    unsaved = "  * unsaved changes" if model.unsaved else ""
-    on_load = "ON" if model.on_load else "OFF"
-    return f"File:    {model.profile_file}{default}  On at load: {on_load}{unsaved}"
-
-
-def _overlay_lines(overlay: Overlay | None) -> list[str]:
-    match overlay:
-        case None:
-            return []
-        case ProfileList(entries=entries, selected=selected):
-            lines = [
-                _list_line(entry, selected=index == selected) for index, entry in enumerate(entries)
-            ]
-            return [LIST_HELP, *(lines or ["    (no profiles)"])]
-        case UnsavedPrompt(profile_name=name, target_name=target):
-            line = (
-                f"{name} has unsaved changes.  w: save and load {target}"
-                f"  n: discard and load {target}  Esc: back"
-            )
-            return [line]
-        case NameEntry(text=text, renaming=None):
-            return [f"New profile name: {text}_   Enter: create  Esc: back"]
-        case NameEntry(text=text, renaming=file):
-            return [f"New name for {file}: {text}_   Enter: rename  Esc: back"]
-        case DeletePrompt(file=file, name=name):
-            return [f"Move {name} ({file}) to the trash?  y: yes  Esc: no"]
-        case _:
-            assert_never(overlay)
-
-
-def _list_line(entry: ListEntry, *, selected: bool) -> str:
-    pointer = "  >" if selected else "   "
-    if not entry.loadable:
-        return f"{pointer} ! {entry.file}: {entry.label}"
-    marks = (" (active)" if entry.active else "") + (" (default)" if entry.default else "")
-    return f"{pointer} {entry.label}  [{entry.file}]{marks}"
-
-
-def _stick_speed_text(speed: StickSpeed) -> str:
-    if speed.deadzone > 0:
-        return f"{speed.factor:.2f} (dead zone {speed.deadzone:.2f})"
-    return f"{speed.factor:.2f}"

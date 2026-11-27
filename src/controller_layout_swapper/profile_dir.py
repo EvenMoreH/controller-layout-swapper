@@ -5,7 +5,7 @@ import re
 import shutil
 import tomllib
 import unicodedata
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -202,6 +202,15 @@ def profile_slug(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", letters).strip("-") or "profile"
 
 
+def profile_file_name(name: str, taken: Collection[str], current: str | None) -> str:
+    """The file name a profile named ``name`` gets: the first candidate that is ``current`` or not ``taken``."""
+    return next(
+        file
+        for file in _candidate_names(profile_slug(name))
+        if file == current or file not in taken
+    )
+
+
 def create_profile(directory: Path, name: str, text: str) -> Path | SaveError:
     """Write ``text`` to a new file named after ``name`` in ``directory``; never overwrites."""
     for path in _candidates(directory, profile_slug(name)):
@@ -364,9 +373,14 @@ class FileProfileStore:
 
 def _candidates(directory: Path, stem: str) -> Iterator[Path]:
     """``<stem>.toml``, then ``<stem>-2.toml``, ``<stem>-3.toml``, … in ``directory``."""
-    yield directory / f"{stem}.toml"
+    return (directory / file for file in _candidate_names(stem))
+
+
+def _candidate_names(stem: str) -> Iterator[str]:
+    """``<stem>.toml``, then ``<stem>-2.toml``, ``<stem>-3.toml``, …"""
+    yield f"{stem}.toml"
     for number in itertools.count(2):
-        yield directory / f"{stem}-{number}.toml"
+        yield f"{stem}-{number}.toml"
 
 
 def _write_new(path: Path, text: str) -> None:

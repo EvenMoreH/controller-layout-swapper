@@ -19,7 +19,7 @@
 | 13 | Profile directory `profiles/`, `settings.toml` with the default profile, move of the earlier `profile.toml` (design.md section 10a, AC61–AC65a) | done |
 | 14 | Profiles in the session: on-load flag, unsaved changes, profile list, switch, default, new profile, rename, delete (AC66–AC72a) | done |
 | 15 | Profile list in the TUI, start profile in `main`, end to end (AC73–AC76) | done |
-| 16 | TUI look: panels, colors, overlays as boxes (design.md section 14b, AC77–AC87, section 20j) | in progress |
+| 16 | TUI look: panels, colors, overlays as boxes (design.md section 14b, AC77–AC87, section 20j) | done |
 
 ## Done
 
@@ -99,9 +99,16 @@
   the `create_default` argument of `load_profile` are removed, with their tests. 518 tests pass. Checked in a
   pseudo-terminal: a name with Polish letters gives `zazolc-gesla.toml`; rename and delete to the trash work.
 
+- Stage 16: `view.py` (`Style`, `Span`, `cell_width`, `render(model, width, height)`): panels, colors,
+  overlays as boxes in the middle, wide characters; `tui.py` draws the spans with `style_attributes` and
+  `COLOR_PAIRS`, `NO_COLOR`, redraw at the new size after a resize. `Tone` for every message;
+  `NameEntry.file` from `profile_dir.profile_file_name`. `pyte` dev dependency for end-to-end screen tests.
+  The `render` tests of `test_tui.py` are replaced by `test_view.py`; the name entry tests gained the `file`
+  field. 608 tests pass. With `NO_COLOR` the terminal background stays (found by the end-to-end test).
+
 ## Next
 
-- Stage 16: TUI look. Then the test of the profile list with the real pads.
+- Test of the profile list and the new screen with the real pads.
 
 ## Later
 

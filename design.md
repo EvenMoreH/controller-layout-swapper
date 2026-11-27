@@ -580,16 +580,60 @@ curses with colors when the terminal has them and `NO_COLOR` is unset or empty; 
 reverse only. The terminal background stays (`use_default_colors`). Box and block characters are Unicode
 (`╭─╮│╰╯├┤`, `■□`, `█░`, `●○★▶✔✖`). Text width is counted in terminal cells: East Asian wide and full-width
 characters take 2 cells, combining characters 0; characters that are not printable are shown as `?`. Text that
-does not fit its place ends with `…`.
+does not fit its place ends with `…` (spaces before `…` are removed). An overlay cell over one half of a wide
+character turns the other half into a space.
 
 `render(model, width, height)` returns `height` rows of `width` cells. Below 80 × 20 the screen is empty except
 `Terminal too small: <w> × <h>, needs 80 × 20` in the middle row, centered (`WARN`).
+
+Main screen at 80 × 24:
+
+```
+ Controller Layout Swapper   ● 8BitDo Ultimate 2C Wireless…  /dev/input/event28
+╭─ Profile ────────────────────────────╮╭─ Stick speed ─────────────────── ON ─╮
+│ One-hand (right)           ★ default ││ Left    1.00  █████░░░░░             │
+│ one-hand-right.toml                  ││         dead zone 0.00               │
+│ Switch        ON   hold L3+R3 1.0 s  ││ Right   0.60  ███░░░░░░░             │
+│ On at load   ON            ● unsaved ││         dead zone 0.25               │
+╰──────────────────────────────────────╯╰──────────────────────────────────────╯
+╭─ Swaps ──────────────────────────────────────────────────────────────────────╮
+│ 1 ■ Sticks               2 ■ LT / RB              3 □ LB / RT                │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+
+
+
+
+
+
+
+
+
+
+ ✔ Profile saved: /p/one-hand-right.toml
+ space switch  1-9 swap  w save  r reload  o on at load  p profiles  q quit
+ s speed  z/x left speed -/+  c/v right speed -/+  Z/X C/V dead zone -/+
+```
+
+Profile list over it (rows 7–15):
+
+```
+╭─ Swaps ──────────────────────────────────────────────────────────────────────╮
+│ 1 ╭─ Profiles ───────────────────────────────────────────────────────────╮   │
+╰───│   B                       b.toml                  ★ default          │───╯
+    │   ! broken.toml           /p/broken.toml: invalid TOML               │
+    │ ▶ One-hand (right)        one-hand-right.toml     active             │
+    ├──────────────────────────────────────────────────────────────────────┤
+    │ Enter load  d default  n new  r rename  x delete  Esc close          │
+    ╰──────────────────────────────────────────────────────────────────────╯
+
+```
 
 Main screen, rows from the top (L = `width // 2`, the left panel width; the right panel takes the rest):
 
 | Rows | Content |
 |---|---|
-| 0 | ` Controller Layout Swapper` (`TITLE`); on the right, ending one cell before the edge: `● <name>  <path>` (`●` `ON`, path `DIM`) or `○ waiting for controller` (`DIM`). The name is shortened first (down to 8 cells), then the path. |
+| 0 | ` Controller Layout Swapper` (`TITLE`); on the right, ending one cell before the edge: `● <name>  <path>` (`●` `ON`, path `DIM`) or `○ waiting for controller` (`DIM`). The name is shortened first (down to 8 cells), then the path, which keeps its end (`…<end>`). The right part starts at column 28 or later. |
 | 1–6 | Panel `Profile` (columns 0 … L−1) and panel `Stick speed` (L … width−1), 4 content rows each |
 | 7 … | Panel `Swaps`, full width, one content row per 3 swaps (at least one row) |
 | height−3 | message line: ` ✔ <text>` (`SUCCESS`), ` ✖ <text>` (`ERROR`), ` <text>` (`INFO`, `NORMAL`) |
@@ -737,7 +781,8 @@ src/controller_layout_swapper/
   device.py          discovery, grab, read, disconnect (evdev)
   virtual_pad.py     uinput device (evdev)
   notify.py          notify-send
-  tui.py             curses UI
+  view.py            screen layout: cells and styles (section 14b)
+  tui.py             curses loop, keys, colors
   app.py             main loop
 tests/
   unit/              pure modules

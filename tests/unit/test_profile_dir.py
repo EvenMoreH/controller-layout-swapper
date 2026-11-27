@@ -24,6 +24,7 @@ from controller_layout_swapper.profile_dir import (
     describe_settings_error,
     list_profiles,
     prepare_profiles,
+    profile_file_name,
     profile_slug,
     read_default,
     rename_profile,
@@ -219,6 +220,23 @@ class TestDefault:
 )
 def test_profile_slug(name: str, slug: str) -> None:
     assert profile_slug(name) == slug
+
+
+@pytest.mark.parametrize(
+    ("name", "taken", "current", "file"),
+    [
+        ("Snow Runner", set(), None, "snow-runner.toml"),
+        ("Snow Runner", {"snow-runner.toml"}, None, "snow-runner-2.toml"),
+        ("Snow Runner", {"snow-runner.toml", "snow-runner-2.toml"}, None, "snow-runner-3.toml"),
+        ("Snow Runner", {"snow-runner.toml"}, "snow-runner.toml", "snow-runner.toml"),
+        ("snow runner", {"snow-runner.toml", "a.toml"}, "a.toml", "snow-runner-2.toml"),
+        ("Zażółć", {"other.toml"}, None, "zazolc.toml"),
+    ],
+)
+def test_profile_file_name_is_the_first_free_candidate(
+    name: str, taken: set[str], current: str | None, file: str
+) -> None:
+    assert profile_file_name(name, taken, current) == file
 
 
 class TestCreateProfile:

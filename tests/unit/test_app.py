@@ -1,4 +1,5 @@
 import errno
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
@@ -39,6 +40,7 @@ from controller_layout_swapper.app import (
     StartProfile,
     StepDeadzone,
     StepSpeed,
+    Tone,
     TypeText,
     UnsavedPrompt,
     Waiting,
@@ -784,18 +786,20 @@ class TestNewProfile:
         h = with_b()
         h.session.on_key(OpenProfiles(), 0)
         h.session.on_key(NewProfile(), 0)
-        assert overlay_of(h) == NameEntry(text="", renaming=None)
+        assert overlay_of(h) == NameEntry(text="", renaming=None, file="")
         for text in ("Snow", "Runner"):
             h.session.on_key(TypeText(text), 0)
         h.session.on_key(DeleteText(), 0)
-        assert overlay_of(h) == NameEntry(text="SnowRunne", renaming=None)
+        assert overlay_of(h) == NameEntry(text="SnowRunne", renaming=None, file="snowrunne.toml")
 
     def test_the_name_has_a_length_limit(self) -> None:
         h = with_b()
         h.session.on_key(OpenProfiles(), 0)
         h.session.on_key(NewProfile(), 0)
         h.session.on_key(TypeText("x" * (NAME_LIMIT + 5)), 0)
-        assert overlay_of(h) == NameEntry(text="x" * NAME_LIMIT, renaming=None)
+        assert overlay_of(h) == NameEntry(
+            text="x" * NAME_LIMIT, renaming=None, file="x" * NAME_LIMIT + ".toml"
+        )
 
     def test_creating_makes_the_copy_active_and_keeps_the_master_switch(self) -> None:
         h = with_b()
@@ -838,7 +842,7 @@ class TestNewProfile:
         h.session.on_key(TypeText("   "), 0)
         h.session.on_key(ConfirmName(), 0)
         assert h.session.screen.message == "Name is empty"
-        assert overlay_of(h) == NameEntry(text="   ", renaming=None)
+        assert overlay_of(h) == NameEntry(text="   ", renaming=None, file="")
         assert h.store.creates == []
 
     def test_a_create_error_returns_to_the_list(self) -> None:
@@ -864,7 +868,7 @@ class TestRename:
         h = with_b()
         open_list_at_b(h)
         h.session.on_key(RenameSelected(), 0)
-        assert overlay_of(h) == NameEntry(text="B", renaming="b.toml")
+        assert overlay_of(h) == NameEntry(text="B", renaming="b.toml", file="b.toml")
         h.session.on_key(TypeText("ee"), 0)
         h.store.rename_results.append(Path("/p/bee.toml"))
         h.session.on_key(ConfirmName(), 0)
@@ -943,3 +947,220 @@ class TestDelete:
         h.session.on_key(CloseOverlay(), 0)
         assert h.store.deletes == []
         assert isinstance(overlay_of(h), ProfileList)
+
+
+class TestNameEntryFile:
+    def test_a_new_name_gets_the_first_free_file_name(self) -> None:
+        h = with_b()
+        h.session.on_key(OpenProfiles(), 0)
+        h.session.on_key(NewProfile(), 0)
+        h.session.on_key(TypeText("B"), 0)
+        assert overlay_of(h) == NameEntry(text="B", renaming=None, file="b-2.toml")
+        h.session.on_key(TypeText("ee"), 0)
+        assert overlay_of(h) == NameEntry(text="Bee", renaming=None, file="bee.toml")
+
+    def test_a_rename_keeps_the_file_name_of_the_same_slug(self) -> None:
+        h = with_b()
+        open_list_at_b(h)
+        h.session.on_key(RenameSelected(), 0)
+        h.session.on_key(DeleteText(), 0)
+        h.session.on_key(TypeText("one hand"), 0)
+        assert overlay_of(h) == NameEntry(
+            text="one hand", renaming="b.toml", file="one-hand-2.toml"
+        )
+        for _ in "one hand":
+            h.session.on_key(DeleteText(), 0)
+        h.session.on_key(TypeText(" b "), 0)
+        assert overlay_of(h) == NameEntry(text=" b ", renaming="b.toml", file="b.toml")
+
+
+def tone_after(h: Harness, *actions: KeyAction) -> tuple[str, Tone]:
+    for action in actions:
+        h.session.on_key(action, 0)
+    return h.session.screen.message, h.session.screen.tone
+
+
+def connected(h: Harness) -> Harness:
+    h.session.on_tick(0)
+    return h
+
+
+def disconnected(h: Harness) -> tuple[str, Tone]:
+    h.session.on_tick(0)
+    h.pad.pending.append(Disconnected())
+    h.session.on_readable(10)
+    return h.session.screen.message, h.session.screen.tone
+
+
+def read_error(h: Harness) -> tuple[str, Tone]:
+    h.session.on_tick(0)
+    h.pad.pending.append(OSError(errno.EIO, "Input/output error"))
+    h.session.on_readable(10)
+    return h.session.screen.message, h.session.screen.tone
+
+
+def cannot_open(_: Harness) -> tuple[str, Tone]:
+    h = Harness(opens=[OSError(errno.EACCES, "Permission denied")])
+    h.session.on_tick(0)
+    return h.session.screen.message, h.session.screen.tone
+
+
+def create(h: Harness, result: Path | str) -> tuple[str, Tone]:
+    h.store.create_results.append(result)
+    if isinstance(result, Path):
+        h.store.profiles[result] = make_profile(name="New")
+    return tone_after(h, OpenProfiles(), NewProfile(), TypeText("New"), ConfirmName())
+
+
+def rename(h: Harness, result: Path | str) -> tuple[str, Tone]:
+    h.store.rename_results.append(result)
+    open_list_at_b(h)
+    return tone_after(h, RenameSelected(), TypeText("e"), ConfirmName())
+
+
+def delete(h: Harness, error: str | None) -> tuple[str, Tone]:
+    if error is not None:
+        h.store.delete_errors.append(error)
+    open_list_at_b(h)
+    return tone_after(h, DeleteSelected(), ConfirmDelete())
+
+
+def set_default(h: Harness, error: str | None) -> tuple[str, Tone]:
+    if error is not None:
+        h.store.default_errors.append(error)
+    open_list_at_b(h)
+    return tone_after(h, SetDefaultSelected())
+
+
+def load_b(h: Harness, error: str | None) -> tuple[str, Tone]:
+    if error is not None:
+        h.store.load_failures[B_PATH] = error
+    open_list_at_b(h)
+    return tone_after(h, LoadSelected())
+
+
+def save(h: Harness, error: str | None) -> tuple[str, Tone]:
+    if error is not None:
+        h.store.save_errors.append(error)
+    return tone_after(h, SaveProfile())
+
+
+def reload(h: Harness, broken: bool) -> tuple[str, Tone]:
+    if broken:
+        h.store.profiles[PROFILE_PATH] = "/p/one-hand.toml: invalid TOML"
+    return tone_after(h, Reload())
+
+
+def without_profile(action: KeyAction) -> Callable[[Harness], tuple[str, Tone]]:
+    def run(_: Harness) -> tuple[str, Tone]:
+        h = Harness(start=NoProfile(""))
+        return tone_after(h, CloseOverlay(), action)
+
+    return run
+
+
+def start_without_profile(_: Harness) -> tuple[str, Tone]:
+    h = Harness(start=NoProfile("Default profile not set"))
+    return h.session.screen.message, h.session.screen.tone
+
+
+def notify_failure(_: Harness) -> tuple[str, Tone]:
+    h = Harness(notify_result="notify-send not found")
+    return tone_after(h, FlipMaster())
+
+
+def broken_entry(_: Harness) -> tuple[str, Tone]:
+    h = Harness(others={BROKEN_PATH: "/p/broken.toml: invalid TOML"})
+    open_list_at_b(h)
+    return tone_after(h, LoadSelected())
+
+
+TONES: list[tuple[str, Callable[[Harness], tuple[str, Tone]], str, Tone]] = [
+    ("start", lambda h: tone_after(h), "", Tone.INFO),
+    ("connected", lambda h: tone_after(connected(h)), "Controller connected: Pad", Tone.SUCCESS),
+    ("reloaded", lambda h: reload(h, broken=False), "Profile reloaded: One-hand", Tone.SUCCESS),
+    ("saved", lambda h: save(h, None), "Profile saved: /p/one-hand.toml", Tone.SUCCESS),
+    ("loaded", lambda h: load_b(h, None), "Profile loaded: B", Tone.SUCCESS),
+    ("default", lambda h: set_default(h, None), "Default profile: B", Tone.SUCCESS),
+    (
+        "created",
+        lambda h: create(h, Path("/p/new.toml")),
+        "Profile created: new.toml",
+        Tone.SUCCESS,
+    ),
+    ("renamed", lambda h: rename(h, Path("/p/be.toml")), "Profile renamed: be.toml", Tone.SUCCESS),
+    ("trash", lambda h: delete(h, None), "Moved to trash: b.toml", Tone.SUCCESS),
+    ("disconnected", disconnected, "Controller disconnected", Tone.ERROR),
+    ("read error", read_error, "Controller disconnected: Input/output error", Tone.ERROR),
+    ("cannot open", cannot_open, f"Cannot open {PAD_PATH}: Permission denied", Tone.ERROR),
+    (
+        "reload failed",
+        lambda h: reload(h, broken=True),
+        "Reload failed: /p/one-hand.toml: invalid TOML",
+        Tone.ERROR,
+    ),
+    ("save failed", lambda h: save(h, "no"), "Save failed: no", Tone.ERROR),
+    ("save without profile", without_profile(SaveProfile()), "No profile loaded", Tone.ERROR),
+    ("reload without profile", without_profile(Reload()), "No profile loaded", Tone.ERROR),
+    ("on load without profile", without_profile(FlipOnLoad()), "No profile loaded", Tone.ERROR),
+    ("load failed", lambda h: load_b(h, "no"), "Load failed: no", Tone.ERROR),
+    ("broken entry", broken_entry, "Load failed: /p/broken.toml: invalid TOML", Tone.ERROR),
+    ("default failed", lambda h: set_default(h, "no"), "Default failed: no", Tone.ERROR),
+    ("create failed", lambda h: create(h, "no"), "Create failed: no", Tone.ERROR),
+    (
+        "empty name",
+        lambda h: tone_after(h, OpenProfiles(), NewProfile(), ConfirmName()),
+        "Name is empty",
+        Tone.ERROR,
+    ),
+    ("rename failed", lambda h: rename(h, "no"), "Rename failed: no", Tone.ERROR),
+    ("delete failed", lambda h: delete(h, "no"), "Delete failed: no", Tone.ERROR),
+    (
+        "delete active",
+        lambda h: tone_after(h, OpenProfiles(), MoveSelection(1), DeleteSelected()),
+        "The active profile cannot be deleted",
+        Tone.ERROR,
+    ),
+    ("start without profile", start_without_profile, "Default profile not set", Tone.ERROR),
+    ("notification failure", notify_failure, "Profile OFF; notify-send not found", Tone.ERROR),
+    ("master", lambda h: tone_after(h, FlipMaster()), "Profile OFF", Tone.INFO),
+    ("swap", lambda h: tone_after(h, FlipSwap(0)), "Swap 1 Bumpers: off", Tone.INFO),
+    ("speed", lambda h: tone_after(h, FlipSpeed()), "Speed: on", Tone.INFO),
+    ("on load", lambda h: tone_after(h, FlipOnLoad()), "On at load: off", Tone.INFO),
+    (
+        "factor",
+        lambda h: tone_after(h, StepSpeed(Stick.LEFT, up=False)),
+        "Left stick speed: 0.95",
+        Tone.INFO,
+    ),
+    (
+        "factor limit",
+        lambda h: tone_after(
+            h, StepSpeed(Stick.LEFT, up=True), *[StepSpeed(Stick.LEFT, up=True)] * 20
+        ),
+        "Left stick speed: 2.00 (limit)",
+        Tone.INFO,
+    ),
+    (
+        "dead zone",
+        lambda h: tone_after(h, StepDeadzone(Stick.RIGHT, up=True)),
+        "Right stick dead zone: 0.05",
+        Tone.INFO,
+    ),
+    (
+        "dead zone limit",
+        lambda h: tone_after(h, StepDeadzone(Stick.RIGHT, up=False)),
+        "Right stick dead zone: 0.00 (limit)",
+        Tone.INFO,
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("scenario", "message", "tone"),
+    [pytest.param(run, message, tone, id=name) for name, run, message, tone in TONES],
+)
+def test_each_message_has_its_tone(
+    scenario: Callable[[Harness], tuple[str, Tone]], message: str, tone: Tone
+) -> None:
+    assert scenario(with_b()) == (message, tone)
