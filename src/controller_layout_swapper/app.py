@@ -1,7 +1,7 @@
 """Session: connects the physical pad, the engine, the virtual pad and the notifier."""
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Protocol, assert_never
 
@@ -11,12 +11,16 @@ from controller_layout_swapper.engine import Engine, MasterChanged, Step
 from controller_layout_swapper.events import PadEvent
 from controller_layout_swapper.notify import Notifier
 from controller_layout_swapper.profile import (
+    DEFAULT_HOLD_MS,
+    DEFAULT_SPEED,
+    DEFAULT_THRESHOLDS,
     Profile,
     SpeedSettings,
     StickSpeed,
     stick_speed,
     valid_stick_speed,
 )
+from controller_layout_swapper.profile_dir import BrokenProfileFile, ProfileEntry, ProfileFile
 from controller_layout_swapper.profile_edit import ProfileState
 
 RECONNECT_MS = 1000
@@ -50,19 +54,55 @@ class PadSink(Protocol):
 
 type Opener = Callable[[str], PadSource]
 type Finder = Callable[[], str | None]
-type Reloader = Callable[[], Profile | str]
-"""Reads the profile file again: the new profile, or the load error message."""
+
+
+class ProfileStore(Protocol):
+    """The profile files (design.md section 10a)."""
+
+    def entries(self) -> tuple[ProfileEntry, ...]: ...
+
+    def default(self) -> Path | None: ...
+
+    def load(self, path: Path) -> Profile | str: ...
+
+    def save(self, path: Path, state: ProfileState) -> str | None: ...
+
+    def create(self, name: str, source: Path | None, state: ProfileState | None) -> Path | str: ...
+
+    def set_default(self, path: Path) -> str | None: ...
+
+    def rename(self, path: Path, name: str) -> Path | str: ...
+
+    def delete(self, path: Path) -> str | None: ...
 
 
 @dataclass(frozen=True, slots=True)
-class Saved:
-    """The profile state is written into the profile file at ``path``."""
+class Loaded:
+    """Start with the profile loaded from ``path``."""
 
     path: Path
+    profile: Profile
 
 
-type Saver = Callable[[ProfileState], Saved | str]
-"""Writes the profile state into the profile file: saved, or the save error message."""
+@dataclass(frozen=True, slots=True)
+class NoProfile:
+    """Start without a profile; ``message`` says why."""
+
+    message: str
+
+
+type StartProfile = Loaded | NoProfile
+
+NO_PROFILE = Profile(
+    name="No profile",
+    enabled=False,
+    hold_ms=DEFAULT_HOLD_MS,
+    thresholds=DEFAULT_THRESHOLDS,
+    swaps=(),
+    speed=DEFAULT_SPEED,
+)
+"""The profile of a session without a profile: no swaps, stick speed off."""
+NAME_LIMIT = 60
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,9 +153,113 @@ class Quit:
     """End the session."""
 
 
-type KeyAction = (
-    FlipMaster | FlipSwap | FlipSpeed | StepSpeed | StepDeadzone | SaveProfile | Reload | Quit
+@dataclass(frozen=True, slots=True)
+class FlipOnLoad:
+    """Flip the on-load flag of the active profile."""
+
+
+@dataclass(frozen=True, slots=True)
+class OpenProfiles:
+    """Open the profile list."""
+
+
+@dataclass(frozen=True, slots=True)
+class MoveSelection:
+    """Move the selection of the profile list by ``step`` entries."""
+
+    step: int
+
+
+@dataclass(frozen=True, slots=True)
+class LoadSelected:
+    """Load the selected profile."""
+
+
+@dataclass(frozen=True, slots=True)
+class SetDefaultSelected:
+    """Make the selected profile the default profile."""
+
+
+@dataclass(frozen=True, slots=True)
+class NewProfile:
+    """Open the name entry for a new profile."""
+
+
+@dataclass(frozen=True, slots=True)
+class RenameSelected:
+    """Open the name entry to rename the selected profile."""
+
+
+@dataclass(frozen=True, slots=True)
+class DeleteSelected:
+    """Open the delete prompt for the selected profile."""
+
+
+@dataclass(frozen=True, slots=True)
+class TypeText:
+    """Add ``text`` to the name entry."""
+
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class DeleteText:
+    """Remove the last character of the name entry."""
+
+
+@dataclass(frozen=True, slots=True)
+class ConfirmName:
+    """Create or rename the profile with the entered name."""
+
+
+@dataclass(frozen=True, slots=True)
+class SaveAndSwitch:
+    """Save the active profile, then load the chosen one."""
+
+
+@dataclass(frozen=True, slots=True)
+class DiscardAndSwitch:
+    """Load the chosen profile without saving the active one."""
+
+
+@dataclass(frozen=True, slots=True)
+class ConfirmDelete:
+    """Move the profile of the delete prompt to the trash."""
+
+
+@dataclass(frozen=True, slots=True)
+class CloseOverlay:
+    """Close the open list, entry or prompt."""
+
+
+type MainAction = (
+    FlipMaster
+    | FlipSwap
+    | FlipSpeed
+    | StepSpeed
+    | StepDeadzone
+    | SaveProfile
+    | Reload
+    | FlipOnLoad
+    | OpenProfiles
+    | Quit
 )
+type OverlayAction = (
+    MoveSelection
+    | LoadSelected
+    | SetDefaultSelected
+    | NewProfile
+    | RenameSelected
+    | DeleteSelected
+    | TypeText
+    | DeleteText
+    | ConfirmName
+    | SaveAndSwitch
+    | DiscardAndSwitch
+    | ConfirmDelete
+    | CloseOverlay
+)
+type KeyAction = MainAction | OverlayAction
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,16 +276,97 @@ class Waiting:
 
 
 @dataclass(frozen=True, slots=True)
+class ListEntry:
+    """A line of the profile list."""
+
+    file: str
+    label: str
+    """The profile name, or the load error."""
+    active: bool
+    default: bool
+    loadable: bool
+
+
+@dataclass(frozen=True, slots=True)
+class ProfileList:
+    """The profile list is open."""
+
+    entries: tuple[ListEntry, ...]
+    selected: int
+
+
+@dataclass(frozen=True, slots=True)
+class UnsavedPrompt:
+    """The active profile has unsaved changes and another profile is chosen."""
+
+    profile_name: str
+    target_name: str
+
+
+@dataclass(frozen=True, slots=True)
+class NameEntry:
+    """A profile name is being typed."""
+
+    text: str
+    renaming: str | None
+    """File name of the profile being renamed; ``None`` for a new profile."""
+
+
+@dataclass(frozen=True, slots=True)
+class DeletePrompt:
+    """Deleting a profile waits for confirmation."""
+
+    file: str
+    name: str
+
+
+type Overlay = ProfileList | UnsavedPrompt | NameEntry | DeletePrompt
+
+
+@dataclass(frozen=True, slots=True)
 class ScreenModel:
     """Everything the TUI shows."""
 
     device: Connected | Waiting
     profile_name: str
+    profile_file: str | None
     master: bool
+    on_load: bool
+    default: bool
+    unsaved: bool
     swaps: tuple[tuple[str, bool], ...]
     speed: SpeedSettings
     hold_ms: int
     message: str
+    overlay: Overlay | None
+
+
+@dataclass(frozen=True, slots=True)
+class _Picking:
+    entries: tuple[ProfileEntry, ...]
+    selected: int
+
+
+@dataclass(frozen=True, slots=True)
+class _Confirming:
+    picking: _Picking
+    target: ProfileFile
+
+
+@dataclass(frozen=True, slots=True)
+class _Naming:
+    picking: _Picking
+    text: str
+    renaming: ProfileFile | None
+
+
+@dataclass(frozen=True, slots=True)
+class _Deleting:
+    picking: _Picking
+    target: ProfileEntry
+
+
+type _Mode = _Picking | _Confirming | _Naming | _Deleting
 
 
 class Session:
@@ -149,19 +374,15 @@ class Session:
 
     def __init__(
         self,
-        profile: Profile,
+        start: StartProfile,
         sink: PadSink,
         notifier: Notifier,
         opener: Opener,
         finder: Finder,
         device_path: str | None,
-        reloader: Reloader,
-        saver: Saver,
+        store: ProfileStore,
     ) -> None:
-        self._profile = profile
-        self._reloader = reloader
-        self._saver = saver
-        self._engine = Engine(profile)
+        self._store = store
         self._sink = sink
         self._notifier = notifier
         self._opener = opener
@@ -169,8 +390,23 @@ class Session:
         self._device_path = device_path
         self._pad: PadSource | None = None
         self._next_attempt_ms: int | None = None
-        self._message = ""
         self._quit = False
+        self._mode: _Mode | None = None
+        match start:
+            case Loaded(path=path, profile=profile):
+                self._path: Path | None = path
+                self._profile = profile
+                self._message = ""
+            case NoProfile(message=message):
+                self._path = None
+                self._profile = NO_PROFILE
+                self._message = message
+                self._mode = self._picking()
+            case _:
+                assert_never(start)
+        self._on_load = self._profile.enabled
+        self._default = store.default()
+        self._engine = Engine(self._profile)
 
     def fileno(self) -> int | None:
         """File descriptor of the open physical pad, if any."""
@@ -191,7 +427,69 @@ class Session:
         self._handle(result, now_ms)
 
     def on_key(self, action: KeyAction, now_ms: int) -> None:
-        """Apply a TUI key action."""
+        """Apply a TUI key action; main screen actions do nothing while an overlay is open."""
+        match action:
+            case (
+                MoveSelection()
+                | LoadSelected()
+                | SetDefaultSelected()
+                | NewProfile()
+                | RenameSelected()
+                | DeleteSelected()
+                | TypeText()
+                | DeleteText()
+                | ConfirmName()
+                | SaveAndSwitch()
+                | DiscardAndSwitch()
+                | ConfirmDelete()
+                | CloseOverlay()
+            ):
+                if self._mode is not None:
+                    self._on_overlay(self._mode, action)
+            case _:
+                if self._mode is None:
+                    self._on_main(action)
+
+    def on_tick(self, now_ms: int) -> None:
+        """Advance the chord timer and try to open a pad when none is open."""
+        self._apply(self._engine.tick(now_ms))
+        if self._pad is None and (self._next_attempt_ms is None or now_ms >= self._next_attempt_ms):
+            self._try_open(now_ms)
+
+    def shutdown(self) -> None:
+        """Release all virtual pad outputs and close the physical pad."""
+        self._write(self._engine.release_all())
+        if self._pad is not None:
+            self._pad.close()
+            self._pad = None
+
+    @property
+    def quit_requested(self) -> bool:
+        """Whether a quit key was pressed."""
+        return self._quit
+
+    @property
+    def screen(self) -> ScreenModel:
+        """Current TUI content."""
+        device: Connected | Waiting = (
+            Connected(self._pad.name, self._pad.path) if self._pad is not None else Waiting()
+        )
+        return ScreenModel(
+            device=device,
+            profile_name=self._profile.name,
+            profile_file=self._path.name if self._path is not None else None,
+            master=self._engine.state.master,
+            on_load=self._on_load,
+            default=self._path is not None and self._path == self._default,
+            unsaved=self._unsaved(),
+            swaps=self._swap_toggles(),
+            speed=self._engine.speed,
+            hold_ms=self._profile.hold_ms,
+            message=self._message,
+            overlay=self._overlay(),
+        )
+
+    def _on_main(self, action: MainAction) -> None:
         match action:
             case FlipMaster():
                 self._apply(self._engine.set_master(not self._engine.state.master))
@@ -215,45 +513,216 @@ class Session:
                 self._save_profile()
             case Reload():
                 self._reload()
+            case FlipOnLoad():
+                self._flip_on_load()
+            case OpenProfiles():
+                self._mode = self._picking()
             case Quit():
                 self._quit = True
             case _:
                 assert_never(action)
 
-    def on_tick(self, now_ms: int) -> None:
-        """Advance the chord timer and try to open a pad when none is open."""
-        self._apply(self._engine.tick(now_ms))
-        if self._pad is None and (self._next_attempt_ms is None or now_ms >= self._next_attempt_ms):
-            self._try_open(now_ms)
+    def _on_overlay(self, mode: _Mode, action: OverlayAction) -> None:
+        match mode, action:
+            case _Picking(), MoveSelection(step=step):
+                last = max(len(mode.entries) - 1, 0)
+                self._mode = replace(mode, selected=min(max(mode.selected + step, 0), last))
+            case _Picking(), LoadSelected():
+                self._load_selected(mode)
+            case _Picking(), SetDefaultSelected():
+                self._set_default(mode)
+            case _Picking(), NewProfile():
+                self._mode = _Naming(mode, text="", renaming=None)
+            case _Picking(), RenameSelected():
+                selected = _selected(mode)
+                if isinstance(selected, ProfileFile):
+                    self._mode = _Naming(mode, text=selected.name, renaming=selected)
+                elif isinstance(selected, BrokenProfileFile):
+                    self._message = f"Load failed: {selected.message}"
+            case _Picking(), DeleteSelected():
+                selected = _selected(mode)
+                if selected is not None and selected.path == self._path:
+                    self._message = "The active profile cannot be deleted"
+                elif selected is not None:
+                    self._mode = _Deleting(mode, selected)
+            case _Picking(), CloseOverlay():
+                self._mode = None
+            case _Naming(), TypeText(text=text):
+                self._mode = replace(mode, text=(mode.text + text)[:NAME_LIMIT])
+            case _Naming(), DeleteText():
+                self._mode = replace(mode, text=mode.text[:-1])
+            case _Naming(), ConfirmName():
+                self._confirm_name(mode)
+            case _Confirming(), SaveAndSwitch():
+                if self._save_profile():
+                    self._switch(mode.picking, mode.target)
+                else:
+                    self._mode = mode.picking
+            case _Confirming(), DiscardAndSwitch():
+                self._switch(mode.picking, mode.target)
+            case _Deleting(), ConfirmDelete():
+                self._delete(mode)
+            case _Naming() | _Confirming() | _Deleting(), CloseOverlay():
+                self._mode = mode.picking
+            case _:
+                pass
 
-    def shutdown(self) -> None:
-        """Release all virtual pad outputs and close the physical pad."""
-        self._write(self._engine.release_all())
-        if self._pad is not None:
-            self._pad.close()
-            self._pad = None
+    def _load_selected(self, picking: _Picking) -> None:
+        selected = _selected(picking)
+        match selected:
+            case None:
+                pass
+            case BrokenProfileFile(message=message):
+                self._message = f"Load failed: {message}"
+            case ProfileFile(path=path) if path == self._path:
+                self._mode = None
+            case ProfileFile() if self._unsaved():
+                self._mode = _Confirming(picking, selected)
+            case ProfileFile():
+                self._switch(picking, selected)
+            case _:
+                assert_never(selected)
 
-    @property
-    def quit_requested(self) -> bool:
-        """Whether a quit key was pressed."""
-        return self._quit
+    def _switch(self, picking: _Picking, target: ProfileFile) -> None:
+        result = self._store.load(target.path)
+        if isinstance(result, str):
+            self._message = f"Load failed: {result}"
+            self._mode = picking
+            return
+        self._activate(target.path, result)
+        self._apply(self._engine.set_master(result.enabled))
+        self._mode = None
+        self._message = f"Profile loaded: {result.name}"
 
-    @property
-    def screen(self) -> ScreenModel:
-        """Current TUI content."""
-        state = self._engine.state
-        device: Connected | Waiting = (
-            Connected(self._pad.name, self._pad.path) if self._pad is not None else Waiting()
+    def _activate(self, path: Path, profile: Profile) -> None:
+        """Make ``profile`` at ``path`` the active profile; the master switch stays."""
+        self._path = path
+        self._profile = profile
+        self._on_load = profile.enabled
+        self._apply(self._engine.set_profile(profile))
+
+    def _set_default(self, picking: _Picking) -> None:
+        selected = _selected(picking)
+        match selected:
+            case None:
+                pass
+            case BrokenProfileFile(message=message):
+                self._message = f"Load failed: {message}"
+            case ProfileFile(path=path, name=name):
+                error = self._store.set_default(path)
+                if error is not None:
+                    self._message = f"Default failed: {error}"
+                    return
+                self._default = self._store.default()
+                self._message = f"Default profile: {name}"
+            case _:
+                assert_never(selected)
+
+    def _confirm_name(self, naming: _Naming) -> None:
+        name = naming.text.strip()
+        if not name:
+            self._message = "Name is empty"
+            return
+        if naming.renaming is None:
+            self._create(naming.picking, name)
+        else:
+            self._rename(naming.picking, naming.renaming, name)
+
+    def _create(self, picking: _Picking, name: str) -> None:
+        state = self._current_state() if self._path is not None else None
+        created = self._store.create(name, self._path, state)
+        if isinstance(created, str):
+            self._message = f"Create failed: {created}"
+            self._mode = self._refreshed(picking)
+            return
+        loaded = self._store.load(created)
+        if isinstance(loaded, str):
+            self._message = f"Load failed: {loaded}"
+            self._mode = self._refreshed(picking)
+            return
+        self._activate(created, loaded)
+        self._mode = None
+        self._message = f"Profile created: {created.name}"
+
+    def _rename(self, picking: _Picking, target: ProfileFile, name: str) -> None:
+        renamed = self._store.rename(target.path, name)
+        if isinstance(renamed, str):
+            self._message = f"Rename failed: {renamed}"
+            self._mode = picking
+            return
+        if target.path == self._path:
+            self._path = renamed
+            self._profile = replace(self._profile, name=name)
+        self._default = self._store.default()
+        self._mode = self._refreshed(picking, renamed)
+        self._message = f"Profile renamed: {renamed.name}"
+
+    def _delete(self, deleting: _Deleting) -> None:
+        error = self._store.delete(deleting.target.path)
+        if error is not None:
+            self._message = f"Delete failed: {error}"
+            self._mode = deleting.picking
+            return
+        self._default = self._store.default()
+        self._mode = self._refreshed(deleting.picking)
+        self._message = f"Moved to trash: {deleting.target.path.name}"
+
+    def _picking(self) -> _Picking:
+        entries = self._store.entries()
+        active = next((i for i, e in enumerate(entries) if e.path == self._path), 0)
+        return _Picking(entries, active)
+
+    def _refreshed(self, picking: _Picking, select: Path | None = None) -> _Picking:
+        """``picking`` with the entries read again; the selection keeps its place or goes to ``select``."""
+        entries = self._store.entries()
+        index = next((i for i, e in enumerate(entries) if e.path == select), picking.selected)
+        return _Picking(entries, min(index, max(len(entries) - 1, 0)))
+
+    def _overlay(self) -> Overlay | None:
+        match self._mode:
+            case None:
+                return None
+            case _Picking() as picking:
+                return ProfileList(
+                    entries=tuple(self._list_entry(entry) for entry in picking.entries),
+                    selected=picking.selected,
+                )
+            case _Confirming(target=target):
+                return UnsavedPrompt(profile_name=self._profile.name, target_name=target.name)
+            case _Naming(text=text, renaming=renaming):
+                return NameEntry(
+                    text=text, renaming=renaming.path.name if renaming is not None else None
+                )
+            case _Deleting(target=target):
+                name = target.name if isinstance(target, ProfileFile) else target.path.name
+                return DeletePrompt(file=target.path.name, name=name)
+            case _:
+                assert_never(self._mode)
+
+    def _list_entry(self, entry: ProfileEntry) -> ListEntry:
+        label = entry.name if isinstance(entry, ProfileFile) else entry.message
+        return ListEntry(
+            file=entry.path.name,
+            label=label,
+            active=entry.path == self._path,
+            default=entry.path == self._default,
+            loadable=isinstance(entry, ProfileFile),
         )
-        return ScreenModel(
-            device=device,
-            profile_name=self._profile.name,
-            master=state.master,
-            swaps=self._swap_toggles(),
-            speed=self._engine.speed,
-            hold_ms=self._profile.hold_ms,
-            message=self._message,
+
+    def _flip_on_load(self) -> None:
+        if self._path is None:
+            self._message = "No profile loaded"
+            return
+        self._on_load = not self._on_load
+        self._message = f"On at load: {'on' if self._on_load else 'off'}"
+
+    def _current_state(self) -> ProfileState:
+        return ProfileState(
+            on_load=self._on_load, swaps=self._swap_toggles(), speed=self._engine.speed
         )
+
+    def _unsaved(self) -> bool:
+        return self._path is not None and self._current_state() != _saved_state(self._profile)
 
     def _try_open(self, now_ms: int) -> None:
         self._next_attempt_ms = now_ms + RECONNECT_MS
@@ -306,25 +775,30 @@ class Session:
             )
         )
 
-    def _save_profile(self) -> None:
-        state = ProfileState(
-            on_load=self._engine.state.master, swaps=self._swap_toggles(), speed=self._engine.speed
-        )
-        result = self._saver(state)
-        match result:
-            case Saved(path=path):
-                self._message = f"Profile saved: {path}"
-            case str():
-                self._message = f"Save failed: {result}"
-            case _:
-                assert_never(result)
+    def _save_profile(self) -> bool:
+        """Write the current state into the active profile file; whether it was written."""
+        if self._path is None:
+            self._message = "No profile loaded"
+            return False
+        state = self._current_state()
+        error = self._store.save(self._path, state)
+        if error is not None:
+            self._message = f"Save failed: {error}"
+            return False
+        self._profile = _with_state(self._profile, state)
+        self._message = f"Profile saved: {self._path}"
+        return True
 
     def _reload(self) -> None:
-        result = self._reloader()
+        if self._path is None:
+            self._message = "No profile loaded"
+            return
+        result = self._store.load(self._path)
         if isinstance(result, str):
             self._message = f"Reload failed: {result}"
             return
         self._profile = result
+        self._on_load = result.enabled
         self._apply(self._engine.set_profile(result))
         self._message = f"Profile reloaded: {result.name}"
 
@@ -359,3 +833,27 @@ class Session:
     def _write(self, events: Sequence[PadEvent]) -> None:
         if events:
             self._sink.write(events)
+
+
+def _selected(picking: _Picking) -> ProfileEntry | None:
+    if not picking.entries:
+        return None
+    return picking.entries[picking.selected]
+
+
+def _saved_state(profile: Profile) -> ProfileState:
+    """The state that the profile file stores."""
+    return ProfileState(
+        on_load=profile.enabled,
+        swaps=tuple((entry.label, entry.enabled) for entry in profile.swaps),
+        speed=profile.speed,
+    )
+
+
+def _with_state(profile: Profile, state: ProfileState) -> Profile:
+    """``profile`` with the on-load flag, swap toggles and stick speed of ``state``."""
+    swaps = tuple(
+        replace(entry, enabled=enabled)
+        for entry, (_, enabled) in zip(profile.swaps, state.swaps, strict=True)
+    )
+    return replace(profile, enabled=state.on_load, swaps=swaps, speed=state.speed)

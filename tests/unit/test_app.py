@@ -1,20 +1,46 @@
 import errno
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from controller_layout_swapper.app import (
+    NAME_LIMIT,
+    CloseOverlay,
+    ConfirmDelete,
+    ConfirmName,
     Connected,
+    DeletePrompt,
+    DeleteSelected,
+    DeleteText,
+    DiscardAndSwitch,
     FlipMaster,
+    FlipOnLoad,
     FlipSpeed,
     FlipSwap,
+    KeyAction,
+    ListEntry,
+    Loaded,
+    LoadSelected,
+    MoveSelection,
+    NameEntry,
+    NewProfile,
+    NoProfile,
+    OpenProfiles,
+    Overlay,
+    ProfileList,
     Quit,
     Reload,
-    Saved,
+    RenameSelected,
+    SaveAndSwitch,
     SaveProfile,
     Session,
+    SetDefaultSelected,
+    StartProfile,
     StepDeadzone,
     StepSpeed,
+    TypeText,
+    UnsavedPrompt,
     Waiting,
 )
 from controller_layout_swapper.controls import Button, Stick, StickAxis
@@ -35,13 +61,13 @@ from .fakes import (
     FakeFinder,
     FakeOpener,
     FakePad,
-    FakeReloader,
-    FakeSaver,
+    FakeStore,
     RecordingNotifier,
     RecordingSink,
 )
 
 PAD_PATH = "/dev/input/event26"
+PROFILE_PATH = Path("/p/one-hand.toml")
 
 
 def make_profile(
@@ -73,9 +99,14 @@ class Harness:
         opens: list[FakePad | OSError] | None = None,
         device_path: str | None = None,
         notify_result: str | None = None,
+        others: dict[Path, Profile | str] | None = None,
+        start: StartProfile | None = None,
+        default: Path | None = None,
     ) -> None:
-        self.reloader = FakeReloader()
-        self.saver = FakeSaver()
+        self.profile = profile or make_profile(BUMPERS)
+        self.store = FakeStore({PROFILE_PATH: self.profile} if start is None else {})
+        self.store.profiles.update(others or {})
+        self.store.default_path = default
         self.pad = FakePad(name="Pad", path=device_path or PAD_PATH)
         self.sink = RecordingSink()
         self.notifier = RecordingNotifier(notify_result)
@@ -84,14 +115,13 @@ class Harness:
             {device_path or PAD_PATH: opens if opens is not None else [self.pad]}
         )
         self.session = Session(
-            profile or make_profile(BUMPERS),
+            start or Loaded(PROFILE_PATH, self.profile),
             self.sink,
             self.notifier,
             self.opener,
             self.finder,
             device_path,
-            self.reloader,
-            self.saver,
+            self.store,
         )
 
 
@@ -212,7 +242,7 @@ def test_after_a_disconnect_the_next_attempt_is_1000_ms_later() -> None:
     h = Harness()
     h.opener = FakeOpener({PAD_PATH: [h.pad, second]})
     h.session = Session(
-        make_profile(BUMPERS), h.sink, h.notifier, h.opener, h.finder, None, h.reloader, h.saver
+        Loaded(PROFILE_PATH, h.profile), h.sink, h.notifier, h.opener, h.finder, None, h.store
     )
     h.session.on_tick(0)
     h.pad.pending.append(Disconnected())
@@ -370,7 +400,7 @@ def test_speed_steps_keep_two_decimals_after_a_file_value() -> None:
 def test_reload_replaces_the_profile_and_keeps_the_master_switch() -> None:
     h = Harness(make_profile(BUMPERS, master=True))
     new = make_profile(FACE, master=False, name="Two", speed=speed_settings(enabled=False))
-    h.reloader.results.append(new)
+    h.store.profiles[PROFILE_PATH] = new
     h.session.on_tick(0)
     h.pad.pending.append((press(Button.LB),))
     h.session.on_readable(10)
@@ -389,12 +419,11 @@ def test_reload_replaces_the_profile_and_keeps_the_master_switch() -> None:
 
 def test_a_failed_reload_keeps_the_profile_and_shows_the_error() -> None:
     h = Harness(make_profile(BUMPERS))
-    h.reloader.results.append("/p/profile.toml: file not found")
+    h.store.profiles[PROFILE_PATH] = "/p/one-hand.toml: file not found"
     h.session.on_key(Reload(), 0)
     assert h.session.screen.profile_name == "One-hand"
     assert h.session.screen.swaps == (("Bumpers", True),)
-    assert h.session.screen.message == "Reload failed: /p/profile.toml: file not found"
-    assert h.reloader.calls == 1
+    assert h.session.screen.message == "Reload failed: /p/one-hand.toml: file not found"
 
 
 def test_a_factor_step_may_go_below_the_dead_zone() -> None:
@@ -435,7 +464,7 @@ def test_a_dead_zone_step_outside_the_range_does_nothing(
     assert h.session.screen.message == message
 
 
-def test_save_key_passes_master_swaps_and_speed_to_the_saver() -> None:
+def test_save_key_writes_the_on_load_flag_swaps_and_speed_through_the_store() -> None:
     profile = make_profile(BUMPERS, FACE, speed=speed_settings(right=StickSpeed(0.3, 0.35)))
     h = Harness(profile)
     h.session.on_tick(0)
@@ -444,13 +473,15 @@ def test_save_key_passes_master_swaps_and_speed_to_the_saver() -> None:
     h.session.on_key(FlipSwap(1), 0)
     h.session.on_key(FlipMaster(), 0)
     writes = len(h.sink.writes)
-    h.saver.results.append(Saved(Path("/p/profile.toml")))
     h.session.on_key(SaveProfile(), 0)
     speed = speed_settings(right=StickSpeed(0.25, 0.35), enabled=False)
-    assert h.saver.calls == [
-        ProfileState(on_load=False, swaps=(("Bumpers", True), ("Face", True)), speed=speed)
+    assert h.store.saves == [
+        (
+            PROFILE_PATH,
+            ProfileState(on_load=True, swaps=(("Bumpers", True), ("Face", True)), speed=speed),
+        )
     ]
-    assert h.session.screen.message == "Profile saved: /p/profile.toml"
+    assert h.session.screen.message == "Profile saved: /p/one-hand.toml"
     assert h.session.screen.master is False
     assert h.session.screen.swaps == (("Bumpers", True), ("Face", True))
     assert speed_of(h) == speed
@@ -460,11 +491,455 @@ def test_save_key_passes_master_swaps_and_speed_to_the_saver() -> None:
 
 def test_a_failed_save_shows_the_error_and_keeps_the_state() -> None:
     h = Harness(make_profile(BUMPERS, speed=speed_settings()))
-    h.saver.results.append("/p/profile.toml: Permission denied")
+    h.store.save_errors.append("/p/one-hand.toml: Permission denied")
     h.session.on_key(SaveProfile(), 0)
-    assert h.saver.calls == [
-        ProfileState(on_load=True, swaps=(("Bumpers", True),), speed=speed_settings())
+    assert h.store.saves == [
+        (
+            PROFILE_PATH,
+            ProfileState(on_load=True, swaps=(("Bumpers", True),), speed=speed_settings()),
+        )
     ]
-    assert h.session.screen.message == "Save failed: /p/profile.toml: Permission denied"
+    assert h.session.screen.message == "Save failed: /p/one-hand.toml: Permission denied"
     assert h.session.screen.swaps == (("Bumpers", True),)
     assert speed_of(h) == speed_settings()
+
+
+B_PATH = Path("/p/b.toml")
+BROKEN_PATH = Path("/p/broken.toml")
+B = make_profile(FACE, master=False, name="B", speed=speed_settings(right=StickSpeed(0.5, 0.0)))
+
+
+def overlay_of(h: Harness) -> Overlay | None:
+    return h.session.screen.overlay
+
+
+def unsaved_of(h: Harness) -> bool:
+    return h.session.screen.unsaved
+
+
+def entry(file: str, label: str, *, active: bool = False, default: bool = False) -> ListEntry:
+    return ListEntry(file=file, label=label, active=active, default=default, loadable=True)
+
+
+def with_b(**kwargs: Profile | None) -> Harness:
+    return Harness(kwargs.get("profile"), others={B_PATH: B})
+
+
+def open_list_at_b(h: Harness) -> None:
+    h.session.on_key(OpenProfiles(), 0)
+    h.session.on_key(MoveSelection(-1), 0)
+
+
+class TestStart:
+    def test_a_loaded_start_takes_the_master_switch_from_the_on_load_flag(self) -> None:
+        h = Harness(make_profile(BUMPERS, master=False), default=PROFILE_PATH)
+        screen = h.session.screen
+        assert (screen.master, screen.on_load, screen.default) == (False, False, True)
+        assert (screen.profile_name, screen.profile_file) == ("One-hand", "one-hand.toml")
+        assert (screen.unsaved, screen.overlay) == (False, None)
+
+    def test_a_start_without_a_profile_passes_input_and_opens_the_list(self) -> None:
+        h = Harness(start=NoProfile("Default profile not set"), others={B_PATH: B})
+        screen = h.session.screen
+        assert (screen.profile_name, screen.profile_file, screen.master) == (
+            "No profile",
+            None,
+            False,
+        )
+        assert screen.message == "Default profile not set"
+        assert screen.overlay == ProfileList(entries=(entry("b.toml", "B"),), selected=0)
+        h.session.on_key(CloseOverlay(), 0)
+        h.session.on_tick(0)
+        h.pad.pending.append((press(Button.LB),))
+        h.session.on_readable(10)
+        assert h.sink.writes[-1] == (press(Button.LB),)
+
+    @pytest.mark.parametrize("action", [SaveProfile(), Reload(), FlipOnLoad()])
+    def test_save_reload_and_on_load_need_a_profile(self, action: KeyAction) -> None:
+        h = Harness(start=NoProfile(""))
+        h.session.on_key(CloseOverlay(), 0)
+        h.session.on_key(action, 0)
+        assert h.session.screen.message == "No profile loaded"
+        assert h.store.saves == []
+
+
+class TestUnsaved:
+    def test_on_load_key_flips_the_flag_and_not_the_master_switch(self) -> None:
+        h = Harness(make_profile(BUMPERS, master=True))
+        h.session.on_key(FlipOnLoad(), 0)
+        screen = h.session.screen
+        assert (screen.on_load, screen.master, screen.unsaved) == (False, True, True)
+        assert screen.message == "On at load: off"
+        h.session.on_key(FlipOnLoad(), 0)
+        assert h.session.screen.message == "On at load: on"
+        assert unsaved_of(h) is False
+        assert h.notifier.calls == []
+
+    def test_swap_and_speed_changes_are_unsaved_and_the_master_switch_is_not(self) -> None:
+        h = Harness(make_profile(BUMPERS))
+        h.session.on_key(FlipMaster(), 0)
+        assert unsaved_of(h) is False
+        h.session.on_key(FlipSwap(0), 0)
+        assert unsaved_of(h) is True
+        h.session.on_key(FlipSwap(0), 0)
+        assert unsaved_of(h) is False
+        h.session.on_key(StepSpeed(Stick.LEFT, up=False), 0)
+        assert unsaved_of(h) is True
+
+    def test_saving_writes_the_on_load_flag_and_clears_unsaved(self) -> None:
+        h = Harness(make_profile(BUMPERS))
+        h.session.on_key(FlipOnLoad(), 0)
+        h.session.on_key(FlipSwap(0), 0)
+        h.session.on_key(SaveProfile(), 0)
+        assert h.store.saves == [
+            (
+                PROFILE_PATH,
+                ProfileState(on_load=False, swaps=(("Bumpers", False),), speed=DEFAULT_SPEED),
+            )
+        ]
+        assert unsaved_of(h) is False
+        h.session.on_key(FlipSwap(0), 0)
+        assert unsaved_of(h) is True
+
+    def test_a_failed_save_keeps_the_changes_unsaved(self) -> None:
+        h = Harness(make_profile(BUMPERS))
+        h.session.on_key(FlipSwap(0), 0)
+        h.store.save_errors.append("no")
+        h.session.on_key(SaveProfile(), 0)
+        assert unsaved_of(h) is True
+
+
+class TestProfileList:
+    def test_opens_with_the_entries_and_the_active_profile_selected(self) -> None:
+        h = Harness(others={B_PATH: B, BROKEN_PATH: "/p/broken.toml: invalid TOML"}, default=B_PATH)
+        h.session.on_key(OpenProfiles(), 0)
+        assert overlay_of(h) == ProfileList(
+            entries=(
+                entry("b.toml", "B", default=True),
+                ListEntry("broken.toml", "/p/broken.toml: invalid TOML", False, False, False),
+                entry("one-hand.toml", "One-hand", active=True),
+            ),
+            selected=2,
+        )
+
+    def test_selection_moves_within_the_list(self) -> None:
+        h = with_b()
+        h.session.on_key(OpenProfiles(), 0)
+        h.session.on_key(MoveSelection(1), 0)
+        assert overlay_of(h) == ProfileList(
+            (entry("b.toml", "B"), entry("one-hand.toml", "One-hand", active=True)), 1
+        )
+        h.session.on_key(MoveSelection(-1), 0)
+        h.session.on_key(MoveSelection(-1), 0)
+        overlay = overlay_of(h)
+        assert isinstance(overlay, ProfileList)
+        assert overlay.selected == 0
+
+    def test_main_keys_do_nothing_while_the_list_is_open_and_pad_input_works(self) -> None:
+        h = with_b()
+        h.session.on_tick(0)
+        h.session.on_key(OpenProfiles(), 0)
+        h.session.on_key(FlipSwap(0), 0)
+        h.session.on_key(FlipMaster(), 0)
+        h.session.on_key(Quit(), 0)
+        assert h.session.screen.swaps == (("Bumpers", True),)
+        assert h.session.screen.master is True
+        assert h.session.quit_requested is False
+        h.pad.pending.append((press(Button.LB),))
+        h.session.on_readable(10)
+        assert h.sink.writes[-1] == (press(Button.RB),)
+
+    def test_close_closes_the_list(self) -> None:
+        h = with_b()
+        h.session.on_key(OpenProfiles(), 0)
+        h.session.on_key(CloseOverlay(), 0)
+        assert overlay_of(h) is None
+
+    def test_loading_another_profile_is_a_state_change_with_its_on_load_flag(self) -> None:
+        h = with_b()
+        h.session.on_tick(0)
+        h.pad.pending.append((press(Button.LB),))
+        h.session.on_readable(10)
+        open_list_at_b(h)
+        h.session.on_key(LoadSelected(), 20)
+        screen = h.session.screen
+        assert (screen.profile_name, screen.profile_file, screen.master) == ("B", "b.toml", False)
+        assert screen.swaps == (("Face", False),)
+        assert screen.speed == B.speed
+        assert screen.overlay is None
+        assert screen.message == "Profile loaded: B"
+        assert h.sink.writes[-1] == (release(Button.RB),)
+        assert h.notifier.calls == [(False, "B")]
+
+    def test_loading_the_active_profile_closes_the_list(self) -> None:
+        h = with_b()
+        h.session.on_key(OpenProfiles(), 0)
+        h.session.on_key(LoadSelected(), 0)
+        assert overlay_of(h) is None
+        assert h.session.screen.profile_file == "one-hand.toml"
+
+    def test_a_broken_entry_shows_its_error(self) -> None:
+        h = Harness(others={BROKEN_PATH: "/p/broken.toml: invalid TOML"})
+        open_list_at_b(h)
+        h.session.on_key(LoadSelected(), 0)
+        assert h.session.screen.message == "Load failed: /p/broken.toml: invalid TOML"
+        assert isinstance(overlay_of(h), ProfileList)
+
+    def test_a_load_error_keeps_the_profile(self) -> None:
+        h = with_b()
+        h.store.load_failures[B_PATH] = "/p/b.toml: Permission denied"
+        open_list_at_b(h)
+        h.session.on_key(LoadSelected(), 0)
+        assert h.session.screen.message == "Load failed: /p/b.toml: Permission denied"
+        assert h.session.screen.profile_file == "one-hand.toml"
+        assert isinstance(overlay_of(h), ProfileList)
+
+    def test_an_empty_list_does_nothing(self) -> None:
+        h = Harness(start=NoProfile(""))
+        h.session.on_key(MoveSelection(1), 0)
+        h.session.on_key(LoadSelected(), 0)
+        assert overlay_of(h) == ProfileList(entries=(), selected=0)
+
+
+class TestUnsavedPrompt:
+    def changed(self) -> Harness:
+        h = with_b()
+        h.session.on_key(FlipSwap(0), 0)
+        open_list_at_b(h)
+        h.session.on_key(LoadSelected(), 0)
+        return h
+
+    def test_loading_with_unsaved_changes_asks_first(self) -> None:
+        h = self.changed()
+        assert overlay_of(h) == UnsavedPrompt(profile_name="One-hand", target_name="B")
+        assert h.session.screen.profile_file == "one-hand.toml"
+
+    def test_save_and_switch(self) -> None:
+        h = self.changed()
+        h.session.on_key(SaveAndSwitch(), 0)
+        assert h.store.saves == [
+            (
+                PROFILE_PATH,
+                ProfileState(on_load=True, swaps=(("Bumpers", False),), speed=DEFAULT_SPEED),
+            )
+        ]
+        assert h.session.screen.profile_file == "b.toml"
+        assert overlay_of(h) is None
+
+    def test_a_failed_save_stays_in_the_active_profile(self) -> None:
+        h = self.changed()
+        h.store.save_errors.append("/p/one-hand.toml: Permission denied")
+        h.session.on_key(SaveAndSwitch(), 0)
+        assert h.session.screen.profile_file == "one-hand.toml"
+        assert h.session.screen.message == "Save failed: /p/one-hand.toml: Permission denied"
+        assert isinstance(overlay_of(h), ProfileList)
+
+    def test_discard_and_switch(self) -> None:
+        h = self.changed()
+        h.session.on_key(DiscardAndSwitch(), 0)
+        assert h.store.saves == []
+        assert h.session.screen.profile_file == "b.toml"
+        assert unsaved_of(h) is False
+
+    def test_close_returns_to_the_list(self) -> None:
+        h = self.changed()
+        h.session.on_key(CloseOverlay(), 0)
+        assert isinstance(overlay_of(h), ProfileList)
+        assert unsaved_of(h) is True
+
+
+class TestDefault:
+    def test_sets_the_selected_profile_as_the_default(self) -> None:
+        h = with_b()
+        open_list_at_b(h)
+        h.session.on_key(SetDefaultSelected(), 0)
+        assert h.store.default_path == B_PATH
+        assert h.session.screen.message == "Default profile: B"
+        assert h.session.screen.default is False
+        overlay = overlay_of(h)
+        assert isinstance(overlay, ProfileList)
+        assert overlay.entries[0] == entry("b.toml", "B", default=True)
+        h.session.on_key(MoveSelection(1), 0)
+        h.session.on_key(SetDefaultSelected(), 0)
+        assert h.session.screen.default is True
+
+    def test_an_error_is_shown(self) -> None:
+        h = with_b()
+        h.store.default_errors.append("/c/settings.toml: Permission denied")
+        open_list_at_b(h)
+        h.session.on_key(SetDefaultSelected(), 0)
+        assert h.session.screen.message == "Default failed: /c/settings.toml: Permission denied"
+        assert h.store.default_path is None
+
+    def test_a_broken_entry_cannot_be_the_default(self) -> None:
+        h = Harness(others={BROKEN_PATH: "/p/broken.toml: invalid TOML"})
+        open_list_at_b(h)
+        h.session.on_key(SetDefaultSelected(), 0)
+        assert h.session.screen.message == "Load failed: /p/broken.toml: invalid TOML"
+        assert h.store.default_path is None
+
+
+class TestNewProfile:
+    def test_typing_and_deleting_edit_the_name(self) -> None:
+        h = with_b()
+        h.session.on_key(OpenProfiles(), 0)
+        h.session.on_key(NewProfile(), 0)
+        assert overlay_of(h) == NameEntry(text="", renaming=None)
+        for text in ("Snow", "Runner"):
+            h.session.on_key(TypeText(text), 0)
+        h.session.on_key(DeleteText(), 0)
+        assert overlay_of(h) == NameEntry(text="SnowRunne", renaming=None)
+
+    def test_the_name_has_a_length_limit(self) -> None:
+        h = with_b()
+        h.session.on_key(OpenProfiles(), 0)
+        h.session.on_key(NewProfile(), 0)
+        h.session.on_key(TypeText("x" * (NAME_LIMIT + 5)), 0)
+        assert overlay_of(h) == NameEntry(text="x" * NAME_LIMIT, renaming=None)
+
+    def test_creating_makes_the_copy_active_and_keeps_the_master_switch(self) -> None:
+        h = with_b()
+        h.session.on_key(FlipSwap(0), 0)
+        h.session.on_key(FlipMaster(), 0)
+        h.session.on_key(OpenProfiles(), 0)
+        h.session.on_key(NewProfile(), 0)
+        h.session.on_key(TypeText("  Snow  "), 0)
+        new = Path("/p/snow.toml")
+        h.store.create_results.append(new)
+        h.store.profiles[new] = make_profile(replace(BUMPERS, enabled=False), name="Snow")
+        h.session.on_key(ConfirmName(), 0)
+        assert h.store.creates == [
+            (
+                "Snow",
+                PROFILE_PATH,
+                ProfileState(on_load=True, swaps=(("Bumpers", False),), speed=DEFAULT_SPEED),
+            )
+        ]
+        screen = h.session.screen
+        assert (screen.profile_name, screen.profile_file) == ("Snow", "snow.toml")
+        assert (screen.master, screen.unsaved, screen.overlay) == (False, False, None)
+        assert screen.message == "Profile created: snow.toml"
+
+    def test_without_a_profile_the_copy_has_no_source(self) -> None:
+        h = Harness(start=NoProfile(""))
+        h.session.on_key(NewProfile(), 0)
+        h.session.on_key(TypeText("Fresh"), 0)
+        new = Path("/p/fresh.toml")
+        h.store.create_results.append(new)
+        h.store.profiles[new] = make_profile(name="Fresh")
+        h.session.on_key(ConfirmName(), 0)
+        assert h.store.creates == [("Fresh", None, None)]
+        assert h.session.screen.profile_file == "fresh.toml"
+
+    def test_an_empty_name_stays_in_the_entry(self) -> None:
+        h = with_b()
+        h.session.on_key(OpenProfiles(), 0)
+        h.session.on_key(NewProfile(), 0)
+        h.session.on_key(TypeText("   "), 0)
+        h.session.on_key(ConfirmName(), 0)
+        assert h.session.screen.message == "Name is empty"
+        assert overlay_of(h) == NameEntry(text="   ", renaming=None)
+        assert h.store.creates == []
+
+    def test_a_create_error_returns_to_the_list(self) -> None:
+        h = with_b()
+        h.session.on_key(OpenProfiles(), 0)
+        h.session.on_key(NewProfile(), 0)
+        h.session.on_key(TypeText("X"), 0)
+        h.store.create_results.append("/p/x.toml: Permission denied")
+        h.session.on_key(ConfirmName(), 0)
+        assert h.session.screen.message == "Create failed: /p/x.toml: Permission denied"
+        assert isinstance(overlay_of(h), ProfileList)
+
+    def test_close_returns_to_the_list(self) -> None:
+        h = with_b()
+        h.session.on_key(OpenProfiles(), 0)
+        h.session.on_key(NewProfile(), 0)
+        h.session.on_key(CloseOverlay(), 0)
+        assert isinstance(overlay_of(h), ProfileList)
+
+
+class TestRename:
+    def test_renaming_another_profile_refreshes_the_list(self) -> None:
+        h = with_b()
+        open_list_at_b(h)
+        h.session.on_key(RenameSelected(), 0)
+        assert overlay_of(h) == NameEntry(text="B", renaming="b.toml")
+        h.session.on_key(TypeText("ee"), 0)
+        h.store.rename_results.append(Path("/p/bee.toml"))
+        h.session.on_key(ConfirmName(), 0)
+        assert h.store.renames == [(B_PATH, "Bee")]
+        assert h.session.screen.message == "Profile renamed: bee.toml"
+        assert overlay_of(h) == ProfileList(
+            (entry("bee.toml", "Bee"), entry("one-hand.toml", "One-hand", active=True)), 0
+        )
+
+    def test_renaming_the_active_default_profile_follows_the_file(self) -> None:
+        h = Harness(others={B_PATH: B}, default=PROFILE_PATH)
+        h.session.on_key(FlipSwap(0), 0)
+        h.session.on_key(OpenProfiles(), 0)
+        h.session.on_key(RenameSelected(), 0)
+        h.session.on_key(DeleteText(), 0)
+        h.store.rename_results.append(Path("/p/one-hand-2.toml"))
+        h.session.on_key(ConfirmName(), 0)
+        screen = h.session.screen
+        assert (screen.profile_name, screen.profile_file) == ("One-han", "one-hand-2.toml")
+        assert (screen.default, screen.unsaved) == (True, True)
+
+    def test_a_rename_error_returns_to_the_list(self) -> None:
+        h = with_b()
+        open_list_at_b(h)
+        h.session.on_key(RenameSelected(), 0)
+        h.store.rename_results.append("/p/b.toml: Permission denied")
+        h.session.on_key(ConfirmName(), 0)
+        assert h.session.screen.message == "Rename failed: /p/b.toml: Permission denied"
+        assert isinstance(overlay_of(h), ProfileList)
+
+    def test_a_broken_entry_cannot_be_renamed(self) -> None:
+        h = Harness(others={BROKEN_PATH: "/p/broken.toml: invalid TOML"})
+        open_list_at_b(h)
+        h.session.on_key(RenameSelected(), 0)
+        assert h.session.screen.message == "Load failed: /p/broken.toml: invalid TOML"
+        assert isinstance(overlay_of(h), ProfileList)
+
+
+class TestDelete:
+    def test_the_active_profile_cannot_be_deleted(self) -> None:
+        h = with_b()
+        h.session.on_key(OpenProfiles(), 0)
+        h.session.on_key(DeleteSelected(), 0)
+        assert h.session.screen.message == "The active profile cannot be deleted"
+        assert isinstance(overlay_of(h), ProfileList)
+
+    def test_deleting_asks_and_refreshes_the_list(self) -> None:
+        h = with_b()
+        open_list_at_b(h)
+        h.session.on_key(DeleteSelected(), 0)
+        assert overlay_of(h) == DeletePrompt(file="b.toml", name="B")
+        h.session.on_key(ConfirmDelete(), 0)
+        assert h.store.deletes == [B_PATH]
+        assert h.session.screen.message == "Moved to trash: b.toml"
+        assert overlay_of(h) == ProfileList((entry("one-hand.toml", "One-hand", active=True),), 0)
+
+    def test_a_broken_entry_can_be_deleted(self) -> None:
+        h = Harness(others={BROKEN_PATH: "/p/broken.toml: invalid TOML"})
+        open_list_at_b(h)
+        h.session.on_key(DeleteSelected(), 0)
+        assert overlay_of(h) == DeletePrompt(file="broken.toml", name="broken.toml")
+
+    def test_a_delete_error_returns_to_the_list(self) -> None:
+        h = with_b()
+        h.store.delete_errors.append("/p/b.toml: Permission denied")
+        open_list_at_b(h)
+        h.session.on_key(DeleteSelected(), 0)
+        h.session.on_key(ConfirmDelete(), 0)
+        assert h.session.screen.message == "Delete failed: /p/b.toml: Permission denied"
+        assert isinstance(overlay_of(h), ProfileList)
+
+    def test_close_keeps_the_profile(self) -> None:
+        h = with_b()
+        open_list_at_b(h)
+        h.session.on_key(DeleteSelected(), 0)
+        h.session.on_key(CloseOverlay(), 0)
+        assert h.store.deletes == []
+        assert isinstance(overlay_of(h), ProfileList)

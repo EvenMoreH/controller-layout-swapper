@@ -21,14 +21,13 @@ uv run controller-layout-swapper --list-devices [--name TEXT]
 
 | Option | Effect |
 |---|---|
-| `--profile PATH` | profile file; default `$XDG_CONFIG_HOME/controller-layout-swapper/profile.toml` (`~/.config/...`) |
+| `--profile PATH` | profile file; default: the default profile of the profile directory (see [Profiles](#profiles)) |
 | `--device PATH` | event node of the physical pad, for example `/dev/input/event26`; default: the first connected pad with an Xbox 360 layout |
 | `--name TEXT` | the first connected pad whose name contains `TEXT`, ignoring case, for example `--name 8bitdo` |
 | `--list-devices` | print the connected pads (`<path>  <vendor>:<product>  <name>`) and exit; with `--name`, only the matching ones |
 | `--no-notify` | no desktop notifications |
 
-On the first start without `--profile`, the default profile is written to the default location. The tool
-needs a terminal: without one on standard input and output it exits with status 2.
+The tool needs a terminal: without one on standard input and output it exits with status 2.
 
 Event node numbers can change when a controller reconnects. `--name` finds the pad by name on every
 reconnect.
@@ -38,8 +37,8 @@ The tool grabs the physical pad, so only the tool receives its input, and create
 stays and the tool reconnects when the controller is back. Buttons and sticks held at the moment the
 controller connects reach the game at once.
 
-Exit status: 0 after quitting; 1 when the virtual pad cannot be created; 2 for a profile error, an invalid
-command line, or no terminal.
+Exit status: 0 after quitting; 1 when the virtual pad cannot be created; 2 for a `--profile` load error, a
+profile directory that cannot be created or written, an invalid command line, or no terminal.
 
 ### Keys
 
@@ -53,18 +52,69 @@ command line, or no terminal.
 | `c` / `v` | right stick `factor` − 0.05 / + 0.05 |
 | `Z` / `X` (Shift) | left stick `deadzone` − 0.05 / + 0.05 |
 | `C` / `V` (Shift) | right stick `deadzone` − 0.05 / + 0.05 |
-| `w` | write the profile switch, swap toggles and stick speed into the profile file |
+| `w` | write the on-load flag, swap toggles and stick speed into the profile file |
 | `r` | reload the profile file |
+| `o` | switch the on-load flag of the profile on or off |
+| `p` | open the profile list |
 | `q`, Ctrl+C | quit |
 
-`w` writes the current state of the tool into the profile file, so the next start begins with it: the profile
-switch (`enabled`), the swap toggles (`swaps[].enabled`) and the stick speed (`speed.enabled`, and `factor`
-and `deadzone` of both sticks). Comments and all other content of the file stay; missing keys and `[speed]`
+`w` writes the current state of the tool into the profile file, so the next load begins with it: the on-load
+flag (`enabled`), the swap toggles (`swaps[].enabled`) and the stick speed (`speed.enabled`, and `factor` and
+`deadzone` of both sticks). Comments and all other content of the file stay; missing keys and `[speed]`
 tables are added. Nothing is written, and the error is shown, when the file is missing, is not a valid
 profile, or lists other swaps than the loaded profile (labels and their order; `r` loads them).
 
 `r` reads the profile file again and applies it while the virtual pad stays; the profile switch keeps its
 current state. When the file has an error, the previous profile stays and the error is shown.
+
+The on-load flag (`enabled` in the profile file) is the state of the profile switch when the profile is
+loaded: at start and when the profile list loads it. `o` changes the flag, not the current switch state.
+
+### Profiles
+
+Profiles are the `*.toml` files in `$XDG_CONFIG_HOME/controller-layout-swapper/profiles/`
+(`~/.config/...`). `settings.toml` in `$XDG_CONFIG_HOME/controller-layout-swapper/` names the default
+profile, which the tool loads at start:
+
+```toml
+default_profile = "one-hand-right.toml"
+```
+
+On a start without `--profile` and without profiles, `profile.toml` of earlier versions is moved from
+`$XDG_CONFIG_HOME/controller-layout-swapper/` into `profiles/`; without it, the default profile is written to
+`profiles/one-hand-right.toml`. The moved or written file becomes the default profile when none is set. When
+the default profile is not set, is missing or has an error, the tool starts without a profile (input passes
+unchanged, the switch is off), shows the error and opens the profile list. With `--profile PATH`, the tool
+starts with that file.
+
+Profile list (`p`):
+
+| Key | Action |
+|---|---|
+| ↑ / ↓ | move the selection |
+| Enter | load the selected profile |
+| `d` | set the selected profile as the default profile |
+| `n` | new profile: type the name, Enter creates it, Esc goes back |
+| `r` | rename the selected profile: edit the name, Enter renames it, Esc goes back |
+| `x`, Delete | move the selected profile to the trash: `y` confirms, Esc goes back |
+| Esc, `p` | close the list |
+
+The list shows each file with its `name`; a file with an error is listed with the error and cannot be
+loaded. While the list is open, the other keys do nothing; the controller and the L3 + R3 combination work.
+
+- Loading a profile is a switch: the swaps, stick speed and the profile switch (by its on-load flag) come from
+  the file. With unsaved changes (on-load flag, swap toggles or stick speed different from the file as last
+  loaded or saved; the screen shows `* unsaved changes`), a prompt asks first: `w` saves and loads, `n`
+  discards the changes and loads, Esc goes back.
+- A new profile is a copy of the active profile file with the new name and the current on-load flag, swap
+  toggles and stick speed; comments stay. The active profile file is not changed. Without an active profile,
+  the new file is the built-in profile (the one written to `one-hand-right.toml`) with the new name. The new
+  profile becomes the active one.
+- The file name comes from the name: lower case, accents removed (`Zażółć gęślą` → `zazolc-gesla.toml`),
+  other characters replaced by `-`; `-2`, `-3`, … is added when the file exists. Rename changes `name` in the
+  file and the file name; the default profile setting follows the file.
+- The trash is `$XDG_DATA_HOME/Trash` (`~/.local/share/Trash`), the one desktop file managers use. The active
+  profile cannot be deleted. Deleting the default profile clears the default.
 
 Each profile switch shows a desktop notification (`notify-send`). Every switch releases all buttons and
 centers all axes of the virtual pad. A button or axis held during a switch has no effect until it is released
@@ -74,7 +124,7 @@ or returns to the center.
 
 ```toml
 name = "One-hand (right)"
-enabled = true            # profile state on start
+enabled = true            # on-load flag: profile switch when the profile is loaded
 
 [chord]
 hold_ms = 1000            # 200 to 5000

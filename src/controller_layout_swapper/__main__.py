@@ -7,19 +7,14 @@ import signal
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from types import FrameType
 
 from evdev.uinput import UInputError
 
-from controller_layout_swapper.app import Saved, Session
-from controller_layout_swapper.config import (
-    default_profile_path,
-    describe_load_error,
-    describe_save_error,
-    load_profile,
-    save_state,
-)
+from controller_layout_swapper.app import Loaded, NoProfile, Session, StartProfile
+from controller_layout_swapper.config import describe_load_error, describe_save_error, load_profile
 from controller_layout_swapper.device import (
     PhysicalPad,
     describe_pad,
@@ -29,7 +24,16 @@ from controller_layout_swapper.device import (
 )
 from controller_layout_swapper.notify import DesktopNotifier, Notifier, SilentNotifier
 from controller_layout_swapper.profile import Profile
-from controller_layout_swapper.profile_edit import ProfileState
+from controller_layout_swapper.profile_dir import (
+    ConfigDir,
+    FileProfileStore,
+    SettingsInvalid,
+    config_dir,
+    describe_settings_error,
+    prepare_profiles,
+    read_default,
+    trash_dir,
+)
 from controller_layout_swapper.tui import run
 from controller_layout_swapper.virtual_pad import VirtualPad
 
@@ -37,6 +41,7 @@ EXIT_OK = 0
 EXIT_VIRTUAL_PAD = 1
 EXIT_USAGE = 2
 NO_TERMINAL = "controller-layout-swapper: standard input and output must be a terminal"
+NO_DEFAULT = "Default profile not set"
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,10 +107,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     options = parse_args(sys.argv[1:] if argv is None else argv)
     if options.list_devices:
         return _list_devices(options.name)
-    path = options.profile if options.profile is not None else default_profile_path(os.environ)
-    profile = load_profile(path, create_default=options.profile is None)
-    if not isinstance(profile, Profile):
-        print(describe_load_error(profile), file=sys.stderr)
+    directory = config_dir(os.environ)
+    start = start_profile(options.profile, directory)
+    if isinstance(start, str):
+        print(start, file=sys.stderr)
         return EXIT_USAGE
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         print(NO_TERMINAL, file=sys.stderr)
@@ -117,10 +122,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_VIRTUAL_PAD
     notifier: Notifier = DesktopNotifier() if options.notify else SilentNotifier()
     finder = functools.partial(find_pad, options.name)
-    reloader = functools.partial(_reload, path)
-    saver = functools.partial(_save, path)
+    store = FileProfileStore(directory, trash_dir(os.environ), datetime.now)
     session = Session(
-        profile, virtual_pad, notifier, PhysicalPad.open, finder, options.device, reloader, saver
+        start,
+        virtual_pad,
+        notifier,
+        PhysicalPad.open,
+        finder,
+        options.device,
+        store,
     )
     previous = signal.signal(signal.SIGTERM, _raise_terminated)
     try:
@@ -135,14 +145,31 @@ def main(argv: Sequence[str] | None = None) -> int:
     return EXIT_OK
 
 
-def _reload(path: Path) -> Profile | str:
-    result = load_profile(path, create_default=False)
-    return result if isinstance(result, Profile) else describe_load_error(result)
+def start_profile(profile: Path | None, directory: ConfigDir) -> StartProfile | str:
+    """Return the profile to start with, or the message of an error that ends the start.
 
-
-def _save(path: Path, state: ProfileState) -> Saved | str:
-    error = save_state(path, state)
-    return Saved(path) if error is None else describe_save_error(error)
+    With ``profile`` the file at that path is loaded. Without it the profile directory is prepared and the
+    default profile is loaded; when it cannot be loaded, the start is without a profile.
+    """
+    if profile is not None:
+        loaded = load_profile(profile)
+        if isinstance(loaded, Profile):
+            return Loaded(profile, loaded)
+        return describe_load_error(loaded)
+    prepared = prepare_profiles(directory)
+    if isinstance(prepared, SettingsInvalid):
+        return NoProfile(describe_settings_error(prepared))
+    if prepared is not None:
+        return describe_save_error(prepared)
+    default = read_default(directory)
+    if default is None:
+        return NoProfile(NO_DEFAULT)
+    if isinstance(default, SettingsInvalid):
+        return NoProfile(describe_settings_error(default))
+    loaded = load_profile(default)
+    if isinstance(loaded, Profile):
+        return Loaded(default, loaded)
+    return NoProfile(describe_load_error(loaded))
 
 
 def _list_devices(name: str | None) -> int:

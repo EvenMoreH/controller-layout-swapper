@@ -4,23 +4,44 @@ import curses
 import select
 import sys
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import suppress
 from typing import assert_never
 
 from controller_layout_swapper.app import (
+    CloseOverlay,
+    ConfirmDelete,
+    ConfirmName,
     Connected,
+    DeletePrompt,
+    DeleteSelected,
+    DeleteText,
+    DiscardAndSwitch,
     FlipMaster,
+    FlipOnLoad,
     FlipSpeed,
     FlipSwap,
     KeyAction,
+    ListEntry,
+    LoadSelected,
+    MoveSelection,
+    NameEntry,
+    NewProfile,
+    OpenProfiles,
+    Overlay,
+    ProfileList,
     Quit,
     Reload,
+    RenameSelected,
+    SaveAndSwitch,
     SaveProfile,
     ScreenModel,
     Session,
+    SetDefaultSelected,
     StepDeadzone,
     StepSpeed,
+    TypeText,
+    UnsavedPrompt,
     Waiting,
 )
 from controller_layout_swapper.controls import Stick
@@ -30,7 +51,35 @@ TITLE = "Controller Layout Swapper"
 KEYS_HELP = (
     "space: master  1-9: toggle swap  s: speed  w: save  r: reload  q: quit",
     "z/x: left speed -/+  c/v: right speed -/+  with Shift: dead zone -/+",
+    "p: profiles  o: on at load",
 )
+LIST_HELP = "Profiles  Enter: load  d: default  n: new  r: rename  x: delete  Esc: close"
+ESCAPE = "\x1b"
+ENTER_KEYS: frozenset[int | str] = frozenset({"\n", "\r", curses.KEY_ENTER})
+BACKSPACE_KEYS: frozenset[int | str] = frozenset({"\x7f", "\b", curses.KEY_BACKSPACE})
+ESCAPE_DELAY_MS = 25
+_LIST_ACTIONS: Mapping[int | str, KeyAction] = {
+    curses.KEY_UP: MoveSelection(-1),
+    curses.KEY_DOWN: MoveSelection(1),
+    **dict.fromkeys(ENTER_KEYS, LoadSelected()),
+    "d": SetDefaultSelected(),
+    "n": NewProfile(),
+    "r": RenameSelected(),
+    "x": DeleteSelected(),
+    curses.KEY_DC: DeleteSelected(),
+    ESCAPE: CloseOverlay(),
+    "p": CloseOverlay(),
+}
+_UNSAVED_ACTIONS: Mapping[int | str, KeyAction] = {
+    "w": SaveAndSwitch(),
+    "n": DiscardAndSwitch(),
+    ESCAPE: CloseOverlay(),
+}
+_DELETE_ACTIONS: Mapping[int | str, KeyAction] = {
+    "y": ConfirmDelete(),
+    "n": CloseOverlay(),
+    ESCAPE: CloseOverlay(),
+}
 _LETTER_ACTIONS: Mapping[str, KeyAction] = {
     " ": FlipMaster(),
     "q": Quit(),
@@ -45,6 +94,8 @@ _LETTER_ACTIONS: Mapping[str, KeyAction] = {
     "V": StepDeadzone(Stick.RIGHT, up=True),
     "w": SaveProfile(),
     "r": Reload(),
+    "o": FlipOnLoad(),
+    "p": OpenProfiles(),
 }
 TICK_S = 0.05
 
@@ -63,6 +114,7 @@ def _loop(window: curses.window, session: Session, clock: Callable[[], int]) -> 
     # curs_set raises curses.error on terminals that cannot hide the cursor.
     with suppress(curses.error):
         curses.curs_set(0)
+    curses.set_escdelay(ESCAPE_DELAY_MS)
     window.nodelay(True)
     stdin = sys.stdin.fileno()
     session.on_tick(clock())
@@ -74,8 +126,8 @@ def _loop(window: curses.window, session: Session, clock: Callable[[], int]) -> 
         now_ms = clock()
         if pad is not None and pad in readable:
             session.on_readable(now_ms)
-        while (key := window.getch()) != -1:
-            action = key_action(key)
+        for key in _pending_keys(window):
+            action = key_action(key, session.screen.overlay)
             if action is not None:
                 session.on_key(action, now_ms)
         session.on_tick(now_ms)
@@ -92,12 +144,50 @@ def _draw(window: curses.window, lines: list[str]) -> None:
     window.refresh()
 
 
-def key_action(key: int) -> KeyAction | None:
-    """Return the action of a curses key code, or ``None`` for keys without one."""
-    if ord("1") <= key <= ord("9"):
-        return FlipSwap(key - ord("1"))
-    if 0 <= key < 0x110000:
-        return _LETTER_ACTIONS.get(chr(key))
+def _pending_keys(window: curses.window) -> Iterator[int | str]:
+    """The keys waiting in the input queue."""
+    while True:
+        # get_wch raises curses.error when no key is waiting (nodelay mode).
+        try:
+            yield window.get_wch()
+        except curses.error:
+            return
+
+
+def key_action(key: int | str, overlay: Overlay | None) -> KeyAction | None:
+    """Return the action of a ``get_wch`` key for the open overlay, or ``None`` for keys without one."""
+    match overlay:
+        case None:
+            return _main_action(key)
+        case ProfileList():
+            return _LIST_ACTIONS.get(key)
+        case UnsavedPrompt():
+            return _UNSAVED_ACTIONS.get(key)
+        case NameEntry():
+            return _name_action(key)
+        case DeletePrompt():
+            return _DELETE_ACTIONS.get(key)
+        case _:
+            assert_never(overlay)
+
+
+def _main_action(key: int | str) -> KeyAction | None:
+    if not isinstance(key, str):
+        return None
+    if "1" <= key <= "9" and len(key) == 1:
+        return FlipSwap(int(key) - 1)
+    return _LETTER_ACTIONS.get(key)
+
+
+def _name_action(key: int | str) -> KeyAction | None:
+    if key in ENTER_KEYS:
+        return ConfirmName()
+    if key in BACKSPACE_KEYS:
+        return DeleteText()
+    if key == ESCAPE:
+        return CloseOverlay()
+    if isinstance(key, str) and key.isprintable():
+        return TypeText(key)
     return None
 
 
@@ -120,12 +210,56 @@ def render(model: ScreenModel) -> list[str]:
         TITLE,
         f"Device:  {device}",
         f"Profile: {model.profile_name}  Master: {'ON' if model.master else 'OFF'}",
+        _file_line(model),
         *swaps,
         f"Speed:   {'ON' if speed.enabled else 'OFF'}  left {left}  right {right}",
         f"Hold L3 + R3 for {model.hold_ms / 1000:.1f} s to switch.",
         *KEYS_HELP,
         model.message,
+        *_overlay_lines(model.overlay),
     ]
+
+
+def _file_line(model: ScreenModel) -> str:
+    if model.profile_file is None:
+        return "File:    -"
+    default = " (default)" if model.default else ""
+    unsaved = "  * unsaved changes" if model.unsaved else ""
+    on_load = "ON" if model.on_load else "OFF"
+    return f"File:    {model.profile_file}{default}  On at load: {on_load}{unsaved}"
+
+
+def _overlay_lines(overlay: Overlay | None) -> list[str]:
+    match overlay:
+        case None:
+            return []
+        case ProfileList(entries=entries, selected=selected):
+            lines = [
+                _list_line(entry, selected=index == selected) for index, entry in enumerate(entries)
+            ]
+            return [LIST_HELP, *(lines or ["    (no profiles)"])]
+        case UnsavedPrompt(profile_name=name, target_name=target):
+            line = (
+                f"{name} has unsaved changes.  w: save and load {target}"
+                f"  n: discard and load {target}  Esc: back"
+            )
+            return [line]
+        case NameEntry(text=text, renaming=None):
+            return [f"New profile name: {text}_   Enter: create  Esc: back"]
+        case NameEntry(text=text, renaming=file):
+            return [f"New name for {file}: {text}_   Enter: rename  Esc: back"]
+        case DeletePrompt(file=file, name=name):
+            return [f"Move {name} ({file}) to the trash?  y: yes  Esc: no"]
+        case _:
+            assert_never(overlay)
+
+
+def _list_line(entry: ListEntry, *, selected: bool) -> str:
+    pointer = "  >" if selected else "   "
+    if not entry.loadable:
+        return f"{pointer} ! {entry.file}: {entry.label}"
+    marks = (" (active)" if entry.active else "") + (" (default)" if entry.default else "")
+    return f"{pointer} {entry.label}  [{entry.file}]{marks}"
 
 
 def _stick_speed_text(speed: StickSpeed) -> str:

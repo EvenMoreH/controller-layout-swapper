@@ -17,9 +17,9 @@
 | 11 | Key `w` writes the stick speed into the profile file, keeping comments (design.md section 10 "Saving stick speed", AC50–AC55, section 20g) | done |
 | 12 | Key `w` also writes the master switch and the swap toggles (design.md section 10 "Saving the profile state", AC56–AC60, section 20h) | done |
 | 13 | Profile directory `profiles/`, `settings.toml` with the default profile, move of the earlier `profile.toml` (design.md section 10a, AC61–AC65a) | done |
-| 14 | Profiles in the session: on-load flag, unsaved changes, profile list, switch, default, new profile (AC66–AC72) | planned |
-| 15 | Profile list in the TUI, start profile in `main`, end to end (AC73–AC76) | planned |
-| 16 | TUI look and usability | planned after stage 15 |
+| 14 | Profiles in the session: on-load flag, unsaved changes, profile list, switch, default, new profile, rename, delete (AC66–AC72a) | done |
+| 15 | Profile list in the TUI, start profile in `main`, end to end (AC73–AC76) | done |
+| 16 | TUI look and usability | planned |
 
 ## Done
 
@@ -89,9 +89,19 @@
   `FileProfileStore`), `profile_edit.with_name`; `ProfileState.master` renamed to `on_load`;
   `config.replace_file` and `config.os_reason` are public. Not used by `main` yet.
 
+- Stage 14: `Session` takes a `StartProfile` (`Loaded` or `NoProfile`) and a `ProfileStore`; `Reloader`,
+  `Saver` and `Saved` are removed. On-load flag (`o`), unsaved changes, profile list with switch, default,
+  new profile, rename and delete, unsaved prompt and delete prompt. `w` writes the on-load flag instead of the
+  master switch state; the stage 12 save tests changed to that.
+- Stage 15: `key_action(key, overlay)` reads `get_wch` keys (non-ASCII letters in the name entry); Escape
+  delay 25 ms; file line, third help line and overlay lines in `render`. `main` uses `start_profile`:
+  `--profile`, or the prepared profile directory and its default profile. `config.default_profile_path` and
+  the `create_default` argument of `load_profile` are removed, with their tests. 518 tests pass. Checked in a
+  pseudo-terminal: a name with Polish letters gives `zazolc-gesla.toml`; rename and delete to the trash work.
+
 ## Next
 
-- Stages 13–15: multiple profiles. Then stage 16: TUI look and usability.
+- Test of the profile list with the real pads. Then stage 16: TUI look and usability.
 
 ## Later
 

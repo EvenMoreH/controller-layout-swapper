@@ -140,7 +140,7 @@ def list_profiles(directory: Path) -> tuple[ProfileEntry, ...]:
         return ()
     entries: list[ProfileEntry] = []
     for path in paths:
-        result = load_profile(path, create_default=False)
+        result = load_profile(path)
         if isinstance(result, Profile):
             entries.append(ProfileFile(path, result.name))
         else:
@@ -303,7 +303,7 @@ class FileProfileStore:
 
     def load(self, path: Path) -> Profile | str:
         """The profile at ``path``, or the load error message."""
-        result = load_profile(path, create_default=False)
+        result = load_profile(path)
         return result if isinstance(result, Profile) else describe_load_error(result)
 
     def save(self, path: Path, state: ProfileState) -> str | None:

@@ -8,7 +8,6 @@ from controller_layout_swapper.config import (
     ProfileNotFound,
     ProfileUnreadable,
     SwapsChanged,
-    default_profile_path,
     describe_load_error,
     describe_profile_error,
     describe_save_error,
@@ -16,7 +15,6 @@ from controller_layout_swapper.config import (
     save_state,
 )
 from controller_layout_swapper.profile import (
-    DEFAULT_PROFILE_TEXT,
     ActiveOverlap,
     DuplicateLabel,
     InvalidPair,
@@ -31,54 +29,30 @@ from controller_layout_swapper.profile import (
     UnknownControl,
     UnknownKey,
     WrongType,
-    parse_profile,
 )
 from controller_layout_swapper.profile_edit import ProfileState, with_state
-
-
-class TestDefaultProfilePath:
-    def test_uses_xdg_config_home(self) -> None:
-        env = {"XDG_CONFIG_HOME": "/cfg", "HOME": "/home/u"}
-        assert default_profile_path(env) == Path("/cfg/controller-layout-swapper/profile.toml")
-
-    @pytest.mark.parametrize(
-        "env", [{"HOME": "/home/u"}, {"XDG_CONFIG_HOME": "", "HOME": "/home/u"}]
-    )
-    def test_uses_home_config_when_xdg_config_home_is_unset_or_empty(
-        self, env: dict[str, str]
-    ) -> None:
-        assert default_profile_path(env) == Path(
-            "/home/u/.config/controller-layout-swapper/profile.toml"
-        )
 
 
 class TestLoadProfile:
     def test_returns_the_parsed_profile_of_an_existing_file(self, tmp_path: Path) -> None:
         path = tmp_path / "profile.toml"
         path.write_text('name = "Mine"\nswaps = []\n', encoding="utf-8")
-        result = load_profile(path, create_default=False)
+        result = load_profile(path)
         assert isinstance(result, Profile)
         assert result.name == "Mine"
 
-    def test_creates_the_default_profile_in_new_directories(self, tmp_path: Path) -> None:
-        path = tmp_path / "a" / "b" / "profile.toml"
-        assert load_profile(path, create_default=True) == parse_profile(DEFAULT_PROFILE_TEXT)
-        assert path.read_text(encoding="utf-8") == DEFAULT_PROFILE_TEXT
-
-    def test_reports_a_missing_file_without_create_default(self, tmp_path: Path) -> None:
+    def test_reports_a_missing_file(self, tmp_path: Path) -> None:
         path = tmp_path / "missing.toml"
-        assert load_profile(path, create_default=False) == ProfileNotFound(path)
+        assert load_profile(path) == ProfileNotFound(path)
         assert not path.exists()
 
     def test_reports_a_path_that_cannot_be_read(self, tmp_path: Path) -> None:
-        assert load_profile(tmp_path, create_default=True) == ProfileUnreadable(
-            tmp_path, "Is a directory"
-        )
+        assert load_profile(tmp_path) == ProfileUnreadable(tmp_path, "Is a directory")
 
     def test_reports_a_parse_error(self, tmp_path: Path) -> None:
         path = tmp_path / "profile.toml"
         path.write_text("swaps = []\n", encoding="utf-8")
-        assert load_profile(path, create_default=False) == ProfileInvalid(path, MissingKey("name"))
+        assert load_profile(path) == ProfileInvalid(path, MissingKey("name"))
 
 
 SPEED = SpeedSettings(enabled=True, left=StickSpeed(0.35, 0.3), right=StickSpeed(0.25, 0.35))
@@ -144,7 +118,7 @@ class TestSaveState:
         path = profile_file(tmp_path, text)
         state = ProfileState(on_load=False, swaps=(("Bumpers", True),), speed=SPEED)
         assert save_state(path, state) is None
-        profile = load_profile(path, create_default=False)
+        profile = load_profile(path)
         assert isinstance(profile, Profile)
         assert not profile.enabled
         assert [entry.enabled for entry in profile.swaps] == [True]

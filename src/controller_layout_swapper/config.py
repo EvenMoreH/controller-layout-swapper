@@ -3,14 +3,12 @@
 import os
 import shutil
 import tempfile
-from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import assert_never
 
 from controller_layout_swapper.controls import Button, Stick, Trigger
 from controller_layout_swapper.profile import (
-    DEFAULT_PROFILE_TEXT,
     FACTOR_MAX,
     FACTOR_MIN,
     HOLD_MS_MAX,
@@ -33,7 +31,6 @@ from controller_layout_swapper.profile import (
 from controller_layout_swapper.profile_edit import ProfileState, SwapsDiffer, with_state
 
 APP_DIR = "controller-layout-swapper"
-PROFILE_FILE = "profile.toml"
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,30 +59,12 @@ class ProfileInvalid:
 type LoadError = ProfileNotFound | ProfileUnreadable | ProfileInvalid
 
 
-def default_profile_path(env: Mapping[str, str]) -> Path:
-    """Return the default profile path for the environment ``env``.
-
-    ``$XDG_CONFIG_HOME`` is used when set and not empty, otherwise ``$HOME/.config``.
-    """
-    config_home = env.get("XDG_CONFIG_HOME") or str(
-        Path(env.get("HOME") or Path.home()) / ".config"
-    )
-    return Path(config_home) / APP_DIR / PROFILE_FILE
-
-
-def load_profile(path: Path, *, create_default: bool) -> Profile | LoadError:
-    """Load the profile at ``path``. With ``create_default``, a missing file is created first."""
+def load_profile(path: Path) -> Profile | LoadError:
+    """Load the profile at ``path``."""
     try:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
-        if not create_default:
-            return ProfileNotFound(path)
-        try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(DEFAULT_PROFILE_TEXT, encoding="utf-8")
-        except OSError as error:
-            return ProfileUnreadable(path, os_reason(error))
-        text = DEFAULT_PROFILE_TEXT
+        return ProfileNotFound(path)
     except OSError as error:
         return ProfileUnreadable(path, os_reason(error))
     except UnicodeDecodeError:

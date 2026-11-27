@@ -254,9 +254,8 @@ On every master switch change:
 
 ## 10. Profile file
 
-Location: `$XDG_CONFIG_HOME/controller-layout-swapper/profile.toml` (`~/.config/...` when `XDG_CONFIG_HOME` is
-unset), or the path given with `--profile PATH`. When the file does not exist at the default location, the tool
-writes the default profile there and loads it.
+Location: `profiles/*.toml` in the configuration directory (section 10a), or the path given with
+`--profile PATH`.
 
 ```toml
 name = "One-hand (right)"
@@ -337,7 +336,7 @@ On a load error the tool prints the message to stderr and exits with status 2, b
 
 The TUI key `w` (section 14) writes the current state of the tool into the profile file:
 
-- `enabled` (top level): the master switch;
+- `enabled` (top level): the on-load flag (section 10a);
 - `swaps[].enabled`: the toggle of each swap;
 - `speed.enabled`, and `factor` and `deadzone` of both game sticks.
 
@@ -389,7 +388,10 @@ Start without `--profile`:
    written to `profiles/one-hand-right.toml`. When `settings.toml` has no `default_profile`, it is set to that
    file.
 2. The default profile is loaded. When `default_profile` is unset, names a missing file, or the file or
-   `settings.toml` has an error, the tool starts without a profile, shows the error and opens the profile list.
+   `settings.toml` has an error, the tool starts without a profile, shows the error (`Default profile not set`
+   when it is unset) and opens the profile list.
+
+When `profiles/` cannot be created or written in step 1, the tool prints the error and exits with status 2.
 
 With `--profile PATH`, the file at PATH is the active profile; a load error exits with status 2 (section 14a).
 The profile list still lists `profiles/`.
@@ -490,7 +492,7 @@ terminal width are cut; lines below the terminal height are not drawn.
 | `c` / `v` | right game stick `factor` − 0.05 / + 0.05 |
 | `Z` / `X` | left game stick `deadzone` − 0.05 / + 0.05 |
 | `C` / `V` | right game stick `deadzone` − 0.05 / + 0.05 |
-| `w` | write the master switch, swap toggles and stick speed into the profile file (section 10, "Saving the profile state") |
+| `w` | write the on-load flag, swap toggles and stick speed into the profile file (section 10, "Saving the profile state") |
 | `r` | reload the profile file |
 | `o` | flip the on-load flag of the active profile (section 10a) |
 | `p` | open the profile list |
@@ -513,8 +515,10 @@ the entry. Unsaved prompt: `w` saves and switches, `n` discards and switches, Es
 prompt: `y` moves the file to the trash, Esc closes the prompt. While the list, the entry or a prompt is open,
 other keys do nothing; pad input and the chord work.
 
-Reload reads the profile file again (the `--profile` path or the default path; a missing file is not
-created). On success the new profile replaces the old one: name, swaps and their toggles, trigger thresholds,
+Keys are read with `get_wch`: characters (including non-ASCII letters) and key codes. The Escape delay is
+25 ms (`curses.set_escdelay`), so Esc acts at once and arrow keys stay one key.
+
+Reload reads the active profile file again (a missing file is not created). On success the new profile replaces the old one: name, swaps and their toggles, trigger thresholds,
 chord hold time, speed toggle and values come from the file; the master switch keeps its current state. The
 reload is a state change (section 7). On a load error the old profile stays and the message line shows the
 error.
@@ -532,7 +536,7 @@ python -m controller_layout_swapper [same options]
 
 | Option | Effect |
 |---|---|
-| `--profile PATH` | profile file; default `$XDG_CONFIG_HOME/controller-layout-swapper/profile.toml` |
+| `--profile PATH` | profile file; default: the default profile of the profile directory (section 10a) |
 | `--device PATH` | event node of the physical pad; default: first candidate from `find_pad()` |
 | `--name TEXT` | first candidate whose name contains `TEXT`, ignoring case; searched again on every reconnect |
 | `--list-devices` | print the candidates (section 12) and exit |
@@ -544,7 +548,7 @@ python -m controller_layout_swapper [same options]
 |---|---|
 | 0 | quit by key or signal; `--list-devices` |
 | 1 | the virtual pad cannot be created (message on stderr, for example missing access to `/dev/uinput`) |
-| 2 | profile load error, invalid command line, or standard input or output is not a terminal |
+| 2 | `--profile` load error, the profile directory cannot be prepared, invalid command line, or standard input or output is not a terminal |
 
 Without a terminal on standard input and output, the tool prints
 `controller-layout-swapper: standard input and output must be a terminal` to stderr and exits 2, before
@@ -554,6 +558,7 @@ creating the virtual pad. The check runs after the profile is loaded.
 Controller Layout Swapper
 Device:  <name> (<path>) | waiting for controller
 Profile: One-hand (right)  Master: ON
+File:    one-hand-right.toml (default)  On at load: ON  * unsaved changes
   1 [x] Sticks
   2 [x] LT / RB
   3 [x] LB / RT
@@ -561,8 +566,26 @@ Speed:   ON  left 1.00  right 0.60 (dead zone 0.25)
 Hold L3 + R3 for 1.0 s to switch.
 space: master  1-9: toggle swap  s: speed  w: save  r: reload  q: quit
 z/x: left speed -/+  c/v: right speed -/+  with Shift: dead zone -/+
+p: profiles  o: on at load
 <message>
+<overlay lines>
 ```
+
+The file line shows ` (default)` for the default profile and `  * unsaved changes` with unsaved changes;
+without a profile it is `File:    -`. Overlay lines, below the message line:
+
+```
+Profiles  Enter: load  d: default  n: new  r: rename  x: delete  Esc: close
+  > One-hand (right)  [one-hand-right.toml] (active) (default)
+    ! broken.toml: <load error message>
+    (no profiles)                                              (an empty list)
+<name> has unsaved changes.  w: save and load <target>  n: discard and load <target>  Esc: back
+New profile name: <text>_   Enter: create  Esc: back
+New name for <file>: <text>_   Enter: rename  Esc: back
+Move <name> (<file>) to the trash?  y: yes  Esc: no
+```
+
+A prompt or the name entry replaces the list lines.
 
 A profile without swaps shows `  (no swaps in profile)` in place of the swap lines. The speed line shows
 `(dead zone <d>)` after a stick's factor only when its dead zone is above 0. Message line texts:
@@ -575,7 +598,7 @@ A profile without swaps shows `  (no swaps in profile)` in place of the swap lin
 `Load failed: <load error message>`, `Default profile: <name>`, `Default failed: <message>`,
 `Profile created: <file name>`, `Create failed: <message>`, `Name is empty`, `Profile renamed: <file name>`,
 `Rename failed: <message>`, `Moved to trash: <file name>`, `Delete failed: <message>`,
-`The active profile cannot be deleted`.
+`The active profile cannot be deleted`, `Default profile not set`.
 
 ## 15. Hardware probe results
 
@@ -641,7 +664,8 @@ src/controller_layout_swapper/
   normalize.py       raw → virtual pad range
   profile.py         TOML → Profile or ProfileError; default profile text
   profile_dir.py     profile directory, settings.toml, trash, FileProfileStore
-  profile_edit.py    stick speed written into profile text (tomlkit)
+  config.py          profile file load and save, error messages
+  profile_edit.py    profile state and name written into profile text (tomlkit)
   engine.py          mapping, swaps, master switch, transition, chord, stick speed routing
   speed.py           stick speed curve (section 6a)
   evdev_codes.py     Control ↔ evdev code
@@ -838,7 +862,7 @@ class VirtualPad:
 
 ```python
 # config.py
-def default_profile_path(env: Mapping[str, str]) -> Path: ...
+def default_profile_path(env: Mapping[str, str]) -> Path: ...   # stage 15: replaced by profile_dir.config_dir
 
 @dataclass(frozen=True, slots=True)
 class ProfileNotFound:
@@ -856,7 +880,7 @@ class ProfileInvalid:
 
 type LoadError = ProfileNotFound | ProfileUnreadable | ProfileInvalid
 
-def load_profile(path: Path, *, create_default: bool) -> Profile | LoadError: ...
+def load_profile(path: Path, *, create_default: bool) -> Profile | LoadError: ...  # stage 15: load_profile(path)
 def describe_profile_error(error: ProfileError) -> str: ...
 def describe_load_error(error: LoadError) -> str: ...
 
@@ -1214,6 +1238,12 @@ type Overlay = ProfileList | UnsavedPrompt | NameEntry | DeletePrompt
 
 # tui.py
 def key_action(key: int | str, overlay: Overlay | None) -> KeyAction | None: ...   # get_wch keys
+
+# config.py
+def load_profile(path: Path) -> Profile | LoadError: ...       # create_default and default_profile_path go
+
+# __main__.py
+def start_profile(profile: Path | None, directory: ConfigDir) -> StartProfile | str: ...  # str: exit 2
 ```
 
 ## 19. Acceptance criteria
@@ -1266,9 +1296,11 @@ def key_action(key: int | str, overlay: Overlay | None) -> KeyAction | None: ...
 ### Stage 4: application
 
 - **AC20** `default_profile_path` uses `XDG_CONFIG_HOME`, or `HOME/.config` when it is unset or empty.
+  Stage 15: `default_profile_path` is removed; `config_dir` (AC61) covers the same rule.
 - **AC21** `load_profile` returns the parsed profile; with `create_default` and a missing file it writes
   `DEFAULT_PROFILE_TEXT` (creating directories) and returns the default profile; without `create_default` a
   missing file is `ProfileNotFound`; OS errors are `ProfileUnreadable`; parse errors are `ProfileInvalid`.
+  Stage 15: `create_default` is removed; `prepare_profiles` (AC62) writes the default profile.
 - **AC22** `describe_profile_error` and `describe_load_error` produce the section 10 messages for every variant.
 - **AC23** `notification_command` builds the section 9 command; `DesktopNotifier` returns `notify-send not
   found` when the program is missing.

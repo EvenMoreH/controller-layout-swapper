@@ -147,15 +147,23 @@ type Tool = tuple[subprocess.Popen[bytes], Terminal, str, frozenset[str]]
 
 
 @contextmanager
-def running_tool(profile: Path, source_path: str) -> Iterator[Tool]:
+def running_tool(home: Path, source_path: str, profile: Path | None = None) -> Iterator[Tool]:
     """Run the tool in a pseudo-terminal until it has created the virtual pad and grabbed the source.
 
-    Yields the process, the terminal, the tool's virtual pad and the virtual pads that existed before.
+    ``home`` holds the configuration (``config``) and data (``data``) directories. Yields the process, the
+    terminal, the tool's virtual pad and the virtual pads that existed before.
     """
     existing = frozenset(virtual_pad_paths())
     terminal = Terminal()
-    env = {**os.environ, "TERM": "xterm-256color"}
-    command = [sys.executable, "-m", "controller_layout_swapper", "--profile", str(profile)]
+    env = {
+        **os.environ,
+        "TERM": "xterm-256color",
+        "XDG_CONFIG_HOME": str(home / "config"),
+        "XDG_DATA_HOME": str(home / "data"),
+    }
+    command = [sys.executable, "-m", "controller_layout_swapper"]
+    if profile is not None:
+        command += ["--profile", str(profile)]
     process = subprocess.Popen(
         [*command, "--device", source_path, "--no-notify"],
         stdin=terminal.slave,
@@ -180,7 +188,7 @@ def test_tool_maps_input_and_flips_with_space_and_chord(tmp_path: Path, source_p
     profile = tmp_path / "profile.toml"
     profile.write_text(PROFILE, encoding="utf-8")
     source_path = os.fsdecode(source_pad.device.path)
-    with running_tool(profile, source_path) as (process, terminal, virtual_path, _):
+    with running_tool(tmp_path, source_path, profile) as (process, terminal, virtual_path, _):
         reader = InputDevice(virtual_path)
         try:
             key(source_pad, ecodes.BTN_TL, 1)
@@ -219,7 +227,12 @@ def test_reload_key_applies_the_edited_profile_while_the_virtual_pad_stays(
     profile = tmp_path / "profile.toml"
     profile.write_text(PROFILE, encoding="utf-8")
     source_path = os.fsdecode(source_pad.device.path)
-    with running_tool(profile, source_path) as (process, terminal, virtual_path, existing):
+    with running_tool(tmp_path, source_path, profile) as (
+        process,
+        terminal,
+        virtual_path,
+        existing,
+    ):
         reader = InputDevice(virtual_path)
         try:
             key(source_pad, ecodes.BTN_TL, 1)
@@ -240,14 +253,14 @@ def test_reload_key_applies_the_edited_profile_while_the_virtual_pad_stays(
         assert process.wait(timeout=STARTUP_S) == 0
 
 
-def test_save_key_writes_master_swaps_and_speed_into_the_profile_file(
+def test_save_key_writes_the_on_load_flag_swaps_and_speed_into_the_profile_file(
     tmp_path: Path, source_pad: UInput
 ) -> None:
     profile = tmp_path / "profile.toml"
     profile.write_text(PROFILE_WITH_COMMENT, encoding="utf-8")
     source_path = os.fsdecode(source_pad.device.path)
-    with running_tool(profile, source_path) as (process, terminal, _, _):
-        terminal.type(" ")
+    with running_tool(tmp_path, source_path, profile) as (process, terminal, _, _):
+        terminal.type("o")
         terminal.type("1")
         terminal.type("c")
         terminal.type("w")
@@ -260,5 +273,42 @@ def test_save_key_writes_master_swaps_and_speed_into_the_profile_file(
             enabled=False, left=NEUTRAL_SPEED, right=StickSpeed(0.95, 0.0)
         )
         assert 'name = "E2E"   # kept comment\n' in saved
+        terminal.type("q")
+        assert process.wait(timeout=STARTUP_S) == 0
+
+
+def test_the_default_profile_is_loaded_at_start_and_the_list_switches_and_sets_the_default(
+    tmp_path: Path, source_pad: UInput
+) -> None:
+    root = tmp_path / "config" / "controller-layout-swapper"
+    (root / "profiles").mkdir(parents=True)
+    (root / "profiles" / "a.toml").write_text(PROFILE.replace('"E2E"', '"A"'), encoding="utf-8")
+    (root / "profiles" / "b.toml").write_text(PROFILE_WITHOUT_SWAPS, encoding="utf-8")
+    settings = root / "settings.toml"
+    settings.write_text('default_profile = "a.toml"\n', encoding="utf-8")
+    source_path = os.fsdecode(source_pad.device.path)
+    with running_tool(tmp_path, source_path) as (process, terminal, virtual_path, _):
+        reader = InputDevice(virtual_path)
+        try:
+            key(source_pad, ecodes.BTN_TL, 1)
+            assert read_raw(reader, 2) == [(ecodes.EV_KEY, ecodes.BTN_TR, 1), SYN]
+            terminal.type("p")
+            # curses turns on keypad transmit mode; the xterm-256color down key (kcud1) is then ESC O B.
+            terminal.type("\x1bOB")
+            terminal.type("\n")
+            assert read_raw(reader, 2) == [(ecodes.EV_KEY, ecodes.BTN_TR, 0), SYN]
+            key(source_pad, ecodes.BTN_TL, 0)
+            key(source_pad, ecodes.BTN_TL, 1)
+            assert read_raw(reader, 2) == [(ecodes.EV_KEY, ecodes.BTN_TL, 1), SYN]
+            key(source_pad, ecodes.BTN_TL, 0)
+        finally:
+            reader.close()
+        terminal.type("p")
+        terminal.type("d")
+        written = wait_for_change(
+            settings, 'default_profile = "a.toml"\n', time.monotonic() + STARTUP_S
+        )
+        assert written == 'default_profile = "b.toml"\n'
+        terminal.type("\x1b")
         terminal.type("q")
         assert process.wait(timeout=STARTUP_S) == 0

@@ -1,11 +1,13 @@
 """In-memory implementations of the session boundaries that record calls."""
 
 from collections.abc import Sequence
+from dataclasses import replace
+from pathlib import Path
 
-from controller_layout_swapper.app import Saved
 from controller_layout_swapper.device import Disconnected
 from controller_layout_swapper.events import PadEvent
 from controller_layout_swapper.profile import Profile
+from controller_layout_swapper.profile_dir import BrokenProfileFile, ProfileEntry, ProfileFile
 from controller_layout_swapper.profile_edit import ProfileState
 
 type ReadResult = tuple[PadEvent, ...] | Disconnected | OSError
@@ -100,25 +102,70 @@ class FakeFinder:
         return self.path
 
 
-class FakeReloader:
-    """Returns queued reload results, in order."""
+class FakeStore:
+    """Profile files in memory; records the calls that change them."""
 
-    def __init__(self) -> None:
-        self.results: list[Profile | str] = []
-        self.calls = 0
+    def __init__(self, profiles: dict[Path, Profile] | None = None) -> None:
+        self.profiles: dict[Path, Profile | str] = dict(profiles or {})
+        self.default_path: Path | None = None
+        self.saves: list[tuple[Path, ProfileState]] = []
+        self.save_errors: list[str] = []
+        self.creates: list[tuple[str, Path | None, ProfileState | None]] = []
+        self.create_results: list[Path | str] = []
+        self.renames: list[tuple[Path, str]] = []
+        self.rename_results: list[Path | str] = []
+        self.deletes: list[Path] = []
+        self.delete_errors: list[str] = []
+        self.default_errors: list[str] = []
+        self.load_failures: dict[Path, str] = {}
 
-    def __call__(self) -> Profile | str:
-        self.calls += 1
-        return self.results.pop(0)
+    def entries(self) -> tuple[ProfileEntry, ...]:
+        return tuple(
+            ProfileFile(path, value.name)
+            if isinstance(value, Profile)
+            else BrokenProfileFile(path, value)
+            for path, value in sorted(self.profiles.items(), key=lambda item: item[0].name)
+        )
 
+    def default(self) -> Path | None:
+        return self.default_path
 
-class FakeSaver:
-    """Records the profile states it gets and returns queued save results, in order."""
+    def load(self, path: Path) -> Profile | str:
+        if path in self.load_failures:
+            return self.load_failures[path]
+        return self.profiles.get(path, f"{path}: file not found")
 
-    def __init__(self) -> None:
-        self.results: list[Saved | str] = []
-        self.calls: list[ProfileState] = []
+    def save(self, path: Path, state: ProfileState) -> str | None:
+        self.saves.append((path, state))
+        return self.save_errors.pop(0) if self.save_errors else None
 
-    def __call__(self, state: ProfileState) -> Saved | str:
-        self.calls.append(state)
-        return self.results.pop(0)
+    def create(self, name: str, source: Path | None, state: ProfileState | None) -> Path | str:
+        self.creates.append((name, source, state))
+        return self.create_results.pop(0)
+
+    def set_default(self, path: Path) -> str | None:
+        if self.default_errors:
+            return self.default_errors.pop(0)
+        self.default_path = path
+        return None
+
+    def rename(self, path: Path, name: str) -> Path | str:
+        self.renames.append((path, name))
+        result = self.rename_results.pop(0)
+        if isinstance(result, Path):
+            value = self.profiles.pop(path)
+            self.profiles[result] = (
+                replace(value, name=name) if isinstance(value, Profile) else value
+            )
+            if self.default_path == path:
+                self.default_path = result
+        return result
+
+    def delete(self, path: Path) -> str | None:
+        self.deletes.append(path)
+        if self.delete_errors:
+            return self.delete_errors.pop(0)
+        del self.profiles[path]
+        if self.default_path == path:
+            self.default_path = None
+        return None
