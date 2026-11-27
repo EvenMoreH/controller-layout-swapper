@@ -170,6 +170,11 @@ class OpenProfiles:
 
 
 @dataclass(frozen=True, slots=True)
+class ShowKeys:
+    """Open the key table."""
+
+
+@dataclass(frozen=True, slots=True)
 class MoveSelection:
     """Move the selection of the profile list by ``step`` entries."""
 
@@ -235,7 +240,7 @@ class ConfirmDelete:
 
 @dataclass(frozen=True, slots=True)
 class CloseOverlay:
-    """Close the open list, entry or prompt."""
+    """Close the open list, entry, prompt or key table."""
 
 
 type MainAction = (
@@ -248,6 +253,7 @@ type MainAction = (
     | Reload
     | FlipOnLoad
     | OpenProfiles
+    | ShowKeys
     | Quit
 )
 type OverlayAction = (
@@ -328,7 +334,12 @@ class DeletePrompt:
     name: str
 
 
-type Overlay = ProfileList | UnsavedPrompt | NameEntry | DeletePrompt
+@dataclass(frozen=True, slots=True)
+class KeysHelp:
+    """The key table is open."""
+
+
+type Overlay = ProfileList | UnsavedPrompt | NameEntry | DeletePrompt | KeysHelp
 
 
 class Tone(Enum):
@@ -383,7 +394,12 @@ class _Deleting:
     target: ProfileEntry
 
 
-type _Mode = _Picking | _Confirming | _Naming | _Deleting
+@dataclass(frozen=True, slots=True)
+class _Keys:
+    pass
+
+
+type _Mode = _Picking | _Confirming | _Naming | _Deleting | _Keys
 
 
 class Session:
@@ -535,6 +551,8 @@ class Session:
                 self._flip_on_load()
             case OpenProfiles():
                 self._mode = self._picking()
+            case ShowKeys():
+                self._mode = _Keys()
             case Quit():
                 self._quit = True
             case _:
@@ -563,7 +581,7 @@ class Session:
                     self._say("The active profile cannot be deleted", Tone.ERROR)
                 elif selected is not None:
                     self._mode = _Deleting(mode, selected)
-            case _Picking(), CloseOverlay():
+            case _Picking() | _Keys(), CloseOverlay():
                 self._mode = None
             case _Naming(), TypeText(text=text):
                 self._mode = replace(mode, text=(mode.text + text)[:NAME_LIMIT])
@@ -715,6 +733,8 @@ class Session:
             case _Deleting(target=target):
                 name = target.name if isinstance(target, ProfileFile) else target.path.name
                 return DeletePrompt(file=target.path.name, name=name)
+            case _Keys():
+                return KeysHelp()
             case _:
                 assert_never(self._mode)
 

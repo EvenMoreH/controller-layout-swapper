@@ -20,7 +20,7 @@
 | 14 | Profiles in the session: on-load flag, unsaved changes, profile list, switch, default, new profile, rename, delete (AC66–AC72a) | done |
 | 15 | Profile list in the TUI, start profile in `main`, end to end (AC73–AC76) | done |
 | 16 | TUI look: panels, colors, overlays as boxes (design.md section 14b, AC77–AC87, section 20j) | done |
-| 17 | Two layouts (wide with the key table, compact for large fonts), block letters for the master switch, `?` key table (design.md section 14b, AC88–AC95, section 20k) | in progress |
+| 17 | Two layouts (wide with the key table, compact for large fonts), block letters for the master switch, `?` key table (design.md section 14b, AC88–AC95, section 20k) | done |
 
 ## Done
 
@@ -107,10 +107,17 @@
   The `render` tests of `test_tui.py` are replaced by `test_view.py`; the name entry tests gained the `file`
   field. 608 tests pass. With `NO_COLOR` the terminal background stays (found by the end-to-end test).
 
+- Stage 17: wide layout from 80 × 20 (panels on the left, `Controls` key table on the right, message in the
+  last row) and compact layout from 44 × 19 (one column, one key line, `?` opens the `Keys` box); master switch
+  state in 2-row block letters (`big_text`); stick speed in one row per stick; narrow profile list without the
+  file column and with the list keys in two rows. `Style.BADGE_ON` / `BADGE_OFF` and the black-on-green color
+  pair are removed. `KeysHelp` overlay and `ShowKeys` action in the session. Existing tests changed with the
+  layout: the screen texts, row numbers and styles in `test_view.py`, the color tables in `test_tui.py`, the
+  screen, colors and resize sizes in the end-to-end tests.
+
 ## Next
 
-- Stage 17: two layouts and block letters. Then the test of the profile list and the new screen with the real
-  pads.
+- Test of the profile list and the new screen with the real pads.
 
 ## Later
 

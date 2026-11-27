@@ -2,7 +2,7 @@
 
 import itertools
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
 from typing import assert_never
@@ -10,6 +10,7 @@ from typing import assert_never
 from controller_layout_swapper.app import (
     Connected,
     DeletePrompt,
+    KeysHelp,
     ListEntry,
     NameEntry,
     Overlay,
@@ -21,25 +22,33 @@ from controller_layout_swapper.app import (
 )
 from controller_layout_swapper.profile import SpeedSettings
 
-MIN_WIDTH = 80
-MIN_HEIGHT = 20
+WIDE_MIN_WIDTH = 80
+WIDE_MIN_HEIGHT = 20
+MIN_WIDTH = 44
+MIN_HEIGHT = 19
 TITLE = "Controller Layout Swapper"
 ELLIPSIS = "…"
 TIMES = "\N{MULTIPLICATION SIGN}"
 EN_DASH = "\N{EN DASH}"
 HEADER_RIGHT_START = 28
 HEADER_NAME_MIN = 8
-PANEL_HEIGHT = 6
+CONTROLS_WIDTH = 32
+PROFILE_HEIGHT = 7
+SPEED_HEIGHT = 4
 VALUE_COLUMN = 13
-FACTOR_COLUMN = 8
-BAR_COLUMN = 14
+FACTOR_COLUMN = 7
+BAR_COLUMN = 13
+DEADZONE_COLUMN = 25
 BAR_CELLS = 10
-SWAP_COLUMNS = 3
+WIDE_SWAP_COLUMNS = 2
+COMPACT_SWAP_COLUMNS = 3
+DESCRIPTION_COLUMN = 9
 LIST_WIDTH = 72
 LIST_NAME_COLUMN = 2
 LIST_FILE_COLUMN = 26
 LIST_TAGS_COLUMN = 50
 LIST_COLUMN_CELLS = 22
+LIST_FULL_CELLS = 66
 NAME_ENTRY_WIDTH = 56
 PROMPT_MIN_WIDTH = 40
 OVERLAY_MARGIN = 8
@@ -48,22 +57,16 @@ UNSAVED_MARK = "● unsaved"
 
 type Part = tuple[str, Style]
 
-KEY_LINES: tuple[tuple[tuple[str, str], ...], ...] = (
-    (
-        ("space", "switch"),
-        ("1-9", "swap"),
-        ("w", "save"),
-        ("r", "reload"),
-        ("o", "on at load"),
-        ("p", "profiles"),
-        ("q", "quit"),
-    ),
-    (
-        ("s", "speed"),
-        ("z/x", "left speed -/+"),
-        ("c/v", "right speed -/+"),
-        ("Z/X C/V", "dead zone -/+"),
-    ),
+BIG_LETTERS: Mapping[str, tuple[str, str]] = {
+    "O": ("█▀█", "█▄█"),
+    "N": ("█▄ █", "█ ▀█"),
+    "F": ("█▀▀", "█▀ "),
+}
+COMPACT_KEYS = (
+    ("space", "switch"),
+    ("p", "profiles"),
+    ("?", "keys"),
+    ("q", "quit"),
 )
 LIST_KEYS = (
     ("Enter", "load"),
@@ -87,8 +90,6 @@ class Style(Enum):
     BORDER = "border"
     ON = "on"
     OFF = "off"
-    BADGE_ON = "badge_on"
-    BADGE_OFF = "badge_off"
     WARN = "warn"
     ERROR = "error"
     SUCCESS = "success"
@@ -106,6 +107,31 @@ class Span:
 type Row = tuple[Span, ...]
 
 
+def big_text(text: str) -> tuple[str, str]:
+    """The 2 rows of ``text`` in block letters; ``text`` has the letters O, N and F."""
+    letters = [BIG_LETTERS[letter] for letter in text]
+    return (" ".join(top for top, _ in letters), " ".join(bottom for _, bottom in letters))
+
+
+def controls(hold_ms: int) -> tuple[tuple[str, str], ...]:
+    """The key table: (key, description) rows, with the chord hold time."""
+    return (
+        ("space", "switch on/off"),
+        ("L3+R3", f"switch, hold {hold_ms / 1000:.1f} s"),
+        ("1-9", "swap on/off"),
+        ("s", "stick speed on/off"),
+        ("z x", "left speed - +"),
+        ("c v", "right speed - +"),
+        ("Z X", "left dead zone - +"),
+        ("C V", "right dead zone - +"),
+        ("o", "on at load on/off"),
+        ("w", "save profile"),
+        ("r", "reload profile"),
+        ("p", "profiles"),
+        ("q", "quit"),
+    )
+
+
 def cell_width(text: str) -> int:
     """Number of terminal cells ``text`` takes."""
     return sum(width for _, width in _clusters(text))
@@ -114,17 +140,20 @@ def cell_width(text: str) -> int:
 def render(model: ScreenModel, width: int, height: int) -> tuple[Row, ...]:
     """Return ``height`` rows of ``width`` cells for ``model``."""
     canvas = _Canvas(width, height)
-    if width < MIN_WIDTH or height < MIN_HEIGHT:
+    if width >= WIDE_MIN_WIDTH and height >= WIDE_MIN_HEIGHT:
+        _wide_screen(canvas, model)
+    elif width >= MIN_WIDTH and height >= MIN_HEIGHT:
+        _compact_screen(canvas, model)
+    else:
         message = _fit(
             f"Terminal too small: {width} {TIMES} {height}, needs {MIN_WIDTH} {TIMES} {MIN_HEIGHT}",
             width,
         )
         canvas.put(height // 2, (width - cell_width(message)) // 2, message, Style.WARN)
         return canvas.rows()
-    _main_screen(canvas, model)
     if model.overlay is not None:
         canvas.dim()
-        _overlay(canvas, model.overlay)
+        _overlay(canvas, model.overlay, model.hold_ms)
     return canvas.rows()
 
 
@@ -268,27 +297,44 @@ def _right_title(canvas: _Canvas, row: int, end: int, part: Part) -> None:
     canvas.put(row, end - 3, " ", Style.BORDER)
 
 
-def _main_screen(canvas: _Canvas, model: ScreenModel) -> None:
-    width, height = canvas.width, canvas.height
-    half = width // 2
-    _header(canvas, model.device)
-    _frame(canvas, 1, 0, (half, PANEL_HEIGHT), "Profile")
-    _profile_panel(canvas, 2, 2, half - 4, model)
+def _wide_screen(canvas: _Canvas, model: ScreenModel) -> None:
+    left = canvas.width - CONTROLS_WIDTH
+    _header(canvas, model.device, title=True)
+    _panels(canvas, model, left, WIDE_SWAP_COLUMNS)
+    table = controls(model.hold_ms)
+    _frame(canvas, 1, left, (CONTROLS_WIDTH, len(table) + 2), "Controls")
+    _key_table(canvas, 2, left + 2, table)
+    _message(canvas, canvas.height - 1, model.message, model.tone)
+
+
+def _compact_screen(canvas: _Canvas, model: ScreenModel) -> None:
+    _header(canvas, model.device, title=False)
+    _panels(canvas, model, canvas.width, COMPACT_SWAP_COLUMNS)
+    _message(canvas, canvas.height - 2, model.message, model.tone)
+    _keys(canvas, canvas.height - 1, 1, COMPACT_KEYS, canvas.width - 1)
+
+
+def _panels(canvas: _Canvas, model: ScreenModel, width: int, swap_columns: int) -> None:
+    """The Profile, Stick speed and Swaps panels from row 1, ``width`` cells wide."""
+    _frame(canvas, 1, 0, (width, PROFILE_HEIGHT), "Profile")
+    _profile_panel(canvas, 2, 2, width - 4, model)
+    speed_row = 1 + PROFILE_HEIGHT
     speed = ("ON", Style.ON) if model.speed.enabled else ("OFF", Style.OFF)
-    _frame(canvas, 1, half, (width - half, PANEL_HEIGHT), "Stick speed", speed)
-    _speed_panel(canvas, 2, half + 2, model.speed)
-    swap_rows = max(1, -(-len(model.swaps) // SWAP_COLUMNS))
+    _frame(canvas, speed_row, 0, (width, SPEED_HEIGHT), "Stick speed", speed)
+    _speed_panel(canvas, speed_row + 1, 2, model.speed)
+    swaps_row = speed_row + SPEED_HEIGHT
+    swap_rows = max(1, -(-len(model.swaps) // swap_columns))
     not_applied = ("not applied", Style.DIM) if not model.master and model.swaps else None
-    _frame(canvas, 1 + PANEL_HEIGHT, 0, (width, swap_rows + 2), "Swaps", not_applied)
-    _swaps_panel(canvas, 2 + PANEL_HEIGHT, 2, width - 4, model.swaps)
-    _message(canvas, height - 3, model.message, model.tone)
-    for offset, pairs in enumerate(KEY_LINES):
-        _keys(canvas, height - 2 + offset, 1, pairs, width - 1)
+    _frame(canvas, swaps_row, 0, (width, swap_rows + 2), "Swaps", not_applied)
+    _swaps_panel(canvas, swaps_row + 1, 2, width - 4, model.swaps, swap_columns)
 
 
-def _header(canvas: _Canvas, device: Connected | Waiting) -> None:
-    canvas.put(0, 1, TITLE, Style.TITLE)
-    room = canvas.width - 1 - HEADER_RIGHT_START
+def _header(canvas: _Canvas, device: Connected | Waiting, *, title: bool) -> None:
+    """Row 0: the title and, right-aligned after it, the pad; without the title, the pad from column 1."""
+    if title:
+        canvas.put(0, 1, TITLE, Style.TITLE)
+    start = HEADER_RIGHT_START if title else 1
+    room = canvas.width - 1 - start
     match device:
         case Connected(name=name, path=path):
             name_cells = min(cell_width(name), max(HEADER_NAME_MIN, room - 4 - cell_width(path)))
@@ -304,7 +350,7 @@ def _header(canvas: _Canvas, device: Connected | Waiting) -> None:
             parts = [("○ waiting for controller", Style.DIM)]
         case _:
             assert_never(device)
-    col = canvas.width - 1 - sum(cell_width(text) for text, _ in parts)
+    col = canvas.width - 1 - sum(cell_width(text) for text, _ in parts) if title else start
     for text, style in parts:
         col = canvas.put(0, col, text, style)
 
@@ -320,39 +366,44 @@ def _profile_panel(canvas: _Canvas, row: int, col: int, width: int, model: Scree
             canvas.put(row, col + width - cell_width(DEFAULT_MARK), DEFAULT_MARK, Style.WARN)
         canvas.put(row + 1, col, _fit(model.profile_file, width), Style.DIM)
     canvas.put(row + 2, col, "Switch", Style.NORMAL)
-    badge = (" ON ", Style.BADGE_ON) if model.master else (" OFF ", Style.BADGE_OFF)
-    end = canvas.put(row + 2, col + VALUE_COLUMN, *badge)
-    canvas.put(row + 2, end, f"  hold L3+R3 {model.hold_ms / 1000:.1f} s", Style.DIM)
-    canvas.put(row + 3, col, "On at load", Style.NORMAL)
+    state, style = ("ON", Style.ON) if model.master else ("OFF", Style.OFF)
+    for offset, letters in enumerate(big_text(state)):
+        canvas.put(row + 2 + offset, col + VALUE_COLUMN, letters, style)
+    canvas.put(row + 4, col, "On at load", Style.NORMAL)
     on_load = ("ON", Style.ON) if model.on_load else ("OFF", Style.OFF)
-    canvas.put(row + 3, col + VALUE_COLUMN, *on_load)
+    canvas.put(row + 4, col + VALUE_COLUMN, *on_load)
     if model.unsaved:
-        canvas.put(row + 3, col + width - cell_width(UNSAVED_MARK), UNSAVED_MARK, Style.WARN)
+        canvas.put(row + 4, col + width - cell_width(UNSAVED_MARK), UNSAVED_MARK, Style.WARN)
 
 
 def _speed_panel(canvas: _Canvas, row: int, col: int, speed: SpeedSettings) -> None:
     value_style = Style.NORMAL if speed.enabled else Style.DIM
     bar_style = Style.ACCENT if speed.enabled else Style.DIM
     for offset, (label, stick) in enumerate((("Left", speed.left), ("Right", speed.right))):
-        line = row + 2 * offset
+        line = row + offset
         canvas.put(line, col, label, Style.NORMAL)
         canvas.put(line, col + FACTOR_COLUMN, f"{stick.factor:.2f}", value_style)
         filled = int(stick.factor * 5 + 0.5)
         end = canvas.put(line, col + BAR_COLUMN, "█" * filled, bar_style)
         canvas.put(line, end, "░" * (BAR_CELLS - filled), Style.DIM)
-        canvas.put(line + 1, col + FACTOR_COLUMN, f"dead zone {stick.deadzone:.2f}", Style.DIM)
+        canvas.put(line, col + DEADZONE_COLUMN, f"dead zone {stick.deadzone:.2f}", Style.DIM)
 
 
 def _swaps_panel(
-    canvas: _Canvas, row: int, col: int, width: int, swaps: tuple[tuple[str, bool], ...]
+    canvas: _Canvas,
+    row: int,
+    col: int,
+    width: int,
+    swaps: tuple[tuple[str, bool], ...],
+    columns: int,
 ) -> None:
     if not swaps:
         canvas.put(row, col, "(no swaps in profile)", Style.DIM)
         return
-    column_cells = width // SWAP_COLUMNS
+    column_cells = width // columns
     for index, (label, enabled) in enumerate(swaps):
-        line = row + index // SWAP_COLUMNS
-        start = col + (index % SWAP_COLUMNS) * column_cells
+        line = row + index // columns
+        start = col + (index % columns) * column_cells
         mark = ("■", Style.ON) if enabled else ("□", Style.DIM)
         label_style = Style.NORMAL if enabled else Style.DIM
         parts: list[Part] = [
@@ -364,6 +415,12 @@ def _swaps_panel(
         ]
         for text, style in parts:
             start = canvas.put(line, start, text, style)
+
+
+def _key_table(canvas: _Canvas, row: int, col: int, table: Sequence[tuple[str, str]]) -> None:
+    for offset, (key, description) in enumerate(table):
+        canvas.put(row + offset, col, key, Style.KEY)
+        canvas.put(row + offset, col + DESCRIPTION_COLUMN, description, Style.NORMAL)
 
 
 def _message(canvas: _Canvas, row: int, message: str, tone: Tone) -> None:
@@ -381,7 +438,7 @@ def _message(canvas: _Canvas, row: int, message: str, tone: Tone) -> None:
     canvas.put(row, 1, _fit(text, canvas.width - 2), style)
 
 
-def _overlay(canvas: _Canvas, overlay: Overlay) -> None:
+def _overlay(canvas: _Canvas, overlay: Overlay, hold_ms: int) -> None:
     match overlay:
         case ProfileList():
             _profile_list(canvas, overlay)
@@ -408,6 +465,8 @@ def _overlay(canvas: _Canvas, overlay: Overlay) -> None:
                     [("Esc", Style.KEY), ("  back", Style.NORMAL)],
                 ],
             )
+        case KeysHelp():
+            _keys_box(canvas, controls(hold_ms))
         case _:
             assert_never(overlay)
 
@@ -442,6 +501,19 @@ def _name_entry(canvas: _Canvas, entry: NameEntry) -> None:
     _keys(canvas, row + 2, col, (("Enter", action), ("Esc", "back")), inner)
 
 
+def _keys_box(canvas: _Canvas, table: Sequence[tuple[str, str]]) -> None:
+    row, col = _box(canvas, (CONTROLS_WIDTH, len(table) + 4), "Keys")
+    _key_table(canvas, row, col, table)
+    separator = row + len(table)
+    canvas.put(separator, col - 2, "├" + "─" * (CONTROLS_WIDTH - 2) + "┤", Style.BORDER)
+    _keys(canvas, separator + 1, col, (("Esc", "close"),), CONTROLS_WIDTH - 4)
+
+
+def _keys_cells(pairs: Sequence[tuple[str, str]]) -> int:
+    """Cells of ``pairs`` drawn by ``_keys``."""
+    return sum(cell_width(key) + 1 + cell_width(text) for key, text in pairs) + 2 * (len(pairs) - 1)
+
+
 def _keys(
     canvas: _Canvas, row: int, col: int, pairs: Sequence[tuple[str, str]], width: int
 ) -> None:
@@ -457,10 +529,14 @@ def _profile_list(canvas: _Canvas, overlay: ProfileList) -> None:
     entries, selected = overlay.entries, overlay.selected
     width = min(canvas.width - OVERLAY_MARGIN, LIST_WIDTH)
     inner = width - 4
-    visible = min(len(entries), canvas.height - 6)
+    if _keys_cells(LIST_KEYS) <= inner:
+        key_lines: tuple[Sequence[tuple[str, str]], ...] = (LIST_KEYS,)
+    else:
+        key_lines = (LIST_KEYS[:3], LIST_KEYS[3:])
+    visible = min(len(entries), canvas.height - 5 - len(key_lines))
     first = max(0, selected - visible + 1)
     body = max(visible, 1)
-    row, col = _box(canvas, (width, body + 4), "Profiles")
+    row, col = _box(canvas, (width, body + 3 + len(key_lines)), "Profiles")
     if not entries:
         canvas.put(row, col, "(no profiles)", Style.DIM)
     for offset in range(visible):
@@ -471,7 +547,8 @@ def _profile_list(canvas: _Canvas, overlay: ProfileList) -> None:
     if visible < len(entries):
         shown = f"{first + 1}{EN_DASH}{first + visible} of {len(entries)}"
         _right_title(canvas, separator, col - 2 + width, (shown, Style.BORDER))
-    _keys(canvas, separator + 1, col, LIST_KEYS, inner)
+    for offset, pairs in enumerate(key_lines):
+        _keys(canvas, separator + 1 + offset, col, pairs, inner)
 
 
 def _list_entry(
@@ -483,6 +560,9 @@ def _list_entry(
     if selected:
         canvas.put(row, col - 1, " " * (width + 2), Style.SELECTED)
         canvas.put(row, col, "▶", Style.SELECTED)
+    if width < LIST_FULL_CELLS:
+        _narrow_entry(canvas, row, col, width, entry, style)
+        return
     if not entry.loadable:
         canvas.put(
             row,
@@ -504,3 +584,34 @@ def _list_entry(
             end = canvas.put(row, end, " ", style(Style.NORMAL))
     if entry.default:
         canvas.put(row, end, DEFAULT_MARK, style(Style.WARN))
+
+
+def _narrow_entry(
+    canvas: _Canvas,
+    row: int,
+    col: int,
+    width: int,
+    entry: ListEntry,
+    style: Callable[[Style], Style],
+) -> None:
+    """A list entry without the file name column: the name and the marks at the end of the row."""
+    if not entry.loadable:
+        parts: list[Part] = [
+            (f"! {entry.file}", style(Style.ERROR)),
+            ("  ", style(Style.NORMAL)),
+            (entry.label, style(Style.DIM)),
+        ]
+        canvas.put_parts(row, col + LIST_NAME_COLUMN, parts, width - LIST_NAME_COLUMN)
+        return
+    marks: list[Part] = []
+    if entry.active:
+        marks.append(("active", Style.ACCENT))
+    if entry.default:
+        marks.extend([(" ", Style.NORMAL)] if marks else [])
+        marks.append(("★", Style.WARN))
+    marks_cells = sum(cell_width(text) for text, _ in marks)
+    room = width - LIST_NAME_COLUMN - marks_cells - (1 if marks else 0)
+    canvas.put(row, col + LIST_NAME_COLUMN, _fit(entry.label, room), style(Style.NORMAL))
+    end = col + width - marks_cells
+    for text, mark_style in marks:
+        end = canvas.put(row, end, text, style(mark_style))

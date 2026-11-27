@@ -15,6 +15,7 @@ from controller_layout_swapper.app import (
     FlipSpeed,
     FlipSwap,
     KeyAction,
+    KeysHelp,
     LoadSelected,
     MoveSelection,
     NameEntry,
@@ -28,6 +29,7 @@ from controller_layout_swapper.app import (
     SaveAndSwitch,
     SaveProfile,
     SetDefaultSelected,
+    ShowKeys,
     StepDeadzone,
     StepSpeed,
     TypeText,
@@ -59,6 +61,7 @@ from controller_layout_swapper.view import Style
         ("w", SaveProfile()),
         ("o", FlipOnLoad()),
         ("p", OpenProfiles()),
+        ("?", ShowKeys()),
     ],
 )
 def test_key_action_maps_main_screen_keys(key: str, action: KeyAction) -> None:
@@ -74,6 +77,7 @@ LIST = ProfileList(entries=(), selected=0)
 PROMPT = UnsavedPrompt(profile_name="A", target_name="B")
 ENTRY = NameEntry(text="", renaming=None, file="")
 DELETE = DeletePrompt(file="b.toml", name="B")
+KEYS = KeysHelp()
 
 
 @pytest.mark.parametrize(
@@ -106,6 +110,8 @@ DELETE = DeletePrompt(file="b.toml", name="B")
         (DELETE, "y", ConfirmDelete()),
         (DELETE, "n", CloseOverlay()),
         (DELETE, "\x1b", CloseOverlay()),
+        (KEYS, "\x1b", CloseOverlay()),
+        (KEYS, "?", CloseOverlay()),
     ],
 )
 def test_key_action_maps_overlay_keys(overlay: Overlay, key: int | str, action: KeyAction) -> None:
@@ -125,6 +131,10 @@ def test_key_action_maps_overlay_keys(overlay: Overlay, key: int | str, action: 
         (ENTRY, curses.KEY_UP),
         (DELETE, "x"),
         (DELETE, "\n"),
+        (KEYS, "q"),
+        (KEYS, " "),
+        (KEYS, "p"),
+        (KEYS, "\n"),
     ],
 )
 def test_key_action_returns_none_for_other_overlay_keys(overlay: Overlay, key: int | str) -> None:
@@ -152,8 +162,7 @@ def test_color_pairs() -> None:
         2: (curses.COLOR_GREEN, -1),
         3: (curses.COLOR_YELLOW, -1),
         4: (curses.COLOR_RED, -1),
-        5: (curses.COLOR_BLACK, curses.COLOR_GREEN),
-        6: (curses.COLOR_BLACK, curses.COLOR_CYAN),
+        5: (curses.COLOR_BLACK, curses.COLOR_CYAN),
     }
 
 
@@ -171,12 +180,10 @@ def test_style_attributes_with_colors() -> None:
         Style.BORDER: (0, DIM),
         Style.ON: (2, BOLD),
         Style.OFF: (0, DIM),
-        Style.BADGE_ON: (5, BOLD),
-        Style.BADGE_OFF: (0, REVERSE | DIM),
         Style.WARN: (3, 0),
         Style.ERROR: (4, BOLD),
         Style.SUCCESS: (2, 0),
-        Style.SELECTED: (6, 0),
+        Style.SELECTED: (5, 0),
     }
 
 
@@ -191,8 +198,6 @@ def test_style_attributes_without_colors() -> None:
         Style.BORDER: (0, DIM),
         Style.ON: (0, BOLD),
         Style.OFF: (0, DIM),
-        Style.BADGE_ON: (0, REVERSE | BOLD),
-        Style.BADGE_OFF: (0, DIM),
         Style.WARN: (0, BOLD),
         Style.ERROR: (0, BOLD),
         Style.SUCCESS: (0, BOLD),

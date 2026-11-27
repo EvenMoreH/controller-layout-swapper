@@ -20,6 +20,7 @@ from controller_layout_swapper.app import (
     FlipSpeed,
     FlipSwap,
     KeyAction,
+    KeysHelp,
     ListEntry,
     Loaded,
     LoadSelected,
@@ -37,6 +38,7 @@ from controller_layout_swapper.app import (
     SaveProfile,
     Session,
     SetDefaultSelected,
+    ShowKeys,
     StartProfile,
     StepDeadzone,
     StepSpeed,
@@ -946,6 +948,39 @@ class TestDelete:
         h.session.on_key(DeleteSelected(), 0)
         h.session.on_key(CloseOverlay(), 0)
         assert h.store.deletes == []
+        assert isinstance(overlay_of(h), ProfileList)
+
+
+class TestKeyTable:
+    def test_show_keys_opens_the_key_table_and_close_closes_it(self) -> None:
+        h = with_b()
+        h.session.on_key(ShowKeys(), 0)
+        assert overlay_of(h) == KeysHelp()
+        h.session.on_key(CloseOverlay(), 0)
+        assert overlay_of(h) is None
+
+    def test_other_actions_do_nothing_while_the_key_table_is_open_and_pad_input_works(
+        self,
+    ) -> None:
+        h = with_b()
+        h.session.on_tick(0)
+        h.session.on_key(ShowKeys(), 0)
+        h.session.on_key(FlipSwap(0), 0)
+        h.session.on_key(OpenProfiles(), 0)
+        h.session.on_key(MoveSelection(1), 0)
+        h.session.on_key(TypeText("a"), 0)
+        h.session.on_key(Quit(), 0)
+        assert overlay_of(h) == KeysHelp()
+        assert h.session.screen.swaps == (("Bumpers", True),)
+        assert h.session.quit_requested is False
+        h.pad.pending.append((press(Button.LB),))
+        h.session.on_readable(10)
+        assert h.sink.writes[-1] == (press(Button.RB),)
+
+    def test_show_keys_does_nothing_while_the_profile_list_is_open(self) -> None:
+        h = with_b()
+        h.session.on_key(OpenProfiles(), 0)
+        h.session.on_key(ShowKeys(), 0)
         assert isinstance(overlay_of(h), ProfileList)
 
 

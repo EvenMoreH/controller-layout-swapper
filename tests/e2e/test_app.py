@@ -26,7 +26,17 @@ from controller_layout_swapper.profile import (
 )
 from controller_layout_swapper.virtual_pad import VIRTUAL_NAME, VIRTUAL_PHYS, create_uinput
 from tests.devices import SOURCE_SPEC, read_raw
-from tests.unit.test_view import KEYS_1, KEYS_2, LIST_KEYS, boxed, entry_row, panels, wide
+from tests.unit.test_view import (
+    BIG_ON,
+    COMPACT_KEYS,
+    CONTROLS,
+    LIST_KEYS,
+    bottom,
+    boxed,
+    entry_row,
+    left,
+    top,
+)
 
 STARTUP_S = 5.0
 CHORD_HOLD_MS = 200
@@ -355,19 +365,29 @@ def test_the_default_profile_is_loaded_at_start_and_the_list_switches_and_sets_t
 
 
 PROFILE_A = PROFILE.replace('"E2E"', '"A"')
-SCREEN_PANELS = [
-    "╭─ Profile " + "─" * 28 + "╮" + "╭─ Stick speed " + "─" * 18 + " OFF ─╮",
-    panels("A" + " " * 26 + "★ default", "Left    1.00  " + "█" * 5 + "░" * 5),
-    panels("a.toml", " " * 8 + "dead zone 0.00"),
-    panels(
-        "Switch" + " " * 7 + " ON " + "  hold L3+R3 0.2 s", "Right   1.00  " + "█" * 5 + "░" * 5
-    ),
-    panels("On at load   ON", " " * 8 + "dead zone 0.00"),
-    "╰" + "─" * 38 + "╯" + "╰" + "─" * 38 + "╯",
-    "╭─ Swaps " + "─" * 70 + "╮",
-    wide("1 ■ Bumpers"),
-    "╰" + "─" * 78 + "╯",
+CONTROLS_A = (
+    [top("Controls", 32)]
+    + [boxed(line.replace("1.0 s", "0.2 s"), 28) for line in CONTROLS]
+    + [bottom(32)]
+)
+SCREEN_LEFT = [
+    top("Profile", 48),
+    left("A" + " " * 34 + "★ default"),
+    left("a.toml"),
+    left("Switch" + " " * 7 + BIG_ON[0]),
+    left(" " * 13 + BIG_ON[1]),
+    left("On at load   ON"),
+    bottom(48),
+    top("Stick speed", 48, "OFF"),
+    left("Left   1.00  " + "█" * 5 + "░" * 5 + "  dead zone 0.00"),
+    left("Right  1.00  " + "█" * 5 + "░" * 5 + "  dead zone 0.00"),
+    bottom(48),
+    top("Swaps", 48),
+    left("1 ■ Bumpers"),
+    bottom(48),
+    " " * 48,
 ]
+SCREEN_PANELS = [left_row + right for left_row, right in zip(SCREEN_LEFT, CONTROLS_A, strict=True)]
 
 
 def profile_home(home: Path) -> None:
@@ -379,7 +399,7 @@ def profile_home(home: Path) -> None:
 
 
 def connected(lines: list[str]) -> bool:
-    return "Controller connected" in lines[21]
+    return "Controller connected" in lines[23]
 
 
 def test_the_screen_shows_the_panels_in_colors_and_the_profile_list_box(
@@ -393,14 +413,13 @@ def test_the_screen_shows_the_panels_in_colors_and_the_profile_list_box(
         assert lines[0].startswith(" Controller Layout Swapper ")
         assert "● controller-layout-swapper" in lines[0]
         assert lines[0].endswith(f"  {source_path} ")
-        assert lines[1:10] == SCREEN_PANELS
-        assert lines[10:21] == [" " * 80] * 11
-        assert lines[21].startswith(" ✔ Controller connected: controller-layout-swapper")
-        assert lines[22:] == [KEYS_1.ljust(80), KEYS_2.ljust(80)]
+        assert lines[1:16] == SCREEN_PANELS
+        assert lines[16:23] == [" " * 80] * 7
+        assert lines[23].startswith(" ✔ Controller connected: controller-layout-swapper")
         title = reader.screen.buffer[0][1]
         assert (title.data, title.fg, title.bold) == ("C", "cyan", True)
-        badge = reader.screen.buffer[4][16]
-        assert (badge.data, badge.fg, badge.bg, badge.bold) == ("O", "black", "green", True)
+        letter = reader.screen.buffer[4][15]
+        assert (letter.data, letter.fg, letter.bg, letter.bold) == ("█", "green", "default", True)
 
         terminal.type("p")
         lines = reader.wait_for(lambda lines: "Profiles" in lines[9], time.monotonic() + STARTUP_S)
@@ -415,6 +434,19 @@ def test_the_screen_shows_the_panels_in_colors_and_the_profile_list_box(
         selected = reader.screen.buffer[10][6]
         assert (selected.data, selected.fg, selected.bg) == ("▶", "black", "cyan")
         terminal.type("\x1b")
+        reader.wait_for(lambda lines: lines[9] == SCREEN_PANELS[8], time.monotonic() + STARTUP_S)
+
+        terminal.type("?")
+        lines = reader.wait_for(lambda lines: "Keys" in lines[3], time.monotonic() + STARTUP_S)
+        assert [line[24:56] for line in lines[3:20]] == [
+            top("Keys", 32),
+            *CONTROLS_A[1:14],
+            "├" + "─" * 30 + "┤",
+            boxed("Esc close", 28),
+            bottom(32),
+        ]
+        terminal.type("?")
+        reader.wait_for(lambda lines: lines[3] == SCREEN_PANELS[2], time.monotonic() + STARTUP_S)
         terminal.type("q")
         assert process.wait(timeout=STARTUP_S) == 0
 
@@ -430,9 +462,14 @@ def test_no_color_draws_with_attributes_only(tmp_path: Path, source_pad: UInput)
     ):
         reader = ScreenReader(terminal)
         lines = reader.wait_for(connected, time.monotonic() + STARTUP_S)
-        assert lines[1:10] == SCREEN_PANELS
-        badge = reader.screen.buffer[4][16]
-        assert (badge.data, badge.bg, badge.bold, badge.reverse) == ("O", "default", True, True)
+        assert lines[1:16] == SCREEN_PANELS
+        letter = reader.screen.buffer[4][15]
+        assert (letter.data, letter.fg, letter.bold, letter.reverse) == (
+            "█",
+            "default",
+            True,
+            False,
+        )
         assert reader.screen.buffer[0][1].fg == "default"
         terminal.type("q")
         assert process.wait(timeout=STARTUP_S) == 0
@@ -448,24 +485,27 @@ def test_a_resize_redraws_the_screen_at_the_new_size(tmp_path: Path, source_pad:
         reader.resize(100, 30)
         process.send_signal(signal.SIGWINCH)
         lines = reader.wait_for(
-            lambda lines: lines[28] == KEYS_1.ljust(100), time.monotonic() + STARTUP_S
-        )
-        assert lines[1] == (
-            "╭─ Profile " + "─" * 38 + "╮" + "╭─ Stick speed " + "─" * 28 + " OFF ─╮"
+            lambda lines: lines[1] == top("Profile", 68) + top("Controls", 32),
+            time.monotonic() + STARTUP_S,
         )
         assert lines[0].endswith(f"  {source_path} ")
-        assert lines[29] == KEYS_2.ljust(100)
-        terminal.resize(70, 20)
-        reader.resize(70, 20)
+        assert lines[29].startswith(" ✔ Controller connected: controller-layout-swapper")
+        terminal.resize(60, 20)
+        reader.resize(60, 20)
+        process.send_signal(signal.SIGWINCH)
+        lines = reader.wait_for(
+            lambda lines: lines[19] == COMPACT_KEYS.ljust(60), time.monotonic() + STARTUP_S
+        )
+        assert lines[1] == top("Profile", 60)
+        assert lines[18].startswith(" ✔ Controller connected: controller-layout-swapper")
+        terminal.resize(42, 20)
+        reader.resize(42, 20)
         process.send_signal(signal.SIGWINCH)
         lines = reader.wait_for(
             lambda lines: "Terminal too small" in lines[10], time.monotonic() + STARTUP_S
         )
-        assert (
-            lines[10]
-            == " " * 14
-            + "Terminal too small: 70 \N{MULTIPLICATION SIGN} 20, needs 80 \N{MULTIPLICATION SIGN} 20"
-            + " " * 14
+        assert lines[10] == (
+            "Terminal too small: 42 \N{MULTIPLICATION SIGN} 20, needs 44 \N{MULTIPLICATION SIGN} 19"
         )
         terminal.type("q")
         assert process.wait(timeout=STARTUP_S) == 0

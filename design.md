@@ -638,7 +638,7 @@ Compact layout at 44 × 19, master switch off:
 │ Left   1.00  █████░░░░░  dead zone 0.00  │
 │ Right  0.60  ███░░░░░░░  dead zone 0.25  │
 ╰──────────────────────────────────────────╯
-╭─ Swaps ──────────────────────────────────╮
+╭─ Swaps ──────────────────── not applied ─╮
 │ 1 ■ Sticks   2 ■ LT / RB  3 □ LB / RT    │
 ╰──────────────────────────────────────────╯
 
@@ -650,15 +650,30 @@ Compact layout at 44 × 19, master switch off:
 Profile list over the wide layout:
 
 ```
-╭─ Swaps ──────────────────────────────────────────────────────────────────────╮
-│ 1 ╭─ Profiles ───────────────────────────────────────────────────────────╮   │
-╰───│   B                       b.toml                  ★ default          │───╯
-    │   ! broken.toml           /p/broken.toml: invalid TOML               │
-    │ ▶ One-hand (right)        one-hand-right.toml     active             │
-    ├──────────────────────────────────────────────────────────────────────┤
-    │ Enter load  d default  n new  r rename  x delete  Esc close          │
-    ╰──────────────────────────────────────────────────────────────────────╯
+╰──────────────────────────────────────────────╯│ c v      right speed - +     │
+╭─ S╭─ Profiles ───────────────────────────────────────────────────────────╮+  │
+│ Le│   B                       b.toml                  ★ default          │ + │
+│ Ri│   ! broken.toml           /p/broken.toml: invalid TOML               │   │
+╰───│ ▶ One-hand (right)        one-hand-right.toml     active             │   │
+╭─ S├──────────────────────────────────────────────────────────────────────┤   │
+│ 1 │ Enter load  d default  n new  r rename  x delete  Esc close          │   │
+│ 3 ╰──────────────────────────────────────────────────────────────────────╯   │
+╰──────────────────────────────────────────────╯╰──────────────────────────────╯
+```
 
+Profile list over the compact layout:
+
+```
+│ Switch       █▀█ █▄ █                    │
+│   ╭─ Profiles ───────────────────────╮   │
+│ On│   B                            ★ │ed │
+╰───│   ! broken.toml  /p/broken.toml… │───╯
+╭─ S│ ▶ One-hand (right)        active │N ─╮
+│ Le├──────────────────────────────────┤0  │
+│ Ri│ Enter load  d default  n new     │5  │
+╰───│ r rename  x delete  Esc close    │───╯
+╭─ S╰──────────────────────────────────╯───╮
+│ 1 ■ Sticks   2 ■ LT / RB  3 □ LB / RT    │
 ```
 
 Wide layout, rows from the top (L = `width − 32`, the left column width):
@@ -764,7 +779,9 @@ list shows `(no profiles)` (`DIM`). At most `height − 6` entries are visible; 
 In a list box with less than 66 content cells, entry rows have no file name column: the name at column 2,
 then, right-aligned, `active` (`ACCENT`) and `★` (`WARN`) separated by a space, each only when it applies; the
 name is shortened to the room before them. A broken entry: `! <file name>` (`ERROR`), two spaces and the load
-error (`DIM`) from column 2, shortened to the row.
+error (`DIM`) from column 2, shortened to the row. When the list keys do not fit one row of the box, they take
+two: `Enter load  d default  n new` and `r rename  x delete  Esc close`; then at most `height − 7` entries are
+visible.
 
 Styles (`Style`) and their curses attributes:
 
@@ -1732,7 +1749,7 @@ COLOR_PAIRS = {1: cyan, 2: green, 3: yellow, 4: red, 5: black on cyan}   # foreg
   without the file name column; a broken entry shows `! <file>  <error>`.
 - **AC95** `COLOR_PAIRS` and `style_attributes` without the badge styles. End to end with `pyte`: the wide
   screen at 80 × 24, green bold block letters, bold without colors under `NO_COLOR`, the key table box, and the
-  layouts after a resize to 100 × 30, 60 × 20 and 40 × 20.
+  layouts after a resize to 100 × 30, 60 × 20 and 42 × 20.
 
 ## 20. Test list (stage 2)
 
@@ -1970,9 +1987,9 @@ nodes by polling with a deadline. They do not write `BTN_MODE`.
 | 174 | session: ShowKeys opens KeysHelp, CloseOverlay closes it, other actions do nothing; ShowKeys with another overlay does nothing | unit | AC93 |
 | 175 | key_action: `?` → ShowKeys; in KeysHelp Esc and `?` → CloseOverlay, other keys None | unit | AC93 |
 | 176 | key table box in both layouts | unit | AC93 |
-| 177 | narrow profile list: name, marks, broken entry, selection; full columns from 66 content cells | unit | AC94 |
+| 177 | narrow profile list: name, marks, broken entry, selection, keys in two rows; full columns from 66 content cells | unit | AC94 |
 | 178 | style_attributes and COLOR_PAIRS without the badge styles | unit | AC95 |
-| 179 | end to end with pyte: wide screen at 80 × 24, green bold block letters, NO_COLOR bold, key table box, resize to 100 × 30, 60 × 20, 40 × 20 | e2e | AC95 |
+| 179 | end to end with pyte: wide screen at 80 × 24, green bold block letters, NO_COLOR bold, key table box, resize to 100 × 30, 60 × 20, 42 × 20 | e2e | AC95 |
 
 ## 20j. Test list (stage 16)
 

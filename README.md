@@ -42,11 +42,19 @@ profile directory that cannot be created or written, an invalid command line, or
 
 ### Screen
 
-The screen shows the controller, the profile (name, file, `★ default`, the profile switch, the on-load flag,
-`● unsaved`), the stick speed and the swaps in panels, the last message (`✔` done, `✖` error) and all keys.
-The profile list and the prompts open as boxes in the middle. The terminal needs at least 80 × 20 cells; a
-smaller terminal shows its size instead. With `NO_COLOR` set to a non-empty value, the screen uses bold, dim
-and reverse text instead of colors.
+The screen shows the controller, the profile (name, file, `★ default`, the profile switch in large block
+letters, the on-load flag, `● unsaved`), the stick speed and the swaps in panels, and the last message (`✔`
+done, `✖` error). The profile list and the prompts open as boxes in the middle.
+
+| Terminal size | Layout |
+|---|---|
+| 80 × 20 cells or more | the panels on the left, all keys in the `Controls` panel on the right |
+| 44 × 19 cells or more | the panels in one column, one line of keys; `?` shows all keys in a box |
+| smaller | the terminal size and the size needed |
+
+The text size is the font size of the terminal: a larger font gives fewer cells, and below 80 × 20 the compact
+layout is shown. With `NO_COLOR` set to a non-empty value, the screen uses bold, dim and reverse text instead
+of colors.
 
 ### Keys
 
@@ -64,6 +72,7 @@ and reverse text instead of colors.
 | `r` | reload the profile file |
 | `o` | switch the on-load flag of the profile on or off |
 | `p` | open the profile list |
+| `?` | show all keys in a box; Esc or `?` closes it |
 | `q`, Ctrl+C | quit |
 
 `w` writes the current state of the tool into the profile file, so the next load begins with it: the on-load

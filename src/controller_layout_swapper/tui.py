@@ -22,6 +22,7 @@ from controller_layout_swapper.app import (
     FlipSpeed,
     FlipSwap,
     KeyAction,
+    KeysHelp,
     LoadSelected,
     MoveSelection,
     NameEntry,
@@ -37,6 +38,7 @@ from controller_layout_swapper.app import (
     ScreenModel,
     Session,
     SetDefaultSelected,
+    ShowKeys,
     StepDeadzone,
     StepSpeed,
     TypeText,
@@ -71,6 +73,10 @@ _DELETE_ACTIONS: Mapping[int | str, KeyAction] = {
     "n": CloseOverlay(),
     ESCAPE: CloseOverlay(),
 }
+_KEYS_ACTIONS: Mapping[int | str, KeyAction] = {
+    ESCAPE: CloseOverlay(),
+    "?": CloseOverlay(),
+}
 _LETTER_ACTIONS: Mapping[str, KeyAction] = {
     " ": FlipMaster(),
     "q": Quit(),
@@ -87,6 +93,7 @@ _LETTER_ACTIONS: Mapping[str, KeyAction] = {
     "r": Reload(),
     "o": FlipOnLoad(),
     "p": OpenProfiles(),
+    "?": ShowKeys(),
 }
 TICK_S = 0.05
 
@@ -96,8 +103,7 @@ COLOR_PAIRS: Mapping[int, tuple[int, int]] = {
     2: (curses.COLOR_GREEN, -1),
     3: (curses.COLOR_YELLOW, -1),
     4: (curses.COLOR_RED, -1),
-    5: (curses.COLOR_BLACK, curses.COLOR_GREEN),
-    6: (curses.COLOR_BLACK, curses.COLOR_CYAN),
+    5: (curses.COLOR_BLACK, curses.COLOR_CYAN),
 }
 """Color pair number → (foreground, background); -1 is the terminal default."""
 _COLOR_ATTRIBUTES: Mapping[Style, tuple[int, int]] = {
@@ -110,12 +116,10 @@ _COLOR_ATTRIBUTES: Mapping[Style, tuple[int, int]] = {
     Style.BORDER: (0, curses.A_DIM),
     Style.ON: (2, curses.A_BOLD),
     Style.OFF: (0, curses.A_DIM),
-    Style.BADGE_ON: (5, curses.A_BOLD),
-    Style.BADGE_OFF: (0, curses.A_REVERSE | curses.A_DIM),
     Style.WARN: (3, curses.A_NORMAL),
     Style.ERROR: (4, curses.A_BOLD),
     Style.SUCCESS: (2, curses.A_NORMAL),
-    Style.SELECTED: (6, curses.A_NORMAL),
+    Style.SELECTED: (5, curses.A_NORMAL),
 }
 _PLAIN_ATTRIBUTES: Mapping[Style, tuple[int, int]] = {
     Style.NORMAL: (0, curses.A_NORMAL),
@@ -127,8 +131,6 @@ _PLAIN_ATTRIBUTES: Mapping[Style, tuple[int, int]] = {
     Style.BORDER: (0, curses.A_DIM),
     Style.ON: (0, curses.A_BOLD),
     Style.OFF: (0, curses.A_DIM),
-    Style.BADGE_ON: (0, curses.A_REVERSE | curses.A_BOLD),
-    Style.BADGE_OFF: (0, curses.A_DIM),
     Style.WARN: (0, curses.A_BOLD),
     Style.ERROR: (0, curses.A_BOLD),
     Style.SUCCESS: (0, curses.A_BOLD),
@@ -238,6 +240,8 @@ def key_action(key: int | str, overlay: Overlay | None) -> KeyAction | None:
             return _name_action(key)
         case DeletePrompt():
             return _DELETE_ACTIONS.get(key)
+        case KeysHelp():
+            return _KEYS_ACTIONS.get(key)
         case _:
             assert_never(overlay)
 
