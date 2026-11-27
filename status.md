@@ -24,10 +24,15 @@
 - Stage 2: `normalize.py`, `controls.py`, `events.py`, `profile.py` (model and parser), `engine.py`.
   82 unit tests; `scripts/check.sh` passes; no type escapes.
 
+- Remote `origin` is `ssh://git@192.168.1.133:30009/EvenMoreH/controller-layout-swapper.git`. `idea.md` is
+  not tracked by git.
+- Hardware probe of both dongles recorded in design.md section 15.
+- Stick swap includes L3 ↔ R3. 84 unit tests pass.
+
 ## Next
 
-- Stage 3: hardware probe of both dongles; `evdev_codes.py`, `device.py`, `virtual_pad.py`; integration tests
-  with a uinput test source pad.
+- Approval of the stage 3 plan (design.md "Stage 3 contracts", AC14–AC19, section 20a).
+- Stage 3: `evdev_codes.py`, `device.py`, `virtual_pad.py` with unit and integration tests.
 
 ## Resolved questions
 
@@ -39,4 +44,4 @@
 
 ## Needs hardware
 
-- Stage 3 probe: both dongles connected one at a time, pad in X-input mode.
+- Stage 6: game test in SnowRunner with each dongle.

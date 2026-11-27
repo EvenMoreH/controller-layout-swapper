@@ -494,6 +494,45 @@ class Engine:
     def state(self) -> EngineState: ...
 ```
 
+### Stage 3 contracts
+
+```python
+# evdev_codes.py
+BUTTON_CODES: Mapping[Button, int]
+TRIGGER_CODES: Mapping[Trigger, int]
+STICK_CODES: Mapping[StickAxis, int]
+DPAD_CODES: Mapping[DpadAxis, int]
+type AxisRanges = Mapping[int, AxisRange]          # evdev ABS code → physical range
+
+def to_pad_event(event_type: int, code: int, value: int, ranges: AxisRanges) -> PadEvent | None: ...
+def to_evdev(event: PadEvent) -> tuple[int, int, int]: ...      # (type, code, value)
+
+# device.py
+REQUIRED_KEYS: frozenset[int]
+REQUIRED_AXES: frozenset[int]
+
+def is_candidate(keys: Collection[int], axes: Collection[int], sysfs_path: str) -> bool: ...
+def find_pad() -> str | None: ...
+
+@dataclass(frozen=True, slots=True)
+class Disconnected: ...
+
+class PhysicalPad:
+    @classmethod
+    def open(cls, path: str) -> PhysicalPad: ...      # opens and grabs; raises OSError
+    name: str
+    path: str
+    def fileno(self) -> int: ...
+    def read(self) -> tuple[PadEvent, ...] | Disconnected: ...   # all pending events, non-blocking
+    def close(self) -> None: ...
+
+# virtual_pad.py
+class VirtualPad:
+    def __init__(self) -> None: ...                     # creates the uinput device (section 11)
+    def write(self, events: Sequence[PadEvent]) -> None: ...   # events, then SYN_REPORT; nothing when empty
+    def close(self) -> None: ...
+```
+
 ## 19. Acceptance criteria
 
 ### Stage 1: project skeleton
@@ -525,6 +564,21 @@ class Engine:
   `set_swap` with an index outside the profile raises `IndexError`.
 - **AC13** `release_all` returns rest values for every output that differs from its rest value and nothing for
   the others.
+
+### Stage 3: device adapters
+
+- **AC14** `to_pad_event` turns key events of the section 5 buttons into `ButtonEvent` (1 pressed, 0 released),
+  ignores key repeat (value 2), normalizes stick and trigger values from the physical range to the virtual pad
+  range, turns D-pad values into −1/0/1, and returns `None` for `EV_SYN`, `EV_MSC` and codes not in section 5.
+- **AC15** `to_evdev` returns the section 5 code and value for every `PadEvent`; `to_pad_event` of the result
+  with virtual pad ranges returns the original event.
+- **AC16** `is_candidate` is true only when all required keys and axes are present and the sysfs path is not
+  under `/sys/devices/virtual/`.
+- **AC17** `VirtualPad` creates a device with the section 11 identity and capabilities; written events appear
+  on its event node in order, followed by `SYN_REPORT`.
+- **AC18** `PhysicalPad.open` grabs the device: a second grab fails with `EBUSY`. `read` returns the pending
+  events as `PadEvent`s, and `Disconnected` after the device is removed.
+- **AC19** `find_pad` does not return a uinput pad.
 
 ## 20. Test list (stage 2)
 
@@ -571,6 +625,30 @@ All unit tests.
 | 33 | turning on a swap turns off enabled swaps that share a control, with one transition | AC12 |
 | 33a | set_swap with an unknown index raises IndexError | AC12 |
 | 34 | release_all outputs rest values only for outputs not at rest | AC13 |
+
+## 20a. Test list (stage 3)
+
+| # | Test | Kind | AC |
+|---|---|---|---|
+| 35 | key events of every button map to ButtonEvent pressed / released | unit | AC14 |
+| 36 | key repeat value 2 returns None | unit | AC14 |
+| 37 | stick and trigger values are normalized by the device range | unit | AC14 |
+| 38 | D-pad values map to −1, 0, 1 | unit | AC14 |
+| 39 | EV_SYN, EV_MSC, unknown key code and unknown axis code return None | unit | AC14 |
+| 40 | to_evdev round trip for every control | unit | AC15 |
+| 41 | is_candidate accepts the probed key and axis set on a USB sysfs path | unit | AC16 |
+| 42 | is_candidate rejects a device missing any required key or axis | unit | AC16 |
+| 43 | is_candidate rejects a path under /sys/devices/virtual/ | unit | AC16 |
+| 44 | VirtualPad reports name, 045e:028e, version 0x0114, USB bus, keys, axis ranges, no force feedback | integration | AC17 |
+| 45 | VirtualPad.write: events arrive in order followed by SYN_REPORT; an empty write emits nothing | integration | AC17 |
+| 46 | PhysicalPad.open grabs the device: a second grab fails with EBUSY | integration | AC18 |
+| 47 | PhysicalPad.read returns PadEvents for events written to a test source pad | integration | AC18 |
+| 48 | PhysicalPad.read returns Disconnected after the test source pad is removed | integration | AC18 |
+| 49 | find_pad does not return the test source pad | integration | AC19 |
+
+Integration tests create uinput devices: a test source pad with the section 15 capabilities and the virtual
+pad. They need read/write access to `/dev/uinput` and run as part of `scripts/check.sh`. They wait for device
+nodes by polling with a deadline. They do not write `BTN_MODE`.
 
 ## 21. Tooling
 
