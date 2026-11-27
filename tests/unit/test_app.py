@@ -315,18 +315,25 @@ def test_speed_key_flips_the_speed_toggle() -> None:
     assert h.notifier.calls == []
 
 
-def test_speed_steps_move_the_factor_by_a_tenth_and_write_the_new_stick_output() -> None:
+def test_speed_steps_move_the_factor_by_005_and_write_the_new_stick_output() -> None:
     h = Harness(make_profile(speed=speed_settings()))
     h.session.on_tick(0)
     h.pad.pending.append((StickEvent(StickAxis.LX, 20000),))
     h.session.on_readable(10)
     h.session.on_key(StepSpeed(Stick.LEFT, up=False), 20)
-    assert h.session.screen.speed.left == StickSpeed(0.9, 0.0)
-    assert h.session.screen.message == "Left stick speed: 0.90"
-    assert h.sink.writes[-1] == (StickEvent(StickAxis.LX, 18000),)
+    assert h.session.screen.speed.left == StickSpeed(0.95, 0.0)
+    assert h.session.screen.message == "Left stick speed: 0.95"
+    assert h.sink.writes[-1] == (StickEvent(StickAxis.LX, 19000),)
     h.session.on_key(StepSpeed(Stick.RIGHT, up=True), 30)
-    assert h.session.screen.speed.right == StickSpeed(1.1, 0.0)
-    assert h.session.screen.message == "Right stick speed: 1.10"
+    assert h.session.screen.speed.right == StickSpeed(1.05, 0.0)
+    assert h.session.screen.message == "Right stick speed: 1.05"
+
+
+def test_a_speed_step_down_reaches_the_lowest_factor() -> None:
+    h = Harness(make_profile(speed=speed_settings(right=StickSpeed(0.15, 0.35))))
+    h.session.on_key(StepSpeed(Stick.RIGHT, up=False), 0)
+    assert speed_of(h).right == StickSpeed(0.1, 0.35)
+    assert h.session.screen.message == "Right stick speed: 0.10"
 
 
 @pytest.mark.parametrize(
@@ -345,12 +352,12 @@ def test_a_speed_step_outside_the_range_does_nothing(
     assert h.session.screen.message == message
 
 
-def test_speed_steps_land_on_tenths_after_a_file_value() -> None:
-    h = Harness(make_profile(speed=speed_settings(left=StickSpeed(0.65, 0.0))))
+def test_speed_steps_keep_two_decimals_after_a_file_value() -> None:
+    h = Harness(make_profile(speed=speed_settings(left=StickSpeed(0.62, 0.0))))
     for _ in range(3):
         h.session.on_key(StepSpeed(Stick.LEFT, up=True), 0)
-    assert h.session.screen.speed.left == StickSpeed(0.95, 0.0)
-    assert h.session.screen.message == "Left stick speed: 0.95"
+    assert h.session.screen.speed.left == StickSpeed(0.77, 0.0)
+    assert h.session.screen.message == "Left stick speed: 0.77"
 
 
 def test_reload_replaces_the_profile_and_keeps_the_master_switch() -> None:
@@ -386,8 +393,8 @@ def test_a_failed_reload_keeps_the_profile_and_shows_the_error() -> None:
 def test_a_factor_step_may_go_below_the_dead_zone() -> None:
     h = Harness(make_profile(speed=speed_settings(right=StickSpeed(0.3, 0.35))))
     h.session.on_key(StepSpeed(Stick.RIGHT, up=False), 0)
-    assert speed_of(h).right == StickSpeed(0.2, 0.35)
-    assert h.session.screen.message == "Right stick speed: 0.20"
+    assert speed_of(h).right == StickSpeed(0.25, 0.35)
+    assert h.session.screen.message == "Right stick speed: 0.25"
 
 
 def test_dead_zone_steps_move_by_005_and_write_the_new_stick_output() -> None:

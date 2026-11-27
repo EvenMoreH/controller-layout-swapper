@@ -49,8 +49,8 @@ command line, or no terminal.
 | space | switch the profile on or off |
 | `1` … `9` | switch one swap on or off |
 | `s` | switch stick speed on or off |
-| `z` / `x` | left stick `factor` − 0.1 / + 0.1 |
-| `c` / `v` | right stick `factor` − 0.1 / + 0.1 |
+| `z` / `x` | left stick `factor` − 0.05 / + 0.05 |
+| `c` / `v` | right stick `factor` − 0.05 / + 0.05 |
 | `Z` / `X` (Shift) | left stick `deadzone` − 0.05 / + 0.05 |
 | `C` / `V` (Shift) | right stick `deadzone` − 0.05 / + 0.05 |
 | `r` | reload the profile file |
@@ -157,7 +157,7 @@ KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinpu
 SnowRunner (Proton, Steam Input disabled for the game) with the BIGBIG WON and the 8BitDo 2.4 GHz dongle uses
 only the virtual pad, without launch options. With `deadzone = 0.0` the game does not respond to `factor = 0.3`
 and responds to `factor = 0.4` (8BitDo dongle): its dead zone lies between 0.3 and 0.4 of the stick range.
-With `deadzone` set, the scaled stick speed reaches the game (BIGBIG WON dongle).
+With `deadzone = 0.35`, the game responds to `factor = 0.1`, the lowest value (BIGBIG WON dongle).
 
 A game that also reads the physical pad sees two pads. For SDL-based games, this launch option hides the
 physical pads by their USB IDs (BIGBIG WON `413d:2104`, 8BitDo Ultimate 2C `2dc8:310a`) and keeps the virtual

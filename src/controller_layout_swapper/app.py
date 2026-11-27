@@ -18,7 +18,7 @@ from controller_layout_swapper.profile import (
 )
 
 RECONNECT_MS = 1000
-SPEED_STEP = 0.1
+SPEED_STEP = 0.05
 DEADZONE_STEP = 0.05
 
 

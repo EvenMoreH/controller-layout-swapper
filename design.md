@@ -198,15 +198,14 @@ A muted physical axis (section 7) counts as 0 in the computation. Speed changes 
 change) are not state changes: no release, no muting; both game sticks are recomputed at once from the current
 physical position.
 
-TUI changes move `factor` in steps of 0.1 and `deadzone` in steps of 0.05; they are not saved to the profile
-file. A step that would leave the range does nothing.
+TUI changes move `factor` and `deadzone` in steps of 0.05; they are not saved to the profile file. A step that would leave the range does nothing.
 
 Stage 8 game test (SnowRunner, 8BitDo dongle, `deadzone = 0`): `factor = 0.3` gave no response of the camera
 and the vehicle, `factor = 0.4` gave slowed response. The game's dead zone lies between 0.3 and 0.4 of the
 stick range.
 
-Stage 9 game test (SnowRunner, BIGBIG WON dongle): with `deadzone` set, the scaled stick speed reaches the
-game.
+Stage 9 game test (SnowRunner, BIGBIG WON dongle, values set with the TUI keys): with `deadzone = 0.35`, the
+game responds to `factor = 0.1`.
 
 ## 7. State change transition
 
@@ -394,8 +393,8 @@ terminal width are cut; lines below the terminal height are not drawn.
 | space | flip the master switch |
 | `1` … `9` | flip the toggle of swap 1 … 9; keys without a swap do nothing |
 | `s` | flip the speed toggle |
-| `z` / `x` | left game stick `factor` − 0.1 / + 0.1 |
-| `c` / `v` | right game stick `factor` − 0.1 / + 0.1 |
+| `z` / `x` | left game stick `factor` − 0.05 / + 0.05 |
+| `c` / `v` | right game stick `factor` − 0.05 / + 0.05 |
 | `Z` / `X` | left game stick `deadzone` − 0.05 / + 0.05 |
 | `C` / `V` | right game stick `deadzone` − 0.05 / + 0.05 |
 | `r` | reload the profile file |
@@ -1001,6 +1000,11 @@ type Reloader = Callable[[], Profile | str]        # new profile, or the load er
 - **AC48** Keys `c` / `v` step the right stick factor; `Z` / `X` and `C` / `V` step the left and right dead
   zone by 0.05 with the section 14 messages and limits; `n` and `m` have no action.
 
+### Stage 10: factor step 0.05
+
+- **AC49** Keys `z` / `x` and `c` / `v` step the factor by 0.05 with the section 14 messages and limits; the
+  factor keeps two decimals.
+
 ### Stage 7: device selection and resync
 
 - **AC32** `find_pads` returns `PadInfo` (path, name, vendor, product) of the candidates; `matching_pads`
@@ -1204,6 +1208,12 @@ nodes by polling with a deadline. They do not write `BTN_MODE`.
 | 114 | key_action maps c, v, Z, X, C, V; n and m return None | unit | AC48 |
 | 115 | session dead zone steps with messages, limits and recomputed output | unit | AC48 |
 | 116 | render key help | unit | AC48 |
+
+## 20f. Test list (stage 10)
+
+| # | Test | Kind | AC |
+|---|---|---|---|
+| 117 | session factor steps by 0.05 with recomputed output; a step reaches the lowest factor; two decimals after a file value | unit | AC49 |
 
 ## 21. Tooling
 
