@@ -1,8 +1,11 @@
+import tomllib
+
 import pytest
 
-from controller_layout_swapper.controls import Button, Trigger
+from controller_layout_swapper.controls import Button, Stick, Trigger
 from controller_layout_swapper.profile import (
     DEFAULT_PROFILE_TEXT,
+    DEFAULT_SPEED,
     ActiveOverlap,
     ButtonSwap,
     DuplicateLabel,
@@ -12,6 +15,8 @@ from controller_layout_swapper.profile import (
     Profile,
     ProfileError,
     SelfSwap,
+    SpeedSettings,
+    StickSpeed,
     StickSwap,
     SwapEntry,
     TomlSyntaxError,
@@ -22,6 +27,9 @@ from controller_layout_swapper.profile import (
     UnknownKey,
     WrongType,
     parse_profile,
+    stick_speed,
+    valid_stick_speed,
+    with_stick_speed,
 )
 
 FULL = """
@@ -276,3 +284,119 @@ def test_disabled_swaps_may_share_a_control() -> None:
 )
 def test_reports_the_error_and_its_key_path(text: str, expected: ProfileError) -> None:
     assert parse_profile(text) == expected
+
+
+BASE = 'name = "P"\nswaps = []\n'
+
+
+def speed_of(text: str) -> SpeedSettings:
+    profile = parse_profile(BASE + text)
+    assert isinstance(profile, Profile)
+    return profile.speed
+
+
+class TestSpeedSection:
+    def test_reads_the_toggle_and_both_sticks(self) -> None:
+        text = """
+[speed]
+enabled = true
+
+[speed.left_stick]
+factor = 1.2
+deadzone = 0.0
+
+[speed.right_stick]
+factor = 0.6
+deadzone = 0.25
+"""
+        assert speed_of(text) == SpeedSettings(
+            enabled=True, left=StickSpeed(1.2, 0.0), right=StickSpeed(0.6, 0.25)
+        )
+
+    def test_without_the_section_speed_is_off_and_neutral(self) -> None:
+        assert (
+            speed_of("")
+            == DEFAULT_SPEED
+            == SpeedSettings(enabled=False, left=StickSpeed(1.0, 0.0), right=StickSpeed(1.0, 0.0))
+        )
+
+    def test_applies_defaults_for_missing_keys(self) -> None:
+        assert speed_of("[speed.right_stick]\nfactor = 0.5\n") == SpeedSettings(
+            enabled=False, left=StickSpeed(1.0, 0.0), right=StickSpeed(0.5, 0.0)
+        )
+        assert speed_of("[speed]\nenabled = true\n") == SpeedSettings(
+            enabled=True, left=StickSpeed(1.0, 0.0), right=StickSpeed(1.0, 0.0)
+        )
+
+    def test_accepts_integer_values_and_the_range_limits(self) -> None:
+        text = "[speed.left_stick]\nfactor = 2\ndeadzone = 0\n[speed.right_stick]\nfactor = 0.1\n"
+        assert speed_of(text) == SpeedSettings(
+            enabled=False, left=StickSpeed(2.0, 0.0), right=StickSpeed(0.1, 0.0)
+        )
+
+    def test_default_profile_text_has_the_speed_section_off(self) -> None:
+        assert tomllib.loads(DEFAULT_PROFILE_TEXT)["speed"] == {
+            "enabled": False,
+            "left_stick": {"factor": 1.0, "deadzone": 0.0},
+            "right_stick": {"factor": 1.0, "deadzone": 0.0},
+        }
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("speed = 3\n", WrongType("speed", "table")),
+        ("[speed]\nenabled = 1\n", WrongType("speed.enabled", "boolean")),
+        ("[speed]\nfast = true\n", UnknownKey("speed.fast")),
+        ("[speed]\nleft_stick = 1\n", WrongType("speed.left_stick", "table")),
+        ("[speed.left_stick]\nspeed = 1\n", UnknownKey("speed.left_stick.speed")),
+        ('[speed.left_stick]\nfactor = "x"\n', WrongType("speed.left_stick.factor", "number")),
+        ("[speed.left_stick]\nfactor = true\n", WrongType("speed.left_stick.factor", "number")),
+        (
+            "[speed.right_stick]\ndeadzone = false\n",
+            WrongType("speed.right_stick.deadzone", "number"),
+        ),
+        ("[speed.left_stick]\nfactor = 0.05\n", OutOfRange("speed.left_stick.factor")),
+        ("[speed.right_stick]\nfactor = 2.5\n", OutOfRange("speed.right_stick.factor")),
+        ("[speed.right_stick]\ndeadzone = -0.1\n", OutOfRange("speed.right_stick.deadzone")),
+        (
+            "[speed.right_stick]\nfactor = 0.3\ndeadzone = 0.3\n",
+            OutOfRange("speed.right_stick.deadzone"),
+        ),
+        (
+            "[speed.left_stick]\nfactor = 1.5\ndeadzone = 1.0\n",
+            OutOfRange("speed.left_stick.deadzone"),
+        ),
+    ],
+)
+def test_reports_speed_errors_with_their_key_path(text: str, expected: ProfileError) -> None:
+    assert parse_profile(BASE + text) == expected
+
+
+@pytest.mark.parametrize(
+    ("speed", "valid"),
+    [
+        (StickSpeed(0.1, 0.0), True),
+        (StickSpeed(2.0, 0.99), True),
+        (StickSpeed(0.6, 0.59), True),
+        (StickSpeed(0.09, 0.0), False),
+        (StickSpeed(2.01, 0.0), False),
+        (StickSpeed(0.6, 0.6), False),
+        (StickSpeed(1.5, 1.0), False),
+        (StickSpeed(1.0, -0.01), False),
+    ],
+)
+def test_valid_stick_speed(speed: StickSpeed, valid: bool) -> None:
+    assert valid_stick_speed(speed) is valid
+
+
+def test_stick_speed_and_with_stick_speed_address_one_stick() -> None:
+    settings = SpeedSettings(enabled=True, left=StickSpeed(1.0, 0.0), right=StickSpeed(0.6, 0.25))
+    assert stick_speed(settings, Stick.LEFT) == StickSpeed(1.0, 0.0)
+    assert stick_speed(settings, Stick.RIGHT) == StickSpeed(0.6, 0.25)
+    assert with_stick_speed(settings, Stick.RIGHT, StickSpeed(0.7, 0.25)) == SpeedSettings(
+        enabled=True, left=StickSpeed(1.0, 0.0), right=StickSpeed(0.7, 0.25)
+    )
+    assert with_stick_speed(settings, Stick.LEFT, StickSpeed(0.9, 0.0)) == SpeedSettings(
+        enabled=True, left=StickSpeed(0.9, 0.0), right=StickSpeed(0.6, 0.25)
+    )

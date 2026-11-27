@@ -103,6 +103,16 @@ PROFILE_ERROR_MESSAGES: list[tuple[ProfileError, str]] = [
     (OutOfRange("trigger.press"), "trigger.press: must be greater than 0 and at most 1"),
     (OutOfRange("trigger.release"), "trigger.release: must be greater than 0 and less than press"),
     (OutOfRange("swaps"), "swaps: at most 9 swaps"),
+    (OutOfRange("speed.left_stick.factor"), "speed.left_stick.factor: must be 0.1 to 2"),
+    (OutOfRange("speed.right_stick.factor"), "speed.right_stick.factor: must be 0.1 to 2"),
+    (
+        OutOfRange("speed.left_stick.deadzone"),
+        "speed.left_stick.deadzone: must be at least 0 and less than factor and 1",
+    ),
+    (
+        OutOfRange("speed.right_stick.deadzone"),
+        "speed.right_stick.deadzone: must be at least 0 and less than factor and 1",
+    ),
     (
         ActiveOverlap("swaps[2]", other="swaps[0]"),
         "swaps[2]: shares a control with enabled swap swaps[0]; only one of them can be enabled",

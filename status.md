@@ -11,7 +11,7 @@
 | 5 | merged into stage 4 | — |
 | 6 | Test in SnowRunner (Proton) with both dongles; double input check; README usage and udev section | done with the BIGBIG WON dongle |
 | 7 | Device selection by name, `--list-devices`, `SYN_DROPPED` resync, pad state on open, terminal check (design.md "Stage 7" in sections 18–20c) | done |
-| 8 | Stick speed with dead zone compensation and its own toggle, TUI speed keys, profile reload (design.md section 6a, "Stage 8" in sections 18–20d) | not started |
+| 8 | Stick speed with dead zone compensation and its own toggle, TUI speed keys, profile reload (design.md section 6a, "Stage 8" in sections 18–20d) | done; values in games not tested |
 
 ## Done
 
@@ -48,9 +48,14 @@
   `find_pads` integration tests compare paths of `PadInfo` entries. `--list-devices --name` with the real pads
   is not run yet: both pads were off (dongles in idle mode).
 
+- Stage 8: `speed.py` (`shape`), `[speed]` in the profile format and the default profile text,
+  `Engine.set_speed_enabled`, `set_stick_speed`, `set_profile`, `speed`; keys `s`, `z`, `x`, `n`, `m`, `r`;
+  speed line in the TUI; the help text is two lines. 310 tests pass. The TUI render tests and the e2e test
+  changed with the screen layout and a shared start-up helper.
+
 ## Next
 
-- Stage 8.
+- Stick speed values in the two games without a speed setting; game test with the 8BitDo dongle.
 
 ## Later
 

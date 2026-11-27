@@ -4,6 +4,7 @@ from collections.abc import Sequence
 
 from controller_layout_swapper.device import Disconnected
 from controller_layout_swapper.events import PadEvent
+from controller_layout_swapper.profile import Profile
 
 type ReadResult = tuple[PadEvent, ...] | Disconnected | OSError
 
@@ -95,3 +96,15 @@ class FakeFinder:
     def __call__(self) -> str | None:
         self.calls += 1
         return self.path
+
+
+class FakeReloader:
+    """Returns queued reload results, in order."""
+
+    def __init__(self) -> None:
+        self.results: list[Profile | str] = []
+        self.calls = 0
+
+    def __call__(self) -> Profile | str:
+        self.calls += 1
+        return self.results.pop(0)

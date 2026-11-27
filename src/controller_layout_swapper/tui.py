@@ -4,23 +4,41 @@ import curses
 import select
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import suppress
 from typing import assert_never
 
 from controller_layout_swapper.app import (
     Connected,
     FlipMaster,
+    FlipSpeed,
     FlipSwap,
     KeyAction,
     Quit,
+    Reload,
     ScreenModel,
     Session,
+    StepSpeed,
     Waiting,
 )
+from controller_layout_swapper.controls import Stick
+from controller_layout_swapper.profile import StickSpeed
 
 TITLE = "Controller Layout Swapper"
-KEYS_HELP = "space: master  1-9: toggle swap  q: quit"
+KEYS_HELP = (
+    "space: master  1-9: toggle swap  s: speed  r: reload  q: quit",
+    "z/x: left stick speed -/+  n/m: right stick speed -/+",
+)
+_LETTER_ACTIONS: Mapping[str, KeyAction] = {
+    " ": FlipMaster(),
+    "q": Quit(),
+    "s": FlipSpeed(),
+    "z": StepSpeed(Stick.LEFT, up=False),
+    "x": StepSpeed(Stick.LEFT, up=True),
+    "n": StepSpeed(Stick.RIGHT, up=False),
+    "m": StepSpeed(Stick.RIGHT, up=True),
+    "r": Reload(),
+}
 TICK_S = 0.05
 
 
@@ -69,12 +87,10 @@ def _draw(window: curses.window, lines: list[str]) -> None:
 
 def key_action(key: int) -> KeyAction | None:
     """Return the action of a curses key code, or ``None`` for keys without one."""
-    if key == ord(" "):
-        return FlipMaster()
-    if key == ord("q"):
-        return Quit()
     if ord("1") <= key <= ord("9"):
         return FlipSwap(key - ord("1"))
+    if 0 <= key < 0x110000:
+        return _LETTER_ACTIONS.get(chr(key))
     return None
 
 
@@ -91,12 +107,21 @@ def render(model: ScreenModel) -> list[str]:
         f"  {number} [{'x' if enabled else ' '}] {label}"
         for number, (label, enabled) in enumerate(model.swaps, start=1)
     ] or ["  (no swaps in profile)"]
+    speed = model.speed
+    left, right = _stick_speed_text(speed.left), _stick_speed_text(speed.right)
     return [
         TITLE,
         f"Device:  {device}",
         f"Profile: {model.profile_name}  Master: {'ON' if model.master else 'OFF'}",
         *swaps,
+        f"Speed:   {'ON' if speed.enabled else 'OFF'}  left {left}  right {right}",
         f"Hold L3 + R3 for {model.hold_ms / 1000:.1f} s to switch.",
-        KEYS_HELP,
+        *KEYS_HELP,
         model.message,
     ]
+
+
+def _stick_speed_text(speed: StickSpeed) -> str:
+    if speed.deadzone > 0:
+        return f"{speed.factor:.2f} (dead zone {speed.deadzone:.2f})"
+    return f"{speed.factor:.2f}"

@@ -4,13 +4,21 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Protocol, assert_never
 
+from controller_layout_swapper.controls import Stick
 from controller_layout_swapper.device import Disconnected
 from controller_layout_swapper.engine import Engine, MasterChanged, Step
 from controller_layout_swapper.events import PadEvent
 from controller_layout_swapper.notify import Notifier
-from controller_layout_swapper.profile import Profile
+from controller_layout_swapper.profile import (
+    Profile,
+    SpeedSettings,
+    StickSpeed,
+    stick_speed,
+    valid_stick_speed,
+)
 
 RECONNECT_MS = 1000
+SPEED_STEP = 0.1
 
 
 class PadSource(Protocol):
@@ -39,6 +47,8 @@ class PadSink(Protocol):
 
 type Opener = Callable[[str], PadSource]
 type Finder = Callable[[], str | None]
+type Reloader = Callable[[], Profile | str]
+"""Reads the profile file again: the new profile, or the load error message."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,11 +64,29 @@ class FlipSwap:
 
 
 @dataclass(frozen=True, slots=True)
+class FlipSpeed:
+    """Flip the speed toggle."""
+
+
+@dataclass(frozen=True, slots=True)
+class StepSpeed:
+    """Move the factor of game stick ``stick`` one step up or down."""
+
+    stick: Stick
+    up: bool
+
+
+@dataclass(frozen=True, slots=True)
+class Reload:
+    """Read the profile file again."""
+
+
+@dataclass(frozen=True, slots=True)
 class Quit:
     """End the session."""
 
 
-type KeyAction = FlipMaster | FlipSwap | Quit
+type KeyAction = FlipMaster | FlipSwap | FlipSpeed | StepSpeed | Reload | Quit
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,6 +110,7 @@ class ScreenModel:
     profile_name: str
     master: bool
     swaps: tuple[tuple[str, bool], ...]
+    speed: SpeedSettings
     hold_ms: int
     message: str
 
@@ -97,8 +126,10 @@ class Session:
         opener: Opener,
         finder: Finder,
         device_path: str | None,
+        reloader: Reloader,
     ) -> None:
         self._profile = profile
+        self._reloader = reloader
         self._engine = Engine(profile)
         self._sink = sink
         self._notifier = notifier
@@ -141,6 +172,14 @@ class Session:
                 state = "on" if self._engine.state.swaps[index] else "off"
                 label = self._profile.swaps[index].label
                 self._message = f"Swap {index + 1} {label}: {state}"
+            case FlipSpeed():
+                enabled = not self._engine.speed.enabled
+                self._apply(self._engine.set_speed_enabled(enabled))
+                self._message = f"Speed: {'on' if enabled else 'off'}"
+            case StepSpeed(stick=stick, up=up):
+                self._step_speed(stick, up=up)
+            case Reload():
+                self._reload()
             case Quit():
                 self._quit = True
             case _:
@@ -179,6 +218,7 @@ class Session:
                 (swap_entry.label, enabled)
                 for swap_entry, enabled in zip(self._profile.swaps, state.swaps, strict=True)
             ),
+            speed=self._engine.speed,
             hold_ms=self._profile.hold_ms,
             message=self._message,
         )
@@ -202,6 +242,26 @@ class Session:
         self._pad = pad
         self._message = f"Controller connected: {pad.name}"
         self._handle(initial, now_ms)
+
+    def _step_speed(self, stick: Stick, *, up: bool) -> None:
+        current = stick_speed(self._engine.speed, stick)
+        factor = round(current.factor + (SPEED_STEP if up else -SPEED_STEP), 2)
+        candidate = StickSpeed(factor=factor, deadzone=current.deadzone)
+        label = "Left" if stick is Stick.LEFT else "Right"
+        if not valid_stick_speed(candidate):
+            self._message = f"{label} stick speed: {current.factor:.2f} (limit)"
+            return
+        self._apply(self._engine.set_stick_speed(stick, candidate))
+        self._message = f"{label} stick speed: {factor:.2f}"
+
+    def _reload(self) -> None:
+        result = self._reloader()
+        if isinstance(result, str):
+            self._message = f"Reload failed: {result}"
+            return
+        self._profile = result
+        self._apply(self._engine.set_profile(result))
+        self._message = f"Profile reloaded: {result.name}"
 
     def _handle(self, events: Sequence[PadEvent], now_ms: int) -> None:
         """Pass physical events through the engine and write the outputs in one write."""

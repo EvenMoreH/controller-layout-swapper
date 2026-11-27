@@ -9,6 +9,7 @@ import termios
 import threading
 import time
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -32,6 +33,12 @@ hold_ms = {CHORD_HOLD_MS}
 label = "Bumpers"
 pair = ["lb", "rb"]
 enabled = true
+"""
+
+PROFILE_WITHOUT_SWAPS = """
+name = "E2E reloaded"
+enabled = true
+swaps = []
 """
 
 
@@ -117,23 +124,17 @@ def source_pad() -> Iterator[UInput]:
     device.close()
 
 
-def test_tool_maps_input_and_flips_with_space_and_chord(tmp_path: Path, source_pad: UInput) -> None:
-    profile = tmp_path / "profile.toml"
-    profile.write_text(PROFILE, encoding="utf-8")
-    source_path = os.fsdecode(source_pad.device.path)
+type Tool = tuple[subprocess.Popen[bytes], Terminal, str]
+
+
+@contextmanager
+def running_tool(profile: Path, source_path: str) -> Iterator[Tool]:
+    """Run the tool in a pseudo-terminal until it has created the virtual pad and grabbed the source."""
     terminal = Terminal()
     env = {**os.environ, "TERM": "xterm-256color"}
+    command = [sys.executable, "-m", "controller_layout_swapper", "--profile", str(profile)]
     process = subprocess.Popen(
-        [
-            sys.executable,
-            "-m",
-            "controller_layout_swapper",
-            "--profile",
-            str(profile),
-            "--device",
-            source_path,
-            "--no-notify",
-        ],
+        [*command, "--device", source_path, "--no-notify"],
         stdin=terminal.slave,
         stdout=terminal.slave,
         stderr=terminal.slave,
@@ -144,6 +145,19 @@ def test_tool_maps_input_and_flips_with_space_and_chord(tmp_path: Path, source_p
         deadline = time.monotonic() + STARTUP_S
         virtual_path = find_virtual_pad(deadline)
         wait_until_grabbed(source_path, deadline)
+        yield process, terminal, virtual_path
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            process.wait(timeout=STARTUP_S)
+        terminal.close()
+
+
+def test_tool_maps_input_and_flips_with_space_and_chord(tmp_path: Path, source_pad: UInput) -> None:
+    profile = tmp_path / "profile.toml"
+    profile.write_text(PROFILE, encoding="utf-8")
+    source_path = os.fsdecode(source_pad.device.path)
+    with running_tool(profile, source_path) as (process, terminal, virtual_path):
         reader = InputDevice(virtual_path)
         try:
             key(source_pad, ecodes.BTN_TL, 1)
@@ -174,8 +188,30 @@ def test_tool_maps_input_and_flips_with_space_and_chord(tmp_path: Path, source_p
         terminal.type("q")
         assert process.wait(timeout=STARTUP_S) == 0
         assert virtual_path not in virtual_pad_paths()
-    finally:
-        if process.poll() is None:
-            process.terminate()
-            process.wait(timeout=STARTUP_S)
-        terminal.close()
+
+
+def test_reload_key_applies_the_edited_profile_while_the_virtual_pad_stays(
+    tmp_path: Path, source_pad: UInput
+) -> None:
+    profile = tmp_path / "profile.toml"
+    profile.write_text(PROFILE, encoding="utf-8")
+    source_path = os.fsdecode(source_pad.device.path)
+    with running_tool(profile, source_path) as (process, terminal, virtual_path):
+        reader = InputDevice(virtual_path)
+        try:
+            key(source_pad, ecodes.BTN_TL, 1)
+            assert read_raw(reader, 2) == [(ecodes.EV_KEY, ecodes.BTN_TR, 1), SYN]
+            profile.write_text(PROFILE_WITHOUT_SWAPS, encoding="utf-8")
+            terminal.type("r")
+            assert read_raw(reader, 2) == [(ecodes.EV_KEY, ecodes.BTN_TR, 0), SYN]
+            key(source_pad, ecodes.BTN_TL, 0)
+            key(source_pad, ecodes.BTN_TL, 1)
+            assert read_raw(reader, 2) == [(ecodes.EV_KEY, ecodes.BTN_TL, 1), SYN]
+            key(source_pad, ecodes.BTN_TL, 0)
+            assert read_raw(reader, 2) == [(ecodes.EV_KEY, ecodes.BTN_TL, 0), SYN]
+        finally:
+            reader.close()
+        assert virtual_pad_paths() == [virtual_path]
+
+        terminal.type("q")
+        assert process.wait(timeout=STARTUP_S) == 0

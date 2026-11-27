@@ -9,6 +9,7 @@ from controller_layout_swapper.controls import (
     TRIGGER_REST_LIMIT,
     Button,
     DpadAxis,
+    Stick,
     StickAxis,
     Trigger,
 )
@@ -23,12 +24,18 @@ from controller_layout_swapper.events import (
 from controller_layout_swapper.profile import (
     ButtonSwap,
     Profile,
+    SpeedSettings,
+    StickSpeed,
     StickSwap,
     Swap,
     TriggerButtonSwap,
     TriggerSwap,
+    stick_speed,
     swap_controls,
+    valid_stick_speed,
+    with_stick_speed,
 )
+from controller_layout_swapper.speed import shape
 
 type Digital = Button | Trigger
 """Controls routed between buttons and triggers."""
@@ -40,6 +47,14 @@ TRIGGER_FULL = 255
 
 CHORD_BUTTONS = frozenset({Button.L3, Button.R3})
 """Physical buttons that form the master switch chord."""
+
+STICK_AXES: dict[Stick, tuple[StickAxis, StickAxis]] = {
+    Stick.LEFT: (StickAxis.LX, StickAxis.LY),
+    Stick.RIGHT: (StickAxis.RX, StickAxis.RY),
+}
+"""The x and y axis of each stick."""
+
+_STICK_OF_AXIS = {axis: stick for stick, axes in STICK_AXES.items() for axis in axes}
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,16 +115,19 @@ def _build_routes(swaps: Iterable[Swap]) -> _Routes:
 
 
 class Engine:
-    """Applies a profile's swaps to physical pad events."""
+    """Applies a profile's swaps and stick speed to physical pad events."""
+
+    _profile: Profile
+    _hold_ms: int
+    _press_level: float
+    _release_level: float
+    _enabled: list[bool]
+    _speed: SpeedSettings
 
     def __init__(self, profile: Profile) -> None:
-        self._profile = profile
         self._master = profile.enabled
-        self._hold_ms = profile.hold_ms
         self._chord_armed_at: int | None = None
-        self._press_level = profile.thresholds.press * TRIGGER_FULL
-        self._release_level = profile.thresholds.release * TRIGGER_FULL
-        self._enabled = [swap_entry.enabled for swap_entry in profile.swaps]
+        self._load(profile)
         self._routes = self._active_routes()
         self._buttons_out: set[Button] = set()
         self._triggers_out: dict[Trigger, int] = dict.fromkeys(Trigger, 0)
@@ -192,10 +210,49 @@ class Engine:
         self._reset_physical()
         return out
 
+    def set_speed_enabled(self, enabled: bool) -> Step:
+        """Set the speed toggle and recompute both game sticks."""
+        if enabled == self._speed.enabled:
+            return Step(outputs=(), master_changed=None)
+        self._speed = SpeedSettings(enabled=enabled, left=self._speed.left, right=self._speed.right)
+        return Step(outputs=self._recompute_sticks(), master_changed=None)
+
+    def set_stick_speed(self, stick: Stick, speed: StickSpeed) -> Step:
+        """Set the values of game stick ``stick`` and recompute both game sticks.
+
+        Raises ``ValueError`` when ``speed`` is outside the allowed ranges.
+        """
+        if not valid_stick_speed(speed):
+            msg = f"invalid stick speed: {speed}"
+            raise ValueError(msg)
+        self._speed = with_stick_speed(self._speed, stick, speed)
+        return Step(outputs=self._recompute_sticks(), master_changed=None)
+
+    def set_profile(self, profile: Profile) -> Step:
+        """Replace the profile, keeping the master switch. This is a state change."""
+        out = self._rest_outputs()
+        self._load(profile)
+        self._apply_change()
+        return Step(outputs=out, master_changed=None)
+
+    @property
+    def speed(self) -> SpeedSettings:
+        """Current speed toggle and stick values."""
+        return self._speed
+
     @property
     def state(self) -> EngineState:
         """Current master switch and swap toggle states."""
         return EngineState(master=self._master, swaps=tuple(self._enabled))
+
+    def _load(self, profile: Profile) -> None:
+        """Take swaps, toggles, thresholds, hold time and speed from ``profile``."""
+        self._profile = profile
+        self._hold_ms = profile.hold_ms
+        self._press_level = profile.thresholds.press * TRIGGER_FULL
+        self._release_level = profile.thresholds.release * TRIGGER_FULL
+        self._enabled = [swap_entry.enabled for swap_entry in profile.swaps]
+        self._speed = profile.speed
 
     def _reset_physical(self) -> None:
         self._buttons_in.clear()
@@ -279,12 +336,29 @@ class Engine:
                     self._emit_trigger(target, value, out)
                 else:
                     self._emit_trigger_as_button(target, value, out)
-            case StickEvent(axis=axis, value=value):
-                self._emit_stick(self._routes.sticks[axis], value, out)
+            case StickEvent(axis=axis):
+                self._route_stick(_STICK_OF_AXIS[axis], out)
             case DpadEvent(axis=axis, value=value):
                 self._emit_dpad(axis, value, out)
             case _:
                 assert_never(event)
+
+    def _route_stick(self, physical: Stick, out: list[PadEvent]) -> None:
+        """Emit both axes of the game stick driven by ``physical``; muted axes count as 0."""
+        x_axis, y_axis = STICK_AXES[physical]
+        x = 0 if x_axis in self._muted else self._sticks_in[x_axis]
+        y = 0 if y_axis in self._muted else self._sticks_in[y_axis]
+        out_x, out_y = self._routes.sticks[x_axis], self._routes.sticks[y_axis]
+        if self._speed.enabled:
+            x, y = shape(x, y, stick_speed(self._speed, _STICK_OF_AXIS[out_x]))
+        self._emit_stick(out_x, x, out)
+        self._emit_stick(out_y, y, out)
+
+    def _recompute_sticks(self) -> tuple[PadEvent, ...]:
+        out: list[PadEvent] = []
+        for physical in Stick:
+            self._route_stick(physical, out)
+        return tuple(out)
 
     def _active_routes(self) -> _Routes:
         if not self._master:

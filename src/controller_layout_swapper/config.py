@@ -8,6 +8,8 @@ from typing import assert_never
 from controller_layout_swapper.controls import Button, Stick, Trigger
 from controller_layout_swapper.profile import (
     DEFAULT_PROFILE_TEXT,
+    FACTOR_MAX,
+    FACTOR_MIN,
     HOLD_MS_MAX,
     HOLD_MS_MIN,
     MAX_SWAPS,
@@ -97,6 +99,14 @@ _RANGES = {
     "trigger.press": "must be greater than 0 and at most 1",
     "trigger.release": "must be greater than 0 and less than press",
     "swaps": f"at most {MAX_SWAPS} swaps",
+    **{
+        f"speed.{stick}.{key}": message
+        for stick in ("left_stick", "right_stick")
+        for key, message in (
+            ("factor", f"must be {FACTOR_MIN:g} to {FACTOR_MAX:g}"),
+            ("deadzone", "must be at least 0 and less than factor and 1"),
+        )
+    },
 }
 
 

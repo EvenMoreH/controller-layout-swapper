@@ -1,7 +1,7 @@
 """Profile model and its TOML file format."""
 
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from controller_layout_swapper.controls import Button, Stick, Trigger
 
@@ -67,14 +67,55 @@ class TriggerThresholds:
 
 
 @dataclass(frozen=True, slots=True)
+class StickSpeed:
+    """Output of one game stick: ``factor`` at full deflection, the game's ``deadzone`` skipped."""
+
+    factor: float
+    deadzone: float
+
+
+@dataclass(frozen=True, slots=True)
+class SpeedSettings:
+    """Stick speed toggle and the values of the left and right game stick."""
+
+    enabled: bool
+    left: StickSpeed
+    right: StickSpeed
+
+
+FACTOR_MIN = 0.1
+FACTOR_MAX = 2.0
+NEUTRAL_SPEED = StickSpeed(factor=1.0, deadzone=0.0)
+DEFAULT_SPEED = SpeedSettings(enabled=False, left=NEUTRAL_SPEED, right=NEUTRAL_SPEED)
+
+
+def valid_stick_speed(speed: StickSpeed) -> bool:
+    """Return whether ``factor`` is 0.1 to 2.0 and ``deadzone`` is at least 0 and below factor and 1."""
+    return FACTOR_MIN <= speed.factor <= FACTOR_MAX and 0 <= speed.deadzone < min(speed.factor, 1)
+
+
+def stick_speed(settings: SpeedSettings, stick: Stick) -> StickSpeed:
+    """Return the values of ``stick`` in ``settings``."""
+    return settings.left if stick is Stick.LEFT else settings.right
+
+
+def with_stick_speed(settings: SpeedSettings, stick: Stick, speed: StickSpeed) -> SpeedSettings:
+    """Return ``settings`` with the values of ``stick`` replaced by ``speed``."""
+    if stick is Stick.LEFT:
+        return replace(settings, left=speed)
+    return replace(settings, right=speed)
+
+
+@dataclass(frozen=True, slots=True)
 class Profile:
-    """A named set of swaps."""
+    """A named set of swaps, with stick speed settings."""
 
     name: str
     enabled: bool
     hold_ms: int
     thresholds: TriggerThresholds
     swaps: tuple[SwapEntry, ...]
+    speed: SpeedSettings = DEFAULT_SPEED
 
 
 @dataclass(frozen=True, slots=True)
@@ -196,9 +237,22 @@ enabled = true
 label = "LB / RT"
 pair = ["lb", "rt"]
 enabled = true
+
+[speed]
+enabled = false           # stick speed toggle state on start
+
+[speed.left_stick]
+factor = 1.0              # 0.1 to 2.0
+deadzone = 0.0            # game dead zone to skip: 0 <= deadzone < factor and < 1
+
+[speed.right_stick]
+factor = 1.0
+deadzone = 0.0
 """
 
-_TOP_KEYS = frozenset({"name", "enabled", "chord", "trigger", "swaps"})
+_TOP_KEYS = frozenset({"name", "enabled", "chord", "trigger", "swaps", "speed"})
+_SPEED_KEYS = frozenset({"enabled", "left_stick", "right_stick"})
+_STICK_SPEED_KEYS = frozenset({"factor", "deadzone"})
 _CHORD_KEYS = frozenset({"hold_ms"})
 _TRIGGER_KEYS = frozenset({"press", "release"})
 _SWAP_KEYS = frozenset({"label", "pair", "enabled"})
@@ -231,7 +285,15 @@ def _parse_document(document: dict[str, object]) -> Profile:
     hold_ms = _parse_chord(_optional_table(document, "chord"))
     thresholds = _parse_thresholds(_optional_table(document, "trigger"))
     swaps = _parse_swaps(document)
-    return Profile(name=name, enabled=enabled, hold_ms=hold_ms, thresholds=thresholds, swaps=swaps)
+    speed = _parse_speed(_optional_table(document, "speed"))
+    return Profile(
+        name=name,
+        enabled=enabled,
+        hold_ms=hold_ms,
+        thresholds=thresholds,
+        swaps=swaps,
+        speed=speed,
+    )
 
 
 def _parse_chord(table: dict[str, object] | None) -> int:
@@ -250,13 +312,37 @@ def _parse_thresholds(table: dict[str, object] | None) -> TriggerThresholds:
     if table is None:
         return DEFAULT_THRESHOLDS
     _check_keys(table, _TRIGGER_KEYS, "trigger.")
-    press = _number(table, "press", DEFAULT_THRESHOLDS.press)
-    release = _number(table, "release", DEFAULT_THRESHOLDS.release)
+    press = _number(table, "press", DEFAULT_THRESHOLDS.press, "trigger.press")
+    release = _number(table, "release", DEFAULT_THRESHOLDS.release, "trigger.release")
     if not 0 < press <= 1:
         raise _Invalid(OutOfRange("trigger.press"))
     if not 0 < release < press:
         raise _Invalid(OutOfRange("trigger.release"))
     return TriggerThresholds(press=press, release=release)
+
+
+def _parse_speed(table: dict[str, object] | None) -> SpeedSettings:
+    if table is None:
+        return DEFAULT_SPEED
+    _check_keys(table, _SPEED_KEYS, "speed.")
+    enabled = _optional_bool(table, "enabled", "speed.enabled", default=DEFAULT_SPEED.enabled)
+    left = _parse_stick_speed(_optional_table(table, "left_stick", "speed."), "speed.left_stick")
+    right = _parse_stick_speed(_optional_table(table, "right_stick", "speed."), "speed.right_stick")
+    return SpeedSettings(enabled=enabled, left=left, right=right)
+
+
+def _parse_stick_speed(table: dict[str, object] | None, path: str) -> StickSpeed:
+    if table is None:
+        return NEUTRAL_SPEED
+    _check_keys(table, _STICK_SPEED_KEYS, f"{path}.")
+    factor = _number(table, "factor", NEUTRAL_SPEED.factor, f"{path}.factor")
+    deadzone = _number(table, "deadzone", NEUTRAL_SPEED.deadzone, f"{path}.deadzone")
+    if not FACTOR_MIN <= factor <= FACTOR_MAX:
+        raise _Invalid(OutOfRange(f"{path}.factor"))
+    speed = StickSpeed(factor=factor, deadzone=deadzone)
+    if not valid_stick_speed(speed):
+        raise _Invalid(OutOfRange(f"{path}.deadzone"))
+    return speed
 
 
 def _parse_swaps(document: dict[str, object]) -> tuple[SwapEntry, ...]:
@@ -356,12 +442,14 @@ def _as_table(value: object) -> dict[str, object] | None:
     return {str(key): item for key, item in value.items()}
 
 
-def _optional_table(document: dict[str, object], key: str) -> dict[str, object] | None:
+def _optional_table(
+    document: dict[str, object], key: str, prefix: str = ""
+) -> dict[str, object] | None:
     if key not in document:
         return None
     table = _as_table(document[key])
     if table is None:
-        raise _Invalid(WrongType(key, "table"))
+        raise _Invalid(WrongType(f"{prefix}{key}", "table"))
     return table
 
 
@@ -381,8 +469,8 @@ def _optional_bool(table: dict[str, object], key: str, path: str, *, default: bo
     return value
 
 
-def _number(table: dict[str, object], key: str, default: float) -> float:
+def _number(table: dict[str, object], key: str, default: float, path: str) -> float:
     value = table.get(key, default)
     if isinstance(value, bool) or not isinstance(value, int | float):
-        raise _Invalid(WrongType(f"trigger.{key}", "number"))
+        raise _Invalid(WrongType(path, "number"))
     return float(value)

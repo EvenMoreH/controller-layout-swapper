@@ -48,7 +48,15 @@ command line, or no terminal.
 | L3 + R3 held for `hold_ms` (default 1 s) | switch the profile on or off |
 | space | switch the profile on or off |
 | `1` … `9` | switch one swap on or off |
+| `s` | switch stick speed on or off |
+| `z` / `x` | left stick speed − 0.1 / + 0.1 |
+| `n` / `m` | right stick speed − 0.1 / + 0.1 |
+| `r` | reload the profile file |
 | `q`, Ctrl+C | quit |
+
+Speed changes made with the keys are not saved to the profile file. `r` reads the profile file again and
+applies it while the virtual pad stays; the profile switch keeps its current state. When the file has an
+error, the previous profile stays and the error is shown.
 
 Each profile switch shows a desktop notification (`notify-send`). Every switch releases all buttons and
 centers all axes of the virtual pad. A button or axis held during a switch has no effect until it is released
@@ -76,6 +84,17 @@ enabled = true
 label = "LT / RB"
 pair = ["lt", "rb"]
 enabled = true
+
+[speed]
+enabled = true            # stick speed on start
+
+[speed.left_stick]
+factor = 1.0              # 0.1 to 2.0
+deadzone = 0.0            # 0 or more, less than factor and less than 1
+
+[speed.right_stick]
+factor = 0.6
+deadzone = 0.25
 ```
 
 Controls: `a`, `b`, `x`, `y`, `lb`, `rb`, `back`, `start`, `guide`, `l3`, `r3`, `lt`, `rt`, `left_stick`,
@@ -91,6 +110,24 @@ Controls: `a`, `b`, `x`, `y`, `lb`, `rb`, `back`, `start`, `guide`, `l3`, `r3`, 
 A profile holds at most 9 swaps. Only one enabled swap may use a given control; switching a swap on in the
 tool switches off the swaps that share a control with it. The L3 + R3 combination always reads the physical
 buttons and is not sent to the game.
+
+### Stick speed
+
+Stick speed scales the sticks the game receives, for games without a camera or cursor speed setting. It has
+its own on/off switch (`speed.enabled`, key `s`), independent of the profile switch. Without a `[speed]`
+section, stick speed is off and both sticks use `factor = 1.0`, `deadzone = 0.0` (no change).
+
+- `factor`: output at full deflection. `0.6` gives at most 60 % of the stick range, so a game whose speed
+  follows the stick deflection turns at most at 60 % speed. Above `1.0` the full output is reached before full
+  deflection; the game's own maximum stays the same.
+- `deadzone`: the dead zone of the game, as a fraction of the stick range (XInput recommends about 0.24 for
+  the left and 0.27 for the right stick). With a value above 0, the first 5 % of physical deflection rises up
+  to the dead zone and the rest of the deflection maps from the dead zone to `factor`, so the game reacts to
+  small movements even with a low `factor`. With `deadzone = 0.0`, a low `factor` keeps more of the stick
+  movement inside the game's dead zone.
+
+The values belong to the game's sticks: with the `left_stick` / `right_stick` swap active, the physical left
+stick moves the game's right stick with the `right_stick` values. The direction of the stick is kept.
 
 ### Permissions
 

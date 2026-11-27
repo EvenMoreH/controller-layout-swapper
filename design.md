@@ -435,7 +435,8 @@ Profile: One-hand (right)  Master: ON
   3 [x] LB / RT
 Speed:   ON  left 1.00  right 0.60 (dead zone 0.25)
 Hold L3 + R3 for 1.0 s to switch.
-space: master  1-9: toggle swap  s: speed  z/x: left speed  n/m: right speed  r: reload  q: quit
+space: master  1-9: toggle swap  s: speed  r: reload  q: quit
+z/x: left stick speed -/+  n/m: right stick speed -/+
 <message>
 ```
 
@@ -870,6 +871,7 @@ FACTOR_MIN = 0.1
 FACTOR_MAX = 2.0
 def valid_stick_speed(speed: StickSpeed) -> bool: ...
 def stick_speed(settings: SpeedSettings, stick: Stick) -> StickSpeed: ...
+def with_stick_speed(settings: SpeedSettings, stick: Stick, speed: StickSpeed) -> SpeedSettings: ...
 # Profile gains: speed: SpeedSettings = DEFAULT_SPEED
 
 # speed.py
@@ -877,11 +879,12 @@ RAMP = 0.05
 def shape(x: int, y: int, speed: StickSpeed) -> tuple[int, int]: ...
 
 # engine.py
-# EngineState gains: speed: SpeedSettings
 class Engine:
     def set_speed_enabled(self, enabled: bool) -> Step: ...
     def set_stick_speed(self, stick: Stick, speed: StickSpeed) -> Step: ...   # ValueError when invalid
     def set_profile(self, profile: Profile) -> Step: ...                       # reload; keeps master
+    @property
+    def speed(self) -> SpeedSettings: ...
 
 # app.py
 @dataclass(frozen=True, slots=True)

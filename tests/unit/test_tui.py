@@ -3,12 +3,17 @@ import pytest
 from controller_layout_swapper.app import (
     Connected,
     FlipMaster,
+    FlipSpeed,
     FlipSwap,
     KeyAction,
     Quit,
+    Reload,
     ScreenModel,
+    StepSpeed,
     Waiting,
 )
+from controller_layout_swapper.controls import Stick
+from controller_layout_swapper.profile import DEFAULT_SPEED, SpeedSettings, StickSpeed
 from controller_layout_swapper.tui import key_action, render
 
 
@@ -20,9 +25,15 @@ from controller_layout_swapper.tui import key_action, render
         (ord("5"), FlipSwap(4)),
         (ord("9"), FlipSwap(8)),
         (ord("q"), Quit()),
+        (ord("s"), FlipSpeed()),
+        (ord("z"), StepSpeed(Stick.LEFT, up=False)),
+        (ord("x"), StepSpeed(Stick.LEFT, up=True)),
+        (ord("n"), StepSpeed(Stick.RIGHT, up=False)),
+        (ord("m"), StepSpeed(Stick.RIGHT, up=True)),
+        (ord("r"), Reload()),
     ],
 )
-def test_key_action_maps_space_digits_and_q(key: int, action: KeyAction) -> None:
+def test_key_action_maps_space_digits_and_letters(key: int, action: KeyAction) -> None:
     assert key_action(key) == action
 
 
@@ -37,6 +48,7 @@ def test_render_connected_screen() -> None:
         profile_name="One-hand (right)",
         master=True,
         swaps=(("Sticks", True), ("LT / RB", False)),
+        speed=SpeedSettings(enabled=True, left=StickSpeed(1.0, 0.0), right=StickSpeed(0.6, 0.25)),
         hold_ms=1000,
         message="Controller connected: 8BitDo Ultimate 2C Wireless Controller",
     )
@@ -46,8 +58,10 @@ def test_render_connected_screen() -> None:
         "Profile: One-hand (right)  Master: ON",
         "  1 [x] Sticks",
         "  2 [ ] LT / RB",
+        "Speed:   ON  left 1.00  right 0.60 (dead zone 0.25)",
         "Hold L3 + R3 for 1.0 s to switch.",
-        "space: master  1-9: toggle swap  q: quit",
+        "space: master  1-9: toggle swap  s: speed  r: reload  q: quit",
+        "z/x: left stick speed -/+  n/m: right stick speed -/+",
         "Controller connected: 8BitDo Ultimate 2C Wireless Controller",
     ]
 
@@ -58,6 +72,7 @@ def test_render_waiting_screen_without_swaps() -> None:
         profile_name="Empty",
         master=False,
         swaps=(),
+        speed=DEFAULT_SPEED,
         hold_ms=1500,
         message="",
     )
@@ -66,7 +81,9 @@ def test_render_waiting_screen_without_swaps() -> None:
         "Device:  waiting for controller",
         "Profile: Empty  Master: OFF",
         "  (no swaps in profile)",
+        "Speed:   OFF  left 1.00  right 1.00",
         "Hold L3 + R3 for 1.5 s to switch.",
-        "space: master  1-9: toggle swap  q: quit",
+        "space: master  1-9: toggle swap  s: speed  r: reload  q: quit",
+        "z/x: left stick speed -/+  n/m: right stick speed -/+",
         "",
     ]

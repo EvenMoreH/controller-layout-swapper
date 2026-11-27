@@ -110,7 +110,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_VIRTUAL_PAD
     notifier: Notifier = DesktopNotifier() if options.notify else SilentNotifier()
     finder = functools.partial(find_pad, options.name)
-    session = Session(profile, virtual_pad, notifier, PhysicalPad.open, finder, options.device)
+    reloader = functools.partial(_reload, path)
+    session = Session(
+        profile, virtual_pad, notifier, PhysicalPad.open, finder, options.device, reloader
+    )
     previous = signal.signal(signal.SIGTERM, _raise_terminated)
     try:
         run(session)
@@ -122,6 +125,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         virtual_pad.close()
         notifier.close()
     return EXIT_OK
+
+
+def _reload(path: Path) -> Profile | str:
+    result = load_profile(path, create_default=False)
+    return result if isinstance(result, Profile) else describe_load_error(result)
 
 
 def _list_devices(name: str | None) -> int:

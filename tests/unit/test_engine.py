@@ -1,6 +1,6 @@
 import pytest
 
-from controller_layout_swapper.controls import Button, DpadAxis, StickAxis, Trigger
+from controller_layout_swapper.controls import Button, DpadAxis, Stick, StickAxis, Trigger
 from controller_layout_swapper.engine import Engine, EngineState, MasterChanged, Step
 from controller_layout_swapper.events import (
     ButtonEvent,
@@ -12,6 +12,8 @@ from controller_layout_swapper.events import (
 from controller_layout_swapper.profile import (
     ButtonSwap,
     Profile,
+    SpeedSettings,
+    StickSpeed,
     StickSwap,
     Swap,
     SwapEntry,
@@ -348,3 +350,146 @@ class TestChord:
             press(Button.R3),
         )
         assert engine.tick(5000) == Step(outputs=(), master_changed=None)
+
+
+NEUTRAL = StickSpeed(1.0, 0.0)
+HALF = StickSpeed(0.5, 0.0)
+SKIP = StickSpeed(0.6, 0.2)
+
+
+def speed_profile(
+    *entries: SwapEntry,
+    left: StickSpeed = NEUTRAL,
+    right: StickSpeed = NEUTRAL,
+    enabled: bool = True,
+    master: bool = True,
+) -> Profile:
+    return Profile(
+        name="speed",
+        enabled=master,
+        hold_ms=1000,
+        thresholds=TriggerThresholds(press=0.5, release=0.4),
+        swaps=entries,
+        speed=SpeedSettings(enabled=enabled, left=left, right=right),
+    )
+
+
+class TestStickSpeed:
+    def test_each_game_stick_uses_its_own_values(self) -> None:
+        engine = Engine(speed_profile(left=HALF))
+        assert outputs(engine, StickEvent(StickAxis.LX, 20000)) == (
+            StickEvent(StickAxis.LX, 10000),
+        )
+        assert outputs(engine, StickEvent(StickAxis.RX, 20000)) == (
+            StickEvent(StickAxis.RX, 20000),
+        )
+
+    def test_speed_applies_with_the_master_switch_off(self) -> None:
+        engine = Engine(speed_profile(right=HALF, master=False))
+        assert outputs(engine, StickEvent(StickAxis.RY, -20000)) == (
+            StickEvent(StickAxis.RY, -10000),
+        )
+
+    def test_with_the_toggle_off_sticks_pass_unchanged(self) -> None:
+        engine = Engine(speed_profile(left=HALF, right=SKIP, enabled=False))
+        assert outputs(engine, StickEvent(StickAxis.LX, 20000), StickEvent(StickAxis.RY, 819)) == (
+            StickEvent(StickAxis.LX, 20000),
+            StickEvent(StickAxis.RY, 819),
+        )
+
+    def test_speed_belongs_to_the_game_stick_across_a_stick_swap(self) -> None:
+        engine = Engine(speed_profile(entry(StickSwap()), right=HALF))
+        assert outputs(engine, StickEvent(StickAxis.LX, 20000)) == (
+            StickEvent(StickAxis.RX, 10000),
+        )
+        assert outputs(engine, StickEvent(StickAxis.RX, 20000)) == (
+            StickEvent(StickAxis.LX, 20000),
+        )
+
+    def test_with_dead_zone_one_axis_event_updates_both_axes(self) -> None:
+        engine = Engine(speed_profile(right=SKIP))
+        assert outputs(engine, StickEvent(StickAxis.RY, 819)) == (StickEvent(StickAxis.RY, 3276),)
+        assert outputs(engine, StickEvent(StickAxis.RX, 32767)) == (
+            StickEvent(StickAxis.RX, 19658),
+            StickEvent(StickAxis.RY, 491),
+        )
+
+    def test_a_muted_axis_counts_as_zero_for_the_other_axis(self) -> None:
+        engine = Engine(speed_profile(left=SKIP))
+        assert outputs(engine, StickEvent(StickAxis.LY, 20000)) != ()
+        assert engine.set_master(False).outputs == (StickEvent(StickAxis.LY, 0),)
+        assert outputs(engine, StickEvent(StickAxis.LX, 32767)) == (
+            StickEvent(StickAxis.LX, 19660),
+        )
+
+    def test_set_speed_enabled_recomputes_sticks_without_a_release(self) -> None:
+        engine = Engine(speed_profile(left=HALF, enabled=False))
+        outputs(engine, StickEvent(StickAxis.LX, 20000), press(Button.A))
+        assert engine.set_speed_enabled(True) == Step(
+            outputs=(StickEvent(StickAxis.LX, 10000),), master_changed=None
+        )
+        assert engine.speed.enabled
+        assert engine.set_speed_enabled(True) == Step(outputs=(), master_changed=None)
+        assert outputs(engine, release(Button.A)) == (release(Button.A),)
+        assert outputs(engine, StickEvent(StickAxis.LX, 30000)) == (
+            StickEvent(StickAxis.LX, 15000),
+        )
+        assert engine.set_speed_enabled(False).outputs == (StickEvent(StickAxis.LX, 30000),)
+
+    def test_set_stick_speed_recomputes_the_game_stick(self) -> None:
+        engine = Engine(speed_profile())
+        outputs(engine, StickEvent(StickAxis.LX, 20000))
+        assert engine.set_stick_speed(Stick.LEFT, HALF).outputs == (
+            StickEvent(StickAxis.LX, 10000),
+        )
+        assert engine.speed == SpeedSettings(enabled=True, left=HALF, right=NEUTRAL)
+
+    def test_set_stick_speed_with_the_toggle_off_only_stores_the_values(self) -> None:
+        engine = Engine(speed_profile(enabled=False))
+        outputs(engine, StickEvent(StickAxis.RX, 20000))
+        assert engine.set_stick_speed(Stick.RIGHT, HALF).outputs == ()
+        assert engine.speed.right == HALF
+
+    @pytest.mark.parametrize(
+        "speed", [StickSpeed(0.05, 0.0), StickSpeed(2.5, 0.0), StickSpeed(0.5, 0.5)]
+    )
+    def test_set_stick_speed_rejects_invalid_values(self, speed: StickSpeed) -> None:
+        engine = Engine(speed_profile())
+        with pytest.raises(ValueError, match="invalid stick speed"):
+            engine.set_stick_speed(Stick.LEFT, speed)
+        assert engine.speed.left == NEUTRAL
+
+
+class TestSetProfile:
+    def test_keeps_the_master_switch_and_applies_the_new_swaps_and_speed(self) -> None:
+        engine = make_engine(entry(ButtonSwap(Button.LB, Button.RB)), master=True)
+        assert outputs(engine, press(Button.LB)) == (press(Button.RB),)
+        new = speed_profile(left=HALF, master=False)
+        assert engine.set_profile(new) == Step(outputs=(release(Button.RB),), master_changed=None)
+        assert engine.state == EngineState(master=True, swaps=())
+        assert engine.speed == new.speed
+        assert outputs(engine, release(Button.LB)) == ()
+        assert outputs(engine, press(Button.LB)) == (press(Button.LB),)
+        assert outputs(engine, StickEvent(StickAxis.LX, 20000)) == (
+            StickEvent(StickAxis.LX, 10000),
+        )
+
+    def test_mutes_controls_held_across_the_reload(self) -> None:
+        engine = make_engine(master=True)
+        outputs(engine, press(Button.A), StickEvent(StickAxis.RX, 20000))
+        assert engine.set_profile(speed_profile()).outputs == (
+            release(Button.A),
+            StickEvent(StickAxis.RX, 0),
+        )
+        assert outputs(engine, StickEvent(StickAxis.RX, 21000), press(Button.A)) == ()
+        assert outputs(engine, StickEvent(StickAxis.RX, 100)) == (StickEvent(StickAxis.RX, 100),)
+
+    def test_new_swap_toggles_come_from_the_new_profile(self) -> None:
+        engine = make_engine(entry(ButtonSwap(Button.A, Button.B)), master=False)
+        engine.set_swap(0, enabled=False)
+        engine.set_profile(
+            speed_profile(
+                entry(ButtonSwap(Button.X, Button.Y)), entry(TriggerSwap(), enabled=False)
+            )
+        )
+        assert engine.state == EngineState(master=False, swaps=(True, False))
