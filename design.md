@@ -364,6 +364,54 @@ file mode stays.
 
 On an error the file stays unchanged.
 
+## 10a. Profiles and settings
+
+Files in the configuration directory `$XDG_CONFIG_HOME/controller-layout-swapper/` (`~/.config/...`):
+
+| Path | Content |
+|---|---|
+| `profiles/*.toml` | profiles (section 10), one file per profile |
+| `settings.toml` | `default_profile = "<file name in profiles/>"`; other keys are kept and not read |
+
+A profile is identified by its file name. The profile list shows the `*.toml` files of `profiles/` sorted by
+file name, each with the `name` key of the file. A file with a load error is listed with the error and cannot
+be loaded.
+
+The top-level `enabled` key of a profile is its "on at load" flag: when the profile is loaded at start or by a
+switch, the master switch takes this value. Key `o` flips the flag of the active profile and `w` writes it
+(section 10, "Saving the profile state"); `w` does not write the current master switch state. Reload (`r`)
+keeps the master switch.
+
+Start without `--profile`:
+
+1. When `profiles/` has no `*.toml` file, `profile.toml` of the configuration directory (the single profile
+   file of earlier versions) is moved to `profiles/profile.toml`; without it, the default profile text is
+   written to `profiles/one-hand-right.toml`. When `settings.toml` has no `default_profile`, it is set to that
+   file.
+2. The default profile is loaded. When `default_profile` is unset, names a missing file, or the file or
+   `settings.toml` has an error, the tool starts without a profile, shows the error and opens the profile list.
+
+With `--profile PATH`, the file at PATH is the active profile; a load error exits with status 2 (section 14a).
+The profile list still lists `profiles/`.
+
+Without a profile: no swaps, stick speed off, master switch off; the virtual pad gets the physical input
+unchanged. `w`, `r` and `o` show `No profile loaded`.
+
+Unsaved changes: the on-load flag, the swap toggles or the stick speed of the tool differ from the values of
+the active profile as last loaded or saved. Switching to another profile with unsaved changes asks first: `w`
+saves and switches, `n` discards and switches, Esc stays.
+
+New profile (`n` in the profile list): the name is typed in the TUI. The file is `profiles/<slug>.toml`: the
+name in lower case with accents removed (NFKD), ASCII letters and digits kept, every run of other characters
+replaced by `-`, `-` trimmed at both ends; `profile` when nothing is left; `-2`, `-3`, … added when the file
+exists. The content is the text of the active profile file with the new `name` and the current on-load flag,
+swap toggles and stick speed (comments kept); without an active profile, the default profile text with the
+new `name`. The new profile becomes the active profile without unsaved changes; the master switch stays; the
+previous profile file is not changed.
+
+Default profile (`d` in the profile list): `default_profile` of `settings.toml` is set to the selected file
+(tomlkit; other content kept; the file is created when missing).
+
 ## 11. Virtual pad
 
 | Property | Value |
@@ -431,7 +479,23 @@ terminal width are cut; lines below the terminal height are not drawn.
 | `C` / `V` | right game stick `deadzone` − 0.05 / + 0.05 |
 | `w` | write the master switch, swap toggles and stick speed into the profile file (section 10, "Saving the profile state") |
 | `r` | reload the profile file |
+| `o` | flip the on-load flag of the active profile (section 10a) |
+| `p` | open the profile list |
 | `q` | quit |
+
+Profile list (section 10a), open over the main screen:
+
+| Key | Action |
+|---|---|
+| ↑ / ↓ | move the selection |
+| Enter | load the selected profile; with unsaved changes the unsaved prompt opens first |
+| `d` | set the selected profile as the default profile |
+| `n` | new profile: opens the name entry |
+| Esc, `p` | close the list |
+
+Name entry: typed characters are added, Backspace removes the last one, Enter creates the profile, Esc closes
+the entry. Unsaved prompt: `w` saves and switches, `n` discards and switches, Esc closes the prompt. While the
+list, the entry or the prompt is open, other keys do nothing; pad input and the chord work.
 
 Reload reads the profile file again (the `--profile` path or the default path; a missing file is not
 created). On success the new profile replaces the old one: name, swaps and their toggles, trigger thresholds,
@@ -491,7 +555,9 @@ A profile without swaps shows `  (no swaps in profile)` in place of the swap lin
 `Left stick speed: <f>`, `Right stick speed: <f>`, `Left stick dead zone: <d>`, `Right stick dead zone: <d>`
 (each with ` (limit)` when the step does nothing),
 `Profile reloaded: <name>`, `Reload failed: <load error message>`, `Profile saved: <path>`,
-`Save failed: <save error message>`.
+`Save failed: <save error message>`, `No profile loaded`, `On at load: on|off`, `Profile loaded: <name>`,
+`Load failed: <load error message>`, `Default profile: <name>`, `Default failed: <message>`,
+`Profile created: <file name>`, `Create failed: <message>`, `Name is empty`.
 
 ## 15. Hardware probe results
 
@@ -1016,6 +1082,107 @@ type KeyAction = FlipMaster | FlipSwap | FlipSpeed | StepSpeed | StepDeadzone | 
 type Saver = Callable[[ProfileState], Saved | str]
 ```
 
+### Stage 13–15 contracts
+
+```python
+# config.py
+PROFILES_DIR = "profiles"
+SETTINGS_FILE = "settings.toml"
+LEGACY_PROFILE_FILE = "profile.toml"
+DEFAULT_PROFILE_FILE = "one-hand-right.toml"
+
+@dataclass(frozen=True, slots=True)
+class ConfigDir:
+    root: Path
+    @property
+    def profiles(self) -> Path: ...
+    @property
+    def settings(self) -> Path: ...
+
+def config_dir(env: Mapping[str, str]) -> ConfigDir: ...        # replaces default_profile_path
+
+@dataclass(frozen=True, slots=True)
+class ProfileFile:
+    path: Path
+    name: str
+
+@dataclass(frozen=True, slots=True)
+class BrokenProfileFile:
+    path: Path
+    message: str                                                # describe_load_error text
+
+type ProfileEntry = ProfileFile | BrokenProfileFile
+
+@dataclass(frozen=True, slots=True)
+class SettingsInvalid:
+    path: Path
+    reason: str
+
+def prepare_profiles(directory: ConfigDir) -> SaveError | None: ...
+def list_profiles(directory: Path) -> tuple[ProfileEntry, ...]: ...
+def read_default(directory: ConfigDir) -> Path | None | SettingsInvalid: ...
+def write_default(directory: ConfigDir, profile: Path) -> SaveError | SettingsInvalid | None: ...
+def profile_slug(name: str) -> str: ...
+def create_profile(directory: Path, name: str, text: str) -> Path | SaveError: ...
+
+# profile_edit.py
+def with_name(text: str, name: str) -> str | ProfileError: ...
+# ProfileState.master is renamed to on_load
+
+# app.py
+class ProfileStore(Protocol):
+    def entries(self) -> tuple[ProfileEntry, ...]: ...
+    def default(self) -> Path | None: ...
+    def load(self, path: Path) -> Profile | str: ...                      # profile or message
+    def save(self, path: Path, state: ProfileState) -> str | None: ...    # message on error
+    def create(self, name: str, source: Path | None, state: ProfileState | None) -> Path | str: ...
+    def set_default(self, path: Path) -> str | None: ...
+
+@dataclass(frozen=True, slots=True)
+class Loaded:
+    path: Path
+    profile: Profile
+
+@dataclass(frozen=True, slots=True)
+class NoProfile:
+    message: str
+
+type StartProfile = Loaded | NoProfile
+# Session(start: StartProfile, sink, notifier, opener, finder, device_path, store); Reloader and Saver go
+
+# key actions added: FlipOnLoad, OpenProfiles, MoveSelection(step: int), LoadSelected, SetDefaultSelected,
+# NewProfile, TypeText(text: str), DeleteText, CreateProfile, SaveAndSwitch, DiscardAndSwitch, CloseOverlay
+
+@dataclass(frozen=True, slots=True)
+class ListEntry:
+    file: str
+    label: str            # the profile name, or the load error
+    active: bool
+    default: bool
+    loadable: bool
+
+@dataclass(frozen=True, slots=True)
+class ProfileList:
+    entries: tuple[ListEntry, ...]
+    selected: int
+
+@dataclass(frozen=True, slots=True)
+class UnsavedPrompt:
+    profile_name: str
+    target_name: str
+
+@dataclass(frozen=True, slots=True)
+class NameEntry:
+    text: str
+
+type Overlay = ProfileList | UnsavedPrompt | NameEntry
+# ScreenModel gains: profile_file: str | None, on_load: bool, default: bool, unsaved: bool,
+#                    overlay: Overlay | None
+
+# tui.py
+def key_action(key: int | str, overlay: Overlay | None) -> KeyAction | None: ...   # get_wch keys
+```
+
 ## 19. Acceptance criteria
 
 ### Stage 1: project skeleton
@@ -1164,6 +1331,49 @@ type Saver = Callable[[ProfileState], Saved | str]
   messages; steps that would leave the range do nothing and show `(limit)`; a failed reload keeps the profile.
 - **AC45** `render` shows the speed line; the screen model carries the speed settings.
 - **AC46** End to end: `r` reloads an edited profile file while the virtual pad stays.
+
+### Stage 13: profile directory and settings
+
+- **AC61** `config_dir` gives `$XDG_CONFIG_HOME/controller-layout-swapper` (`$HOME/.config/...` when unset or
+  empty) with `profiles/` and `settings.toml`.
+- **AC62** `prepare_profiles` moves `profile.toml` into `profiles/` when `profiles/` has no `*.toml`, otherwise
+  writes the default profile text to `profiles/one-hand-right.toml`; it sets `default_profile` when unset; it
+  changes nothing when `profiles/` has a `*.toml`; file errors are returned.
+- **AC63** `list_profiles` lists the `*.toml` files sorted by file name as `ProfileFile` or `BrokenProfileFile`;
+  other files are ignored; a missing directory gives an empty list.
+- **AC64** `read_default` gives the path, `None` when unset or `settings.toml` is missing, `SettingsInvalid`
+  for invalid TOML or a non-string value; `write_default` sets the key, keeps other content and creates the
+  file.
+- **AC65** `profile_slug` follows section 10a; `create_profile` writes a new file with the slug name and a
+  free suffix, never overwriting; `with_name` sets `name` and keeps comments.
+
+### Stage 14: profiles in the session
+
+- **AC66** A `Loaded` start sets the master switch from the on-load flag; a `NoProfile` start passes input
+  unchanged, shows the message and opens the profile list.
+- **AC67** `o` flips the on-load flag, not the master switch; `unsaved` follows section 10a; `w` saves the
+  on-load flag, swap toggles and stick speed through the store and clears `unsaved`; `w`, `r`, `o` without a
+  profile show `No profile loaded`.
+- **AC68** `p` opens the list with the store entries and the active entry selected; ↑ / ↓ move within the
+  list; Enter loads the selected profile as a state change (section 7) with the master switch from its on-load
+  flag; a broken entry shows its error; the active entry closes the list; a load error keeps the profile.
+- **AC69** With unsaved changes, Enter opens the unsaved prompt: `w` saves and switches (a save error stays in
+  the active profile), `n` discards and switches, Esc stays.
+- **AC70** `d` sets the selected entry as the default through the store; the screen marks the default.
+- **AC71** `n` opens the name entry; typing and Backspace edit the name; Enter creates the profile through the
+  store and makes it active without unsaved changes, keeping the master switch; an empty name shows
+  `Name is empty`; Esc closes the entry.
+- **AC72** While an overlay is open, main screen keys do nothing; pad input and the chord work.
+
+### Stage 15: profile list in the TUI and start
+
+- **AC73** `key_action` maps `get_wch` keys (characters and key codes) for the main screen and each overlay.
+- **AC74** `render` shows the profile line (name, file, default mark, unsaved mark, on-load flag), the
+  profile list, the name entry and the unsaved prompt.
+- **AC75** `main` prepares the profile directory without `--profile`, starts with the default profile or without
+  a profile, and exits 2 for a `--profile` load error or a preparation error.
+- **AC76** End to end: with two profiles and a default, the tool starts in the default profile; `p`, ↓, Enter
+  switch to the other profile and the virtual pad follows its swaps; `d` writes it as the default.
 
 ## 20. Test list (stage 2)
 
@@ -1363,6 +1573,27 @@ nodes by polling with a deadline. They do not write `BTN_MODE`.
 | 133 | describe_save_error messages | unit | AC58 |
 | 134 | key_action w; session w passes the profile state; messages; render help | unit | AC59 |
 | 135 | end to end: space, 1, c, w | e2e | AC60 |
+
+## 20i. Test list (stages 13–15)
+
+| # | Test | Kind | AC |
+|---|---|---|---|
+| 136 | config_dir paths | unit | AC61 |
+| 137 | prepare_profiles: move legacy file, write default profile, set default, no change with profiles, errors | unit (tmp_path) | AC62 |
+| 138 | list_profiles: sorted, broken files, other files, missing directory | unit (tmp_path) | AC63 |
+| 139 | read_default and write_default | unit (tmp_path) | AC64 |
+| 140 | profile_slug cases; create_profile suffixes; with_name | unit | AC65 |
+| 141 | session start: Loaded and NoProfile | unit | AC66 |
+| 142 | session o, unsaved, w through the store, no profile messages | unit | AC67 |
+| 143 | session profile list: open, move, load, broken entry, active entry, load error | unit | AC68 |
+| 144 | session unsaved prompt: w, w with save error, n, Esc | unit | AC69 |
+| 145 | session default | unit | AC70 |
+| 146 | session name entry and create | unit | AC71 |
+| 147 | session overlay blocks main keys; pad input works | unit | AC72 |
+| 148 | key_action for the main screen and the overlays | unit | AC73 |
+| 149 | render profile line and overlays | unit | AC74 |
+| 150 | main: preparation, start profile, exit statuses | unit | AC75 |
+| 151 | end to end: default profile at start, switch, set default | e2e | AC76 |
 
 ## 21. Tooling
 

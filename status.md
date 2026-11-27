@@ -16,6 +16,10 @@
 | 10 | `factor` step 0.05 for `z` / `x` / `c` / `v` (design.md AC49, section 20f) | done |
 | 11 | Key `w` writes the stick speed into the profile file, keeping comments (design.md section 10 "Saving stick speed", AC50–AC55, section 20g) | done |
 | 12 | Key `w` also writes the master switch and the swap toggles (design.md section 10 "Saving the profile state", AC56–AC60, section 20h) | done |
+| 13 | Profile directory `profiles/`, `settings.toml` with the default profile, move of the earlier `profile.toml` (design.md section 10a, AC61–AC65) | planned |
+| 14 | Profiles in the session: on-load flag, unsaved changes, profile list, switch, default, new profile (AC66–AC72) | planned |
+| 15 | Profile list in the TUI, start profile in `main`, end to end (AC73–AC76) | planned |
+| 16 | TUI look and usability | planned after stage 15 |
 
 ## Done
 
@@ -82,11 +86,11 @@
 
 ## Next
 
-- none planned; the later items are below.
+- Stages 13–15: multiple profiles. Then stage 16: TUI look and usability.
 
 ## Later
 
-- Multiple profiles, tray icon, systemd user service.
+- Tray icon, systemd user service.
 
 ## Resolved questions
 
@@ -105,7 +109,11 @@
 | Q11 | `factor` key step | 0.05, the same as the dead zone step |
 | Q12 | Lowest `factor` | 0.1 |
 | Q13 | Saving stick speed | key `w`; writes `speed.enabled`, `factor`, `deadzone`; comments stay; `tomlkit` |
-| Q14 | What `w` writes | the whole state of the tool: master switch, swap toggles, stick speed |
+| Q14 | What `w` writes | the whole state of the tool: master switch, swap toggles, stick speed (changed by Q15) |
+| Q15 | "On at load" | per profile: the `enabled` key; applies at start and at a switch; `o` flips it; `w` writes it instead of the current master state |
+| Q16 | Switch with unsaved changes | prompt: `w` save and switch, `n` discard and switch, Esc stay |
+| Q17 | Profile files | `profiles/*.toml` and `settings.toml`; the earlier `profile.toml` moves into `profiles/` |
+| Q18 | New profile | copy of the active profile from the TUI with a typed name |
 
 ## Needs hardware
 
