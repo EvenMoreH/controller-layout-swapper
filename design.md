@@ -196,8 +196,11 @@ R3 pressed together cannot be triggered while the tool runs.
 
 On every master switch change:
 
-- desktop notification through `notify-send`: `Profile ON: <profile name>` or `Profile OFF`;
-- TUI status line update.
+- desktop notification, unless `--no-notify` is given:
+  `notify-send --app-name="Controller Layout Swapper" --expire-time=2000 --transient "<summary>"` with summary
+  `Profile ON: <profile name>` or `Profile OFF: <profile name>`. The tool does not wait for `notify-send` to
+  exit. When `notify-send` is not installed, the TUI message line shows `notify-send not found`;
+- TUI message line: `Profile ON` or `Profile OFF`.
 
 ## 10. Profile file
 
@@ -254,6 +257,16 @@ Parse errors. Each one names the key path, for example `swaps[2].pair`:
 | `OutOfRange` | `hold_ms`, `press`, `release` outside their ranges, or more than 9 swaps |
 | `ActiveOverlap` | two enabled swaps share a control |
 
+### Load errors
+
+| Error | Cause | Message |
+|---|---|---|
+| `ProfileNotFound` | `--profile PATH` names a file that does not exist | `<path>: file not found` |
+| `ProfileUnreadable` | the file or its directory cannot be read or written | `<path>: <OS error text>` |
+| `ProfileInvalid` | the file content has a parse error from the table above | `<path>: <key path>: <description>` |
+
+On a load error the tool prints the message to stderr and exits with status 2, before creating the virtual pad.
+
 ## 11. Virtual pad
 
 | Property | Value |
@@ -277,8 +290,12 @@ reconnects, so the game keeps the same pad.
 - `--device PATH` selects a device. Otherwise the first candidate in event number order is used.
 - The device is grabbed with `EVIOCGRAB`. While grabbed, the kernel delivers its events only to the tool: other
   evdev readers and the joydev interface (`/dev/input/js*`) receive nothing.
-- Disconnect (read error `ENODEV`): the engine release (section 7) is written to the virtual pad, the device is
-  closed and a rescan runs every 1000 ms until a candidate appears.
+- Disconnect: `PhysicalPad.read` returns `Disconnected`, or raises `OSError`. The engine release (section 7) is
+  written to the virtual pad, the device is closed, and the TUI shows `Controller disconnected` (with the error
+  text for `OSError`).
+- While no pad is open, the tool tries to open one every 1000 ms: the `--device` path when given, otherwise
+  `find_pad()`. A failed open shows `Cannot open <path>: <error text>` and is retried on the next attempt. A
+  successful open shows `Controller connected: <name>`.
 
 ## 13. Permissions
 
@@ -292,7 +309,36 @@ No root.
 
 ## 14. TUI
 
-curses, standard library.
+curses, standard library. The screen is redrawn after every input batch, key and tick. Lines longer than the
+terminal width are cut; lines below the terminal height are not drawn.
+
+| Key | Action |
+|---|---|
+| space | flip the master switch |
+| `1` … `9` | flip the toggle of swap 1 … 9; keys without a swap do nothing |
+| `q` | quit |
+
+On quit, SIGINT or SIGTERM the tool writes the engine release to the virtual pad, closes the physical pad and
+removes the virtual pad. Exit status 0.
+
+## 14a. Command line
+
+```
+controller-layout-swapper [--profile PATH] [--device PATH] [--no-notify]
+python -m controller_layout_swapper [same options]
+```
+
+| Option | Effect |
+|---|---|
+| `--profile PATH` | profile file; default `$XDG_CONFIG_HOME/controller-layout-swapper/profile.toml` |
+| `--device PATH` | event node of the physical pad; default: first candidate from `find_pad()` |
+| `--no-notify` | no desktop notifications |
+
+| Exit status | Cause |
+|---|---|
+| 0 | quit by key or signal |
+| 1 | the virtual pad cannot be created (message on stderr, for example missing access to `/dev/uinput`) |
+| 2 | profile load error, or invalid command line |
 
 ```
 Controller Layout Swapper
@@ -550,6 +596,115 @@ class VirtualPad:
     def close(self) -> None: ...
 ```
 
+### Stage 4 contracts
+
+```python
+# config.py
+def default_profile_path(env: Mapping[str, str]) -> Path: ...
+
+@dataclass(frozen=True, slots=True)
+class ProfileNotFound:
+    path: Path
+
+@dataclass(frozen=True, slots=True)
+class ProfileUnreadable:
+    path: Path
+    reason: str
+
+@dataclass(frozen=True, slots=True)
+class ProfileInvalid:
+    path: Path
+    error: ProfileError
+
+type LoadError = ProfileNotFound | ProfileUnreadable | ProfileInvalid
+
+def load_profile(path: Path, *, create_default: bool) -> Profile | LoadError: ...
+def describe_profile_error(error: ProfileError) -> str: ...
+def describe_load_error(error: LoadError) -> str: ...
+
+# notify.py
+def notification_command(enabled: bool, profile_name: str) -> list[str]: ...
+
+class Notifier(Protocol):
+    def master_changed(self, enabled: bool, profile_name: str) -> str | None: ...   # message for the TUI, if any
+
+class DesktopNotifier: ...          # runs notification_command with subprocess.Popen
+class SilentNotifier: ...           # --no-notify
+
+# app.py
+class PadSource(Protocol):          # PhysicalPad
+    @property
+    def name(self) -> str: ...
+    @property
+    def path(self) -> str: ...
+    def fileno(self) -> int: ...
+    def read(self) -> tuple[PadEvent, ...] | Disconnected: ...
+    def close(self) -> None: ...
+
+class PadSink(Protocol):            # VirtualPad
+    def write(self, events: Sequence[PadEvent]) -> None: ...
+
+type Opener = Callable[[str], PadSource]           # PhysicalPad.open
+type Finder = Callable[[], str | None]             # find_pad
+
+@dataclass(frozen=True, slots=True)
+class FlipMaster: ...
+
+@dataclass(frozen=True, slots=True)
+class FlipSwap:
+    index: int                                      # 0-based
+
+@dataclass(frozen=True, slots=True)
+class Quit: ...
+
+type KeyAction = FlipMaster | FlipSwap | Quit
+
+@dataclass(frozen=True, slots=True)
+class Connected:
+    name: str
+    path: str
+
+@dataclass(frozen=True, slots=True)
+class Waiting: ...
+
+@dataclass(frozen=True, slots=True)
+class ScreenModel:
+    device: Connected | Waiting
+    profile_name: str
+    master: bool
+    swaps: tuple[tuple[str, bool], ...]             # (label, enabled)
+    hold_ms: int
+    message: str
+
+class Session:
+    def __init__(self, profile: Profile, sink: PadSink, notifier: Notifier, opener: Opener,
+                 finder: Finder, device_path: str | None) -> None: ...
+    def fileno(self) -> int | None: ...             # open pad, if any
+    def on_readable(self, now_ms: int) -> None: ...
+    def on_key(self, action: KeyAction, now_ms: int) -> None: ...
+    def on_tick(self, now_ms: int) -> None: ...     # chord timer, reconnect attempts
+    def shutdown(self) -> None: ...
+    @property
+    def quit_requested(self) -> bool: ...
+    @property
+    def screen(self) -> ScreenModel: ...
+
+# tui.py
+def key_action(key: int) -> KeyAction | None: ...
+def render(model: ScreenModel) -> list[str]: ...
+def run(session: Session) -> None: ...              # curses loop, 50 ms timeout
+
+# __main__.py
+@dataclass(frozen=True, slots=True)
+class Options:
+    profile: Path | None
+    device: str | None
+    notify: bool
+
+def parse_args(argv: Sequence[str]) -> Options: ...
+def main(argv: Sequence[str] | None = None) -> int: ...
+```
+
 ## 19. Acceptance criteria
 
 ### Stage 1: project skeleton
@@ -596,6 +751,30 @@ class VirtualPad:
 - **AC18** `PhysicalPad.open` grabs the device: a second grab fails with `EBUSY`. `read` returns the pending
   events as `PadEvent`s, and `Disconnected` after the device is removed.
 - **AC19** `find_pads` does not list a uinput pad; `find_pad` returns the first entry of `find_pads` or `None`.
+
+### Stage 4: application
+
+- **AC20** `default_profile_path` uses `XDG_CONFIG_HOME`, or `HOME/.config` when it is unset or empty.
+- **AC21** `load_profile` returns the parsed profile; with `create_default` and a missing file it writes
+  `DEFAULT_PROFILE_TEXT` (creating directories) and returns the default profile; without `create_default` a
+  missing file is `ProfileNotFound`; OS errors are `ProfileUnreadable`; parse errors are `ProfileInvalid`.
+- **AC22** `describe_profile_error` and `describe_load_error` produce the section 10 messages for every variant.
+- **AC23** `notification_command` builds the section 9 command; `DesktopNotifier` returns `notify-send not
+  found` when the program is missing.
+- **AC24** `Session` writes engine outputs of each input batch to the sink, in one write per batch.
+- **AC25** A master switch change from the chord or the space key calls the notifier once with the new state
+  and sets the message line.
+- **AC26** `Disconnected` or `OSError` from the pad writes the engine release, closes the pad and shows the
+  section 12 message; reconnect attempts run every 1000 ms, using `--device` when given, otherwise the finder.
+- **AC27** Keys: space flips the master switch, `1`–`9` flip existing swaps and do nothing otherwise, `q` sets
+  `quit_requested`.
+- **AC28** `shutdown` writes the engine release and closes the pad.
+- **AC29** `render` produces the section 14 lines for connected and waiting states.
+- **AC30** `parse_args` reads the section 14a options; `main` exits 2 with the message on stderr for a profile
+  load error.
+- **AC31** End to end: the tool started in a pseudo-terminal with `--device` set to a test source pad maps its
+  input to the virtual pad through the profile; space and the chord flip the mapping; `q` exits with status 0
+  and removes the virtual pad.
 
 ## 20. Test list (stage 2)
 
@@ -663,6 +842,44 @@ All unit tests.
 | 48 | PhysicalPad.read returns Disconnected after the test source pad is removed | integration | AC18 |
 | 49 | find_pads does not list the test source pad | integration | AC19 |
 | 49a | find_pad returns the first entry of find_pads, or None | integration | AC19 |
+
+## 20b. Test list (stage 4)
+
+| # | Test | Kind | AC |
+|---|---|---|---|
+| 50 | default_profile_path with XDG_CONFIG_HOME, unset and empty | unit | AC20 |
+| 51 | load_profile returns the parsed profile of an existing file | unit | AC21 |
+| 52 | load_profile with create_default writes the default file in new directories and returns it | unit | AC21 |
+| 53 | load_profile without create_default reports ProfileNotFound | unit | AC21 |
+| 54 | load_profile reports ProfileUnreadable for a directory path | unit | AC21 |
+| 55 | load_profile reports ProfileInvalid with the parse error | unit | AC21 |
+| 56 | describe_profile_error message for every ProfileError variant | unit | AC22 |
+| 57 | describe_load_error message for every LoadError variant | unit | AC22 |
+| 58 | notification_command for on and off | unit | AC23 |
+| 59 | DesktopNotifier reports notify-send not found when the program is missing | unit | AC23 |
+| 60 | Session opens the device from the finder on the first tick and shows the connected message | unit | AC26 |
+| 61 | Session writes the outputs of one input batch in one write | unit | AC24 |
+| 62 | chord held through ticks flips the master switch, notifies once, sets the message | unit | AC25 |
+| 63 | space flips the master switch and notifies | unit | AC25, AC27 |
+| 64 | Disconnected writes the release, closes the pad, shows the message, state Waiting | unit | AC26 |
+| 65 | OSError from read is handled as a disconnect with the error text | unit | AC26 |
+| 66 | reconnect attempts run every 1000 ms, not more often | unit | AC26 |
+| 67 | a failed open shows the error and is retried after 1000 ms | unit | AC26 |
+| 68 | with a device path the finder is not used | unit | AC26 |
+| 69 | number keys flip existing swaps; keys past the last swap do nothing | unit | AC27 |
+| 70 | q sets quit_requested | unit | AC27 |
+| 71 | shutdown writes the release and closes the pad | unit | AC28 |
+| 72 | key_action maps space, 1–9 and q; other keys return None | unit | AC27 |
+| 73 | render connected and waiting screens | unit | AC29 |
+| 74 | parse_args defaults and each option; unknown option exits 2 | unit | AC30 |
+| 75 | main exits 2 and prints the message for an invalid profile | unit | AC30 |
+| 76 | end to end in a pseudo-terminal: mapping, space, chord, q | e2e | AC31 |
+
+Unit tests of `Session` use in-memory implementations of `PadSource`, `PadSink`, `Notifier`, `Opener` and
+`Finder` that record calls. Profile file tests use pytest's temporary directory. The end-to-end test runs
+`python -m controller_layout_swapper --no-notify` in a pseudo-terminal of 80×24 with a profile in a temporary
+directory (`hold_ms = 200`), creates the test source pad, finds the virtual pad by name and phys, and reads
+its events with deadlines.
 
 Integration tests create uinput devices: a test source pad with the section 15 capabilities and the virtual
 pad. They need read/write access to `/dev/uinput` and run as part of `scripts/check.sh`. They wait for device

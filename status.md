@@ -7,8 +7,8 @@
 | 1 | Project skeleton: `pyproject.toml`, strict tooling, `scripts/check.sh`, one trivial test, README, `.gitignore` | done |
 | 2 | Engine and profile (pure logic, test-first): design.md sections 5–10, 18–20 | done |
 | 3 | Hardware probe of both dongles (design.md section 15); device and virtual pad adapters; integration tests with a uinput test source pad | done |
-| 4 | TUI, chord wiring, notifications, main loop | not started |
-| 5 | Profile file location, default profile creation, `--profile`, `--device` | not started |
+| 4 | TUI, chord wiring, notifications, main loop, profile file, command line (stages 4 and 5 of the first plan) | plan written, waiting for approval |
+| 5 | merged into stage 4 | — |
 | 6 | Test in SnowRunner (Proton) with both dongles; double input check; README usage and udev section | not started |
 
 ## Done
@@ -36,7 +36,8 @@
 
 ## Next
 
-- Stage 4 plan: TUI, chord wiring, notifications, main loop (acceptance criteria and test list in design.md).
+- Approval of the stage 4 plan (design.md sections 9, 10 "Load errors", 12, 14, 14a, "Stage 4 contracts",
+  AC20–AC31, section 20b).
 
 ## Later
 
