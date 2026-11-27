@@ -592,7 +592,8 @@ character turns the other half into a space.
 | at least 48 × 17, not wide | compact: panels without the key table, one key line, `?` opens the key table |
 | smaller | empty except `Terminal too small: <w> × <h>, needs 48 × 17` in the middle row, centered (`WARN`) |
 
-Both layouts hold 9 swaps (the most a profile has), so loading a profile does not change the layout.
+The sizes do not depend on the profile, so loading a profile does not change the layout. The swaps take the
+rows they need up to the message line; swaps that do not fit are counted on the last row (below).
 
 Wide layout at 80 × 24:
 
@@ -681,7 +682,7 @@ Wide layout, rows from the top (L = `width − 32`, the left column width):
 | 0 | header with the title (below) |
 | 1–5 | panel `Profile`, columns 0 … L−19, 3 content rows; panel `Switch`, columns L−18 … L−1 |
 | 6–9 | panel `Stick speed`, columns 0 … L−1, 2 content rows |
-| 10 … | panel `Swaps`, columns 0 … L−1, swaps in 2 columns |
+| 10 … | panel `Swaps`, columns 0 … L−1, at most `height − 13` content rows |
 | 1–15 | panel `Controls`, columns L … width−1, the key table (13 rows) |
 | height−1 | message line |
 
@@ -692,7 +693,7 @@ Compact layout, rows from the top:
 | 0 | header without the title |
 | 1–5 | panel `Profile`, columns 0 … width−19; panel `Switch`, columns width−18 … width−1 |
 | 6–9 | panel `Stick speed`, full width |
-| 10 … | panel `Swaps`, full width, swaps in 3 columns |
+| 10 … | panel `Swaps`, full width, at most `height − 14` content rows |
 | height−2 | message line |
 | height−1 | from column 1: `space switch  p profiles  ? keys  q quit` (keys `KEY`, descriptions `NORMAL`) |
 
@@ -731,11 +732,14 @@ with 2 decimals, at column 13 a bar of 10 cells: `int(factor × 5 + 0.5)` cells 
 `dead zone <d>` (2 decimals, `DIM`). With stick speed on, the factor is `NORMAL` and `█` is `ACCENT`; with
 stick speed off, both are `DIM`. `░` is `DIM`.
 
-Swaps panel: with the master switch off and at least one swap, right title `not applied` (`DIM`). Swaps in
-columns of `(panel width − 4) // <columns>` cells, row by row (wide, 2 columns: 1 2 / 3 4 / …; compact,
-3 columns: 1 2 3 / 4 5 6 / 7 8 9), one content row per row of swaps, at least one: `<n>` (`KEY`), ` `, `■`
-(`ON`) or `□` (`DIM`), ` `, label (`NORMAL` when on, `DIM` when off), the label shortened to the column width
-− 5. Without swaps: `(no swaps in profile)` (`DIM`).
+Swaps panel: with the master switch off and at least one swap, right title `not applied` (`DIM`). A swap is
+`<n>` (`KEY`), ` `, `■` (`ON`) or `□` (`DIM`), ` `, label (`NORMAL` when on, `DIM` when off). Swaps go in lines
+from left to right with 3 spaces between them; a swap that does not fit the rest of a line starts the next
+line; a label longer than a whole line is shortened to it. The panel has one content row per line, at least
+one, at most the rows above the message line. When there are more lines than rows, the last row shows the
+swaps that fit beside `+<n> more` (`DIM`, 3 spaces after the last swap), where `<n>` is the number of swaps not
+shown; when none fits beside it, the row shows only `+<n> more`. Without swaps: `(no swaps in profile)`
+(`DIM`).
 
 Key table (`controls(hold_ms)`), in the `Controls` panel and the `Keys` box: the key at column 0 (`KEY`), the
 description at column 9 (`NORMAL`), the hold time in seconds with 1 decimal:
@@ -1484,6 +1488,14 @@ COLOR_PAIRS: Mapping[int, tuple[int, int]]
 def style_attributes(*, colors: bool) -> Mapping[Style, tuple[int, int]]: ...   # (color pair, attribute bits)
 ```
 
+### Stage 19 contracts
+
+```python
+# view.py
+SWAP_GAP = 3        # spaces between swaps in a line
+# WIDE_SWAP_COLUMNS and COMPACT_SWAP_COLUMNS are removed
+```
+
 ### Stage 18 contracts
 
 ```python
@@ -1776,6 +1788,15 @@ COLOR_PAIRS = {1: cyan, 2: green, 3: yellow, 4: red, 5: black on cyan}   # foreg
 - **AC99** End to end with `pyte`: the wide screen at 80 × 24, green bold block letters, bold without colors
   under `NO_COLOR`, the layouts after a resize to 100 × 30, 60 × 20 and 46 × 20.
 
+### Stage 19: swaps in lines
+
+- **AC100** Swaps go in lines from left to right, 3 spaces apart; a swap that does not fit the rest of a line
+  starts the next line; a label longer than a whole line is shortened.
+- **AC101** The Swaps panel takes one row per line, up to the rows above the message line; the layout sizes
+  stay 80 × 18 and 48 × 17.
+- **AC102** With more lines than rows, the last row shows the swaps that fit and `+<n> more` (`DIM`) for the
+  swaps not shown; only `+<n> more` when no swap fits beside it.
+
 ## 20. Test list (stage 2)
 
 All unit tests.
@@ -1998,6 +2019,16 @@ nodes by polling with a deadline. They do not write `BTN_MODE`.
 | 149 | render profile line and overlays | unit | AC74 |
 | 150 | main: preparation, start profile, exit statuses | unit | AC75 |
 | 151 | end to end: default profile at start, switch, set default | e2e | AC76 |
+
+## 20m. Test list (stage 19)
+
+| # | Test | Kind | AC |
+|---|---|---|---|
+| 187 | three swaps in one line in the wide and the compact layout | unit | AC100 |
+| 188 | nine swaps wrap into lines at 80 × 18 and at 48 × 24 | unit | AC100, AC101 |
+| 189 | a label longer than a whole line is shortened | unit | AC100 |
+| 190 | more lines than rows: `+N more` on the last row at 48 × 17 and 80 × 18; only the marker when no swap fits beside it | unit | AC102 |
+| 191 | a taller terminal shows nine one-line swaps at 80 × 24 | unit | AC101 |
 
 ## 20l. Test list (stage 18)
 

@@ -22,6 +22,7 @@
 | 16 | TUI look: panels, colors, overlays as boxes (design.md section 14b, AC77–AC87, section 20j) | done |
 | 17 | Two layouts (wide with the key table, compact for large fonts), block letters for the master switch, `?` key table (design.md section 14b, AC88–AC95, section 20k) | done |
 | 18 | `Switch` box between `Profile` and `Controls`, 3-row block letters (design.md section 14b, AC96–AC99, section 20l) | done |
+| 19 | Swaps in lines from left to right, `+N more` when the rows run out (design.md section 14b, AC100–AC102, section 20m) | in progress |
 
 ## Done
 
@@ -123,7 +124,7 @@
 
 ## Next
 
-- Test of the profile list and the new screen with the real pads.
+- Stage 19: swaps in lines. Then the test of the profile list and the new screen with the real pads.
 
 ## Later
 
