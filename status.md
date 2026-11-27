@@ -4,8 +4,8 @@
 
 | # | Stage | State |
 |---|---|---|
-| 1 | Project skeleton: `pyproject.toml`, strict tooling, `scripts/check.sh`, one trivial test, README, `.gitignore` | waiting for plan approval |
-| 2 | Engine and profile (pure logic, test-first): design.md sections 5–10, 18–20 | not started |
+| 1 | Project skeleton: `pyproject.toml`, strict tooling, `scripts/check.sh`, one trivial test, README, `.gitignore` | done |
+| 2 | Engine and profile (pure logic, test-first): design.md sections 5–10, 18–20 | in progress |
 | 3 | Hardware probe of both dongles (design.md section 15); device and virtual pad adapters; integration tests with a uinput test source pad | not started |
 | 4 | TUI, chord wiring, notifications, main loop | not started |
 | 5 | Profile file location, default profile creation, `--profile`, `--device` | not started |
@@ -17,10 +17,13 @@
 - Environment checked: Python 3.14.10, uv 0.13.10, `evdev` 2.0.0 installs and ships `py.typed`; `notify-send`
   present; `/dev/uinput` and joystick event nodes have `uaccess` ACLs for the session user.
 
+- Plan approved.
+- Stage 1: uv project (`uv_build`), `evdev` runtime dependency, mypy strict, ruff, pytest; `scripts/check.sh`
+  passes. uv selects Python 3.12 for the project environment.
+
 ## Next
 
-- Plan approval (design.md sections 18–21).
-- Stage 1.
+- Stage 2: normalize, profile parser, engine (design.md section 20 test list).
 
 ## Resolved questions
 
