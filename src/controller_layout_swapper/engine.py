@@ -1,0 +1,329 @@
+"""Swap engine: maps physical pad events to virtual pad events."""
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from typing import assert_never
+
+from controller_layout_swapper.controls import (
+    STICK_REST_LIMIT,
+    TRIGGER_REST_LIMIT,
+    Button,
+    DpadAxis,
+    StickAxis,
+    Trigger,
+)
+from controller_layout_swapper.events import (
+    ButtonEvent,
+    DpadEvent,
+    DpadValue,
+    PadEvent,
+    StickEvent,
+    TriggerEvent,
+)
+from controller_layout_swapper.profile import (
+    ButtonSwap,
+    Profile,
+    StickSwap,
+    Swap,
+    TriggerButtonSwap,
+    TriggerSwap,
+    swap_controls,
+)
+
+type Digital = Button | Trigger
+"""Controls routed between buttons and triggers."""
+
+type Physical = Button | Trigger | StickAxis | DpadAxis
+"""A physical control, used to track muted controls."""
+
+TRIGGER_FULL = 255
+
+CHORD_BUTTONS = frozenset({Button.L3, Button.R3})
+"""Physical buttons that form the master switch chord."""
+
+
+@dataclass(frozen=True, slots=True)
+class MasterChanged:
+    """The master switch changed to ``enabled``."""
+
+    enabled: bool
+
+
+@dataclass(frozen=True, slots=True)
+class Step:
+    """Result of one engine call: events for the virtual pad and a master switch change, if any."""
+
+    outputs: tuple[PadEvent, ...]
+    master_changed: MasterChanged | None
+
+
+@dataclass(frozen=True, slots=True)
+class EngineState:
+    """Master switch and per-swap toggle states."""
+
+    master: bool
+    swaps: tuple[bool, ...]
+
+
+def _trigger_at_rest(value: int) -> bool:
+    return value <= TRIGGER_REST_LIMIT
+
+
+def _stick_at_rest(value: int) -> bool:
+    return abs(value) <= STICK_REST_LIMIT
+
+
+@dataclass(frozen=True, slots=True)
+class _Routes:
+    digital: dict[Digital, Digital]
+    sticks: dict[StickAxis, StickAxis]
+
+
+def _build_routes(swaps: Iterable[Swap]) -> _Routes:
+    digital: dict[Digital, Digital] = {control: control for control in [*Button, *Trigger]}
+    sticks: dict[StickAxis, StickAxis] = {axis: axis for axis in StickAxis}
+    for swap in swaps:
+        match swap:
+            case ButtonSwap(first=first, second=second):
+                digital[first], digital[second] = second, first
+            case TriggerSwap():
+                digital[Trigger.LT], digital[Trigger.RT] = Trigger.RT, Trigger.LT
+            case TriggerButtonSwap(trigger=trigger, button=button):
+                digital[trigger], digital[button] = button, trigger
+            case StickSwap():
+                sticks[StickAxis.LX], sticks[StickAxis.RX] = StickAxis.RX, StickAxis.LX
+                sticks[StickAxis.LY], sticks[StickAxis.RY] = StickAxis.RY, StickAxis.LY
+            case _:
+                assert_never(swap)
+    return _Routes(digital=digital, sticks=sticks)
+
+
+class Engine:
+    """Applies a profile's swaps to physical pad events."""
+
+    def __init__(self, profile: Profile) -> None:
+        self._profile = profile
+        self._master = profile.enabled
+        self._hold_ms = profile.hold_ms
+        self._chord_armed_at: int | None = None
+        self._press_level = profile.thresholds.press * TRIGGER_FULL
+        self._release_level = profile.thresholds.release * TRIGGER_FULL
+        self._enabled = [swap_entry.enabled for swap_entry in profile.swaps]
+        self._routes = self._active_routes()
+        self._buttons_out: set[Button] = set()
+        self._triggers_out: dict[Trigger, int] = dict.fromkeys(Trigger, 0)
+        self._sticks_out: dict[StickAxis, int] = dict.fromkeys(StickAxis, 0)
+        self._dpad_out: dict[DpadAxis, DpadValue] = dict.fromkeys(DpadAxis, 0)
+        self._buttons_in: set[Button] = set()
+        self._triggers_in: dict[Trigger, int] = {}
+        self._sticks_in: dict[StickAxis, int] = {}
+        self._dpad_in: dict[DpadAxis, DpadValue] = {}
+        self._muted: set[Physical] = set()
+        self._reset_physical()
+
+    def handle(self, event: PadEvent, now_ms: int) -> Step:
+        """Process one physical event at time ``now_ms``.
+
+        A chord whose hold time has elapsed by ``now_ms`` flips the master switch before the event
+        is processed.
+        """
+        fired = self.tick(now_ms)
+        out = list(fired.outputs)
+        source, at_rest = self._record(event)
+        if isinstance(event, ButtonEvent) and event.button in CHORD_BUTTONS:
+            self._update_chord(event, now_ms, out)
+        if source in self._muted:
+            if not at_rest:
+                return Step(outputs=tuple(out), master_changed=fired.master_changed)
+            self._muted.discard(source)
+        self._route(event, out)
+        return Step(outputs=tuple(out), master_changed=fired.master_changed)
+
+    def tick(self, now_ms: int) -> Step:
+        """Flip the master switch when an armed chord has been held for the hold time."""
+        armed_at = self._chord_armed_at
+        if armed_at is None or now_ms - armed_at < self._hold_ms:
+            return Step(outputs=(), master_changed=None)
+        self._chord_armed_at = None
+        return self.set_master(not self._master)
+
+    def set_master(self, enabled: bool) -> Step:
+        """Set the master switch."""
+        if enabled == self._master:
+            return Step(outputs=(), master_changed=None)
+        out = self._rest_outputs()
+        self._master = enabled
+        self._apply_change()
+        return Step(outputs=out, master_changed=MasterChanged(enabled))
+
+    def set_swap(self, index: int, enabled: bool) -> Step:
+        """Set the toggle of the swap at ``index``.
+
+        Turning a swap on turns off every enabled swap that shares a control with it.
+        Raises ``IndexError`` when ``index`` is outside the profile's swaps.
+        """
+        if not 0 <= index < len(self._enabled):
+            msg = f"no swap at index {index}"
+            raise IndexError(msg)
+        toggles = list(self._enabled)
+        toggles[index] = enabled
+        if enabled:
+            controls = swap_controls(self._profile.swaps[index].swap)
+            for other, swap_entry in enumerate(self._profile.swaps):
+                if other != index and controls & swap_controls(swap_entry.swap):
+                    toggles[other] = False
+        if toggles == self._enabled:
+            return Step(outputs=(), master_changed=None)
+        if not self._master:
+            self._enabled = toggles
+            return Step(outputs=(), master_changed=None)
+        out = self._rest_outputs()
+        self._enabled = toggles
+        self._apply_change()
+        return Step(outputs=out, master_changed=None)
+
+    def release_all(self) -> tuple[PadEvent, ...]:
+        """Return rest values for every virtual pad output that is not at rest.
+
+        Also resets the tracked physical state to rest and clears muted controls.
+        """
+        out = self._rest_outputs()
+        self._reset_physical()
+        return out
+
+    @property
+    def state(self) -> EngineState:
+        """Current master switch and swap toggle states."""
+        return EngineState(master=self._master, swaps=tuple(self._enabled))
+
+    def _reset_physical(self) -> None:
+        self._buttons_in.clear()
+        self._triggers_in = dict.fromkeys(Trigger, 0)
+        self._sticks_in = dict.fromkeys(StickAxis, 0)
+        self._dpad_in = dict.fromkeys(DpadAxis, 0)
+        self._muted.clear()
+        self._chord_armed_at = None
+
+    def _record(self, event: PadEvent) -> tuple[Physical, bool]:
+        """Store the physical value of ``event`` and return its control and whether it is at rest."""
+        match event:
+            case ButtonEvent(button=button, pressed=pressed):
+                if pressed:
+                    self._buttons_in.add(button)
+                else:
+                    self._buttons_in.discard(button)
+                return button, not pressed
+            case TriggerEvent(trigger=trigger, value=value):
+                self._triggers_in[trigger] = value
+                return trigger, _trigger_at_rest(value)
+            case StickEvent(axis=axis, value=value):
+                self._sticks_in[axis] = value
+                return axis, _stick_at_rest(value)
+            case DpadEvent(axis=axis, value=value):
+                self._dpad_in[axis] = value
+                return axis, value == 0
+            case _:
+                assert_never(event)
+
+    def _update_chord(self, event: ButtonEvent, now_ms: int, out: list[PadEvent]) -> None:
+        """Arm the chord when both chord buttons are held, or cancel it when one is released."""
+        if not event.pressed:
+            self._chord_armed_at = None
+            return
+        if self._chord_armed_at is not None or not CHORD_BUTTONS <= self._buttons_in:
+            return
+        self._chord_armed_at = now_ms
+        self._muted |= CHORD_BUTTONS
+        (first,) = CHORD_BUTTONS - {event.button}
+        target = self._routes.digital[first]
+        if isinstance(target, Button):
+            self._emit_button(target, False, out)
+        else:
+            self._emit_trigger(target, 0, out)
+
+    def _physical_not_at_rest(self) -> set[Physical]:
+        held: set[Physical] = set(self._buttons_in)
+        held.update(t for t, v in self._triggers_in.items() if not _trigger_at_rest(v))
+        held.update(a for a, v in self._sticks_in.items() if not _stick_at_rest(v))
+        held.update(a for a, v in self._dpad_in.items() if v != 0)
+        return held
+
+    def _apply_change(self) -> None:
+        self._routes = self._active_routes()
+        self._muted |= self._physical_not_at_rest()
+
+    def _rest_outputs(self) -> tuple[PadEvent, ...]:
+        out: list[PadEvent] = []
+        for button in Button:
+            self._emit_button(button, False, out)
+        for trigger in Trigger:
+            self._emit_trigger(trigger, 0, out)
+        for axis in StickAxis:
+            self._emit_stick(axis, 0, out)
+        for dpad_axis in DpadAxis:
+            self._emit_dpad(dpad_axis, 0, out)
+        return tuple(out)
+
+    def _route(self, event: PadEvent, out: list[PadEvent]) -> None:
+        match event:
+            case ButtonEvent(button=button, pressed=pressed):
+                target = self._routes.digital[button]
+                if isinstance(target, Button):
+                    self._emit_button(target, pressed, out)
+                else:
+                    self._emit_trigger(target, TRIGGER_FULL if pressed else 0, out)
+            case TriggerEvent(trigger=trigger, value=value):
+                target = self._routes.digital[trigger]
+                if isinstance(target, Trigger):
+                    self._emit_trigger(target, value, out)
+                else:
+                    self._emit_trigger_as_button(target, value, out)
+            case StickEvent(axis=axis, value=value):
+                self._emit_stick(self._routes.sticks[axis], value, out)
+            case DpadEvent(axis=axis, value=value):
+                self._emit_dpad(axis, value, out)
+            case _:
+                assert_never(event)
+
+    def _active_routes(self) -> _Routes:
+        if not self._master:
+            return _build_routes(())
+        return _build_routes(
+            swap_entry.swap
+            for swap_entry, enabled in zip(self._profile.swaps, self._enabled, strict=True)
+            if enabled
+        )
+
+    def _emit_button(self, button: Button, pressed: bool, out: list[PadEvent]) -> None:
+        if (button in self._buttons_out) == pressed:
+            return
+        if pressed:
+            self._buttons_out.add(button)
+        else:
+            self._buttons_out.discard(button)
+        out.append(ButtonEvent(button, pressed))
+
+    def _emit_trigger_as_button(self, button: Button, value: int, out: list[PadEvent]) -> None:
+        if button in self._buttons_out:
+            if value < self._release_level:
+                self._emit_button(button, False, out)
+        elif value >= self._press_level:
+            self._emit_button(button, True, out)
+
+    def _emit_trigger(self, trigger: Trigger, value: int, out: list[PadEvent]) -> None:
+        if self._triggers_out[trigger] == value:
+            return
+        self._triggers_out[trigger] = value
+        out.append(TriggerEvent(trigger, value))
+
+    def _emit_stick(self, axis: StickAxis, value: int, out: list[PadEvent]) -> None:
+        if self._sticks_out[axis] == value:
+            return
+        self._sticks_out[axis] = value
+        out.append(StickEvent(axis, value))
+
+    def _emit_dpad(self, axis: DpadAxis, value: DpadValue, out: list[PadEvent]) -> None:
+        if self._dpad_out[axis] == value:
+            return
+        self._dpad_out[axis] = value
+        out.append(DpadEvent(axis, value))

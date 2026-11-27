@@ -168,7 +168,8 @@ change while the master switch is off only updates the toggles. On every state c
 3. Mutes every physical control that is not at rest at that moment. A muted control produces no output. The
    first event that brings it to rest unmutes it, and that event is processed with the new mapping.
 
-The same release (step 1) is emitted when the physical controller disconnects.
+`Engine.release_all()` emits the same release (step 1) when the physical controller disconnects. It also
+resets the tracked physical state to rest, clears muted controls and cancels an armed chord.
 
 ## 8. Controller chord
 
@@ -183,7 +184,9 @@ reads physical buttons, before any swap.
 | Both still held when `hold_ms` elapses | master switch flips (section 7 applies); fires once per arming |
 | L3/R3 events after arming, until each is released | not forwarded |
 
-`Engine.tick(now_ms)` detects the elapsed hold time when no input events arrive. A game action bound to L3 and
+`Engine.tick(now_ms)` detects the elapsed hold time when no input events arrive. `Engine.handle(event, now_ms)`
+runs the same check first, so a chord whose hold time has elapsed by `now_ms` flips the master switch before
+the event is processed. A game action bound to L3 and
 R3 pressed together cannot be triggered while the tool runs.
 
 ## 9. Feedback
@@ -360,6 +363,9 @@ class Button(StrEnum):
 class Trigger(StrEnum):
     LT = "lt"; RT = "rt"
 
+class Stick(StrEnum):
+    LEFT = "left_stick"; RIGHT = "right_stick"
+
 class StickAxis(Enum):
     LX = auto(); LY = auto(); RX = auto(); RY = auto()
 
@@ -386,7 +392,7 @@ class DpadEvent:
     axis: DpadAxis
     value: Literal[-1, 0, 1]
 
-PadEvent = ButtonEvent | StickEvent | TriggerEvent | DpadEvent
+type PadEvent = ButtonEvent | StickEvent | TriggerEvent | DpadEvent
 
 @dataclass(frozen=True, slots=True)
 class ButtonSwap:
@@ -404,7 +410,9 @@ class TriggerButtonSwap:
     trigger: Trigger
     button: Button
 
-Swap = ButtonSwap | StickSwap | TriggerSwap | TriggerButtonSwap
+type Swap = ButtonSwap | StickSwap | TriggerSwap | TriggerButtonSwap
+
+def swap_controls(swap: Swap) -> frozenset[Button | Trigger | Stick]: ...
 
 @dataclass(frozen=True, slots=True)
 class SwapEntry:
@@ -424,6 +432,13 @@ class Profile:
     hold_ms: int
     thresholds: TriggerThresholds
     swaps: tuple[SwapEntry, ...]
+
+# Parse errors (frozen dataclasses): TomlSyntaxError(message), MissingKey(path), UnknownKey(path),
+# WrongType(path, expected), UnknownControl(path, name), InvalidPair(path), SelfSwap(path),
+# DuplicateLabel(path, label), OutOfRange(path), ActiveOverlap(path, other)
+type ProfileError = TomlSyntaxError | MissingKey | ... | ActiveOverlap
+
+DEFAULT_PROFILE_TEXT: str
 
 def parse_profile(text: str) -> Profile | ProfileError: ...
 
