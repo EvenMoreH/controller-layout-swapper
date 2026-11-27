@@ -23,6 +23,38 @@
 | 17 | Two layouts (wide with the key table, compact for large fonts), block letters for the master switch, `?` key table (design.md section 14b, AC88–AC95, section 20k) | done |
 | 18 | `Switch` box between `Profile` and `Controls`, 3-row block letters (design.md section 14b, AC96–AC99, section 20l) | done |
 | 19 | Swaps in lines from left to right, `+N more` when the rows run out (design.md section 14b, AC100–AC102, section 20m) | done |
+| 20 | Test of stages 14–19 with the real pads (checklist in "Handoff") | in progress |
+
+## Handoff (2026-11-28)
+
+State:
+
+- Last commit `ec3ef84` on `origin/main`; working tree clean.
+- `scripts/check.sh`: format, lint and strict type check clean; 650 tests pass (unit, integration with a uinput
+  test source pad, end to end in a pseudo-terminal read with `pyte`).
+- Stages 14–19 are checked with tests and the uinput test source pad only. The `DIM` attribute is not checked:
+  `pyte` does not record it.
+
+Test of stages 14–19 with the real pads, in the terminal of Zed (`TERM_PROGRAM=zed`, KDE Plasma):
+
+1. Start without `--profile`: the default profile loads; screen as in design.md section 14b; `ON` green,
+   `OFF` dim in the `Switch` box.
+2. Master switch with space and with L3 + R3 held for the hold time.
+3. Profile list `p`: ↑ / ↓, Enter switches; unsaved prompt (`w`, `n`, Esc); `d` default; `n` new profile;
+   `r` rename; `x` delete to the trash.
+4. Swaps `1`–`9`, stick speed `s`, `z` / `x` / `c` / `v` and Shift; `w` writes, `r` reloads; effect in the game.
+5. Larger terminal font or smaller window: compact layout below 80 × 18, size message below 48 × 17; `?` key
+   table box; redraw after a resize.
+6. Pad unplugged and plugged in again while the tool runs.
+
+After the test:
+
+- Fixes from the test results.
+- "Later" items. The tool exits with status 2 without a terminal on standard input and output, so a systemd
+  user service needs a run mode without the TUI. A tray icon in KDE Plasma uses StatusNotifierItem over D-Bus.
+
+Resume: `uv run controller-layout-swapper` (README "Usage"); layout and keys in design.md sections 14 and 14b;
+test lists in design.md section 20 and its stage sections.
 
 ## Done
 
@@ -129,7 +161,7 @@
 
 ## Next
 
-- Test of the profile list and the new screen with the real pads.
+- Stage 20: test of stages 14–19 with the real pads (checklist in "Handoff"), then fixes from its results.
 
 ## Later
 
