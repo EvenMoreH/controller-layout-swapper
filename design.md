@@ -1143,7 +1143,8 @@ Unit tests of `Session` use in-memory implementations of `PadSource`, `PadSink`,
 `Finder` that record calls. Profile file tests use pytest's temporary directory. The end-to-end test runs
 `python -m controller_layout_swapper --no-notify` in a pseudo-terminal of 80×24 with a profile in a temporary
 directory (`hold_ms = 200`), creates the test source pad, finds the virtual pad by name and phys, and reads
-its events with deadlines.
+its events with deadlines. Virtual pads that exist before the tool starts (a tool instance already running)
+are not used.
 
 Integration tests create uinput devices: a test source pad with the section 15 capabilities and the virtual
 pad. They need read/write access to `/dev/uinput` and run as part of `scripts/check.sh`. They wait for device

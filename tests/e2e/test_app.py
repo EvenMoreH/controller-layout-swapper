@@ -86,9 +86,10 @@ def virtual_pad_paths() -> list[str]:
     return paths
 
 
-def find_virtual_pad(deadline: float) -> str:
+def find_virtual_pad(deadline: float, existing: frozenset[str]) -> str:
+    """Return the first virtual pad that is not in ``existing`` (pads of tool instances already running)."""
     while time.monotonic() < deadline:
-        paths = virtual_pad_paths()
+        paths = [path for path in virtual_pad_paths() if path not in existing]
         if paths:
             return paths[0]
         time.sleep(0.05)
@@ -124,12 +125,16 @@ def source_pad() -> Iterator[UInput]:
     device.close()
 
 
-type Tool = tuple[subprocess.Popen[bytes], Terminal, str]
+type Tool = tuple[subprocess.Popen[bytes], Terminal, str, frozenset[str]]
 
 
 @contextmanager
 def running_tool(profile: Path, source_path: str) -> Iterator[Tool]:
-    """Run the tool in a pseudo-terminal until it has created the virtual pad and grabbed the source."""
+    """Run the tool in a pseudo-terminal until it has created the virtual pad and grabbed the source.
+
+    Yields the process, the terminal, the tool's virtual pad and the virtual pads that existed before.
+    """
+    existing = frozenset(virtual_pad_paths())
     terminal = Terminal()
     env = {**os.environ, "TERM": "xterm-256color"}
     command = [sys.executable, "-m", "controller_layout_swapper", "--profile", str(profile)]
@@ -143,9 +148,9 @@ def running_tool(profile: Path, source_path: str) -> Iterator[Tool]:
     )
     try:
         deadline = time.monotonic() + STARTUP_S
-        virtual_path = find_virtual_pad(deadline)
+        virtual_path = find_virtual_pad(deadline, existing)
         wait_until_grabbed(source_path, deadline)
-        yield process, terminal, virtual_path
+        yield process, terminal, virtual_path, existing
     finally:
         if process.poll() is None:
             process.terminate()
@@ -157,7 +162,7 @@ def test_tool_maps_input_and_flips_with_space_and_chord(tmp_path: Path, source_p
     profile = tmp_path / "profile.toml"
     profile.write_text(PROFILE, encoding="utf-8")
     source_path = os.fsdecode(source_pad.device.path)
-    with running_tool(profile, source_path) as (process, terminal, virtual_path):
+    with running_tool(profile, source_path) as (process, terminal, virtual_path, _):
         reader = InputDevice(virtual_path)
         try:
             key(source_pad, ecodes.BTN_TL, 1)
@@ -196,7 +201,7 @@ def test_reload_key_applies_the_edited_profile_while_the_virtual_pad_stays(
     profile = tmp_path / "profile.toml"
     profile.write_text(PROFILE, encoding="utf-8")
     source_path = os.fsdecode(source_pad.device.path)
-    with running_tool(profile, source_path) as (process, terminal, virtual_path):
+    with running_tool(profile, source_path) as (process, terminal, virtual_path, existing):
         reader = InputDevice(virtual_path)
         try:
             key(source_pad, ecodes.BTN_TL, 1)
@@ -211,7 +216,7 @@ def test_reload_key_applies_the_edited_profile_while_the_virtual_pad_stays(
             assert read_raw(reader, 2) == [(ecodes.EV_KEY, ecodes.BTN_TL, 0), SYN]
         finally:
             reader.close()
-        assert virtual_pad_paths() == [virtual_path]
+        assert [path for path in virtual_pad_paths() if path not in existing] == [virtual_path]
 
         terminal.type("q")
         assert process.wait(timeout=STARTUP_S) == 0
