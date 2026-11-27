@@ -199,7 +199,7 @@ change) are not state changes: no release, no muting; both game sticks are recom
 physical position.
 
 TUI changes move `factor` and `deadzone` in steps of 0.05; `w` writes them into the profile file (section 10,
-"Saving stick speed"). A step that would leave the range does nothing.
+"Saving the profile state"). A step that would leave the range does nothing.
 
 Stage 8 game test (SnowRunner, 8BitDo dongle, `deadzone = 0`): `factor = 0.3` gave no response of the camera
 and the vehicle, `factor = 0.4` gave slowed response. The game's dead zone lies between 0.3 and 0.4 of the
@@ -333,15 +333,23 @@ Parse errors. Each one names the key path, for example `swaps[2].pair`:
 
 On a load error the tool prints the message to stderr and exits with status 2, before creating the virtual pad.
 
-### Saving stick speed
+### Saving the profile state
 
-The TUI key `w` (section 14) writes the current stick speed of the tool into the profile file: `speed.enabled`,
-and `factor` and `deadzone` of both game sticks. The file is read again and changed with `tomlkit`; every
-other key, comment and the order of the file stay as they are on disk. A value is updated where it is: in a
-`[speed.left_stick]` table, a dotted key (`speed.left_stick.factor = 1.0`) or an inline table
-(`left_stick = { factor = 1.0, deadzone = 0.0 }`). Missing `[speed]`, `[speed.left_stick]` and
-`[speed.right_stick]` tables and keys are added. A comment after a changed value moves
-by the change in the value's length.
+The TUI key `w` (section 14) writes the current state of the tool into the profile file:
+
+- `enabled` (top level): the master switch;
+- `swaps[].enabled`: the toggle of each swap;
+- `speed.enabled`, and `factor` and `deadzone` of both game sticks.
+
+The file is read again and changed with `tomlkit`; every other key, comment and the order of the file stay as
+they are on disk. A value is updated where it is: in a table (`[speed.left_stick]`, `[[swaps]]`), a dotted key
+(`speed.left_stick.factor = 1.0`) or an inline table (`left_stick = { factor = 1.0, deadzone = 0.0 }`,
+`swaps = [{ label = "Sticks", ... }]`). Missing keys and `[speed]`, `[speed.left_stick]` and
+`[speed.right_stick]` tables are added. A comment after a changed value moves by the change in the value's
+length.
+
+The swaps are matched by position: the labels of the swaps in the file must be the labels of the loaded
+profile, in the same order. Otherwise nothing is written (`SwapsChanged`).
 
 The changed text is written to a temporary file in the directory of the profile file, which then replaces
 the profile file (`os.replace`). A symbolic link to the profile file stays a link: its target is replaced. The
@@ -352,6 +360,7 @@ file mode stays.
 | `ProfileNotFound` | the profile file does not exist | `<path>: file not found` |
 | `ProfileUnreadable` | the file cannot be read or written | `<path>: <OS error text>` |
 | `ProfileInvalid` | the file content on disk is not a valid profile | `<path>: <key path>: <description>` |
+| `SwapsChanged` | the swap labels in the file differ from the loaded profile | `<path>: swaps differ from the loaded profile` |
 
 On an error the file stays unchanged.
 
@@ -420,7 +429,7 @@ terminal width are cut; lines below the terminal height are not drawn.
 | `c` / `v` | right game stick `factor` − 0.05 / + 0.05 |
 | `Z` / `X` | left game stick `deadzone` − 0.05 / + 0.05 |
 | `C` / `V` | right game stick `deadzone` − 0.05 / + 0.05 |
-| `w` | write the stick speed into the profile file (section 10, "Saving stick speed") |
+| `w` | write the master switch, swap toggles and stick speed into the profile file (section 10, "Saving the profile state") |
 | `r` | reload the profile file |
 | `q` | quit |
 
@@ -470,7 +479,7 @@ Profile: One-hand (right)  Master: ON
   3 [x] LB / RT
 Speed:   ON  left 1.00  right 0.60 (dead zone 0.25)
 Hold L3 + R3 for 1.0 s to switch.
-space: master  1-9: toggle swap  s: speed  w: save speed  r: reload  q: quit
+space: master  1-9: toggle swap  s: speed  w: save  r: reload  q: quit
 z/x: left speed -/+  c/v: right speed -/+  with Shift: dead zone -/+
 <message>
 ```
@@ -481,7 +490,7 @@ A profile without swaps shows `  (no swaps in profile)` in place of the swap lin
 `Cannot open <path>: <error text>`, `Profile ON`, `Profile OFF`, `Swap <n> <label>: on|off`, `Speed: on|off`,
 `Left stick speed: <f>`, `Right stick speed: <f>`, `Left stick dead zone: <d>`, `Right stick dead zone: <d>`
 (each with ` (limit)` when the step does nothing),
-`Profile reloaded: <name>`, `Reload failed: <load error message>`, `Stick speed saved: <path>`,
+`Profile reloaded: <name>`, `Reload failed: <load error message>`, `Profile saved: <path>`,
 `Save failed: <save error message>`.
 
 ## 15. Hardware probe results
@@ -973,6 +982,40 @@ type Saver = Callable[[SpeedSettings], Saved | str]   # saved, or the save error
 # Session.__init__ gains: saver: Saver
 ```
 
+### Stage 12 contracts
+
+```python
+# profile_edit.py
+@dataclass(frozen=True, slots=True)
+class ProfileState:
+    master: bool
+    swaps: tuple[tuple[str, bool], ...]      # (label, enabled) in profile order
+    speed: SpeedSettings
+
+@dataclass(frozen=True, slots=True)
+class SwapsDiffer: ...                       # swap labels of the text differ from the state
+
+type EditError = ProfileError | SwapsDiffer
+def with_switches(text: str, master: bool, swaps: tuple[tuple[str, bool], ...]) -> str | EditError: ...
+def with_state(text: str, state: ProfileState) -> str | EditError: ...
+
+# config.py
+@dataclass(frozen=True, slots=True)
+class SwapsChanged:
+    path: Path
+
+type SaveError = LoadError | SwapsChanged
+def save_state(path: Path, state: ProfileState) -> SaveError | None: ...   # replaces save_speed
+def describe_save_error(error: SaveError) -> str: ...
+
+# app.py
+@dataclass(frozen=True, slots=True)
+class SaveProfile: ...                       # replaces SaveSpeed
+
+type KeyAction = FlipMaster | FlipSwap | FlipSpeed | StepSpeed | StepDeadzone | SaveProfile | Reload | Quit
+type Saver = Callable[[ProfileState], Saved | str]
+```
+
 ## 19. Acceptance criteria
 
 ### Stage 1: project skeleton
@@ -1069,6 +1112,19 @@ type Saver = Callable[[SpeedSettings], Saved | str]   # saved, or the save error
   `Stick speed saved: <path>` or `Save failed: <message>`; outputs and state stay unchanged.
 - **AC54** `render` shows `w: save speed` in the key help.
 - **AC55** End to end: `c` and `w` write the new right stick factor into the profile file; its comments stay.
+
+### Stage 12: saving the master switch and swap toggles
+
+- **AC56** `with_switches` sets the top-level `enabled` and `swaps[].enabled`, in `[[swaps]]` tables and in an
+  inline array; missing keys are added; other keys, comments and order stay.
+- **AC57** `with_switches` returns `SwapsDiffer` when the swap labels of the text differ from the given labels
+  (count, order or text), and the `ProfileError` of text that is not a valid profile.
+- **AC58** `with_state` applies the switches and the stick speed. `save_state` writes the file as `save_speed`
+  did (AC52); `SwapsChanged` leaves the file unchanged; `describe_save_error` gives the section 10 messages.
+- **AC59** Key `w` maps to `SaveProfile`; the session passes the master switch, the swap labels and toggles and
+  the speed settings to the saver and shows `Profile saved: <path>` or `Save failed: <message>`; `render`
+  shows `w: save`.
+- **AC60** End to end: space, `1`, `c` and `w` write master off, swap 1 off and the right stick factor.
 
 ### Stage 7: device selection and resync
 
@@ -1294,6 +1350,19 @@ nodes by polling with a deadline. They do not write `BTN_MODE`.
 | 125 | session w: saver gets the current speed; success and failure messages; no writes to the virtual pad | unit | AC53 |
 | 126 | render key help with w | unit | AC54 |
 | 127 | end to end: c and w write the right stick factor; comments stay | e2e | AC55 |
+
+## 20h. Test list (stage 12)
+
+| # | Test | Kind | AC |
+|---|---|---|---|
+| 128 | with_switches updates master and swap toggles in [[swaps]] tables; comments stay | unit | AC56 |
+| 129 | with_switches adds missing enabled keys; inline swaps array | unit | AC56 |
+| 130 | with_switches: SwapsDiffer for other count, order or labels; ProfileError for invalid text | unit | AC57 |
+| 131 | with_state on the default profile text: switches and speed | unit | AC58 |
+| 132 | save_state writes the state; SwapsChanged keeps the file; save errors from stage 11 | unit (tmp_path) | AC58 |
+| 133 | describe_save_error messages | unit | AC58 |
+| 134 | key_action w; session w passes the profile state; messages; render help | unit | AC59 |
+| 135 | end to end: space, 1, c, w | e2e | AC60 |
 
 ## 21. Tooling
 

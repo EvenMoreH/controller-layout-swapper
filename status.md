@@ -15,6 +15,7 @@
 | 9 | `factor` as share of the range above the dead zone; right stick keys `c` / `v`; dead zone keys with Shift (design.md section 6a, AC47–AC48, section 20e) | done; tested in SnowRunner with the BIGBIG WON dongle |
 | 10 | `factor` step 0.05 for `z` / `x` / `c` / `v` (design.md AC49, section 20f) | done |
 | 11 | Key `w` writes the stick speed into the profile file, keeping comments (design.md section 10 "Saving stick speed", AC50–AC55, section 20g) | done |
+| 12 | Key `w` also writes the master switch and the swap toggles (design.md section 10 "Saving the profile state", AC56–AC60, section 20h) | done |
 
 ## Done
 
@@ -74,6 +75,11 @@
   key `w`; 351 tests pass. The TUI help line shows `w: save speed`; `Session` takes the saver. The e2e tests
   ignore virtual pads that exist before the tool starts.
 
+- Stage 12: `ProfileState`, `with_switches`, `with_state`, `SwapsDiffer`; `config.save_state`,
+  `SwapsChanged`, `describe_save_error` (replace `save_speed`); `SaveProfile` (replaces `SaveSpeed`); TUI help
+  `w: save`, message `Profile saved: <path>`. The stage 11 save tests changed with the renamed functions and
+  the saver argument; the e2e save test checks the parsed file.
+
 ## Next
 
 - none planned; the later items are below.
@@ -99,6 +105,7 @@
 | Q11 | `factor` key step | 0.05, the same as the dead zone step |
 | Q12 | Lowest `factor` | 0.1 |
 | Q13 | Saving stick speed | key `w`; writes `speed.enabled`, `factor`, `deadzone`; comments stay; `tomlkit` |
+| Q14 | What `w` writes | the whole state of the tool: master switch, swap toggles, stick speed |
 
 ## Needs hardware
 
