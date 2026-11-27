@@ -25,3 +25,6 @@ Run the format check, lint, strict type check and tests:
 ```sh
 scripts/check.sh
 ```
+
+The integration tests in `tests/integration` create uinput devices: a test source pad and a virtual Xbox 360
+pad. They need read/write access to `/dev/uinput`. While they run, both devices are visible to other programs.

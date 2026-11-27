@@ -274,7 +274,7 @@ reconnects, so the game keeps the same pad.
 - Candidates: evdev devices that report `BTN_A`, `BTN_THUMBL`, `BTN_THUMBR`, `ABS_X`, `ABS_Y`, `ABS_RX`, `ABS_RY`,
   `ABS_Z`, `ABS_RZ`, and whose sysfs path is not under `/sys/devices/virtual/`. This excludes the tool's own
   virtual pad and other uinput pads.
-- `--device PATH` selects a device. Otherwise the first candidate in path order is used.
+- `--device PATH` selects a device. Otherwise the first candidate in event number order is used.
 - The device is grabbed with `EVIOCGRAB`. While grabbed, the kernel delivers its events only to the tool: other
   evdev readers and the joydev interface (`/dev/input/js*`) receive nothing.
 - Disconnect (read error `ENODEV`): the engine release (section 7) is written to the virtual pad, the device is
@@ -512,7 +512,8 @@ REQUIRED_KEYS: frozenset[int]
 REQUIRED_AXES: frozenset[int]
 
 def is_candidate(keys: Collection[int], axes: Collection[int], sysfs_path: str) -> bool: ...
-def find_pad() -> str | None: ...
+def find_pads() -> list[str]: ...                   # all candidates, event number order
+def find_pad() -> str | None: ...                   # first of find_pads()
 
 @dataclass(frozen=True, slots=True)
 class Disconnected: ...
@@ -527,8 +528,24 @@ class PhysicalPad:
     def close(self) -> None: ...
 
 # virtual_pad.py
+@dataclass(frozen=True, slots=True)
+class AxisSpec:
+    range: AxisRange
+    fuzz: int = 0
+    flat: int = 0
+
+@dataclass(frozen=True, slots=True)
+class DeviceSpec:
+    name: str; vendor: int; product: int; version: int; phys: str
+    keys: tuple[int, ...]
+    axes: Mapping[int, AxisSpec]
+
+VIRTUAL_PAD_SPEC: DeviceSpec                          # section 11
+def create_uinput(spec: DeviceSpec) -> UInput: ...  # also used by tests for the test source pad
+
 class VirtualPad:
     def __init__(self) -> None: ...                     # creates the uinput device (section 11)
+    path: str                                           # event node
     def write(self, events: Sequence[PadEvent]) -> None: ...   # events, then SYN_REPORT; nothing when empty
     def close(self) -> None: ...
 ```
@@ -578,7 +595,7 @@ class VirtualPad:
   on its event node in order, followed by `SYN_REPORT`.
 - **AC18** `PhysicalPad.open` grabs the device: a second grab fails with `EBUSY`. `read` returns the pending
   events as `PadEvent`s, and `Disconnected` after the device is removed.
-- **AC19** `find_pad` does not return a uinput pad.
+- **AC19** `find_pads` does not list a uinput pad; `find_pad` returns the first entry of `find_pads` or `None`.
 
 ## 20. Test list (stage 2)
 
@@ -644,7 +661,8 @@ All unit tests.
 | 46 | PhysicalPad.open grabs the device: a second grab fails with EBUSY | integration | AC18 |
 | 47 | PhysicalPad.read returns PadEvents for events written to a test source pad | integration | AC18 |
 | 48 | PhysicalPad.read returns Disconnected after the test source pad is removed | integration | AC18 |
-| 49 | find_pad does not return the test source pad | integration | AC19 |
+| 49 | find_pads does not list the test source pad | integration | AC19 |
+| 49a | find_pad returns the first entry of find_pads, or None | integration | AC19 |
 
 Integration tests create uinput devices: a test source pad with the section 15 capabilities and the virtual
 pad. They need read/write access to `/dev/uinput` and run as part of `scripts/check.sh`. They wait for device
@@ -683,4 +701,4 @@ filterwarnings = ["error"]
 
 Known type gap: the `UInput` constructor in `evdev` 2.0.0 annotates `events` as `dict[int, Sequence[int]]`.
 At runtime it also accepts `(code, AbsInfo)` pairs for axes, which the virtual pad needs. `virtual_pad.py`
-contains one `# type: ignore[list-item]` for this call. mypy reports it as unused once the annotation changes.
+contains one `# type: ignore[arg-type]` for this call. mypy reports it as unused once the annotation changes.

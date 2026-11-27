@@ -6,7 +6,7 @@
 |---|---|---|
 | 1 | Project skeleton: `pyproject.toml`, strict tooling, `scripts/check.sh`, one trivial test, README, `.gitignore` | done |
 | 2 | Engine and profile (pure logic, test-first): design.md sections 5–10, 18–20 | done |
-| 3 | Hardware probe of both dongles (design.md section 15); device and virtual pad adapters; integration tests with a uinput test source pad | not started |
+| 3 | Hardware probe of both dongles (design.md section 15); device and virtual pad adapters; integration tests with a uinput test source pad | done |
 | 4 | TUI, chord wiring, notifications, main loop | not started |
 | 5 | Profile file location, default profile creation, `--profile`, `--device` | not started |
 | 6 | Test in SnowRunner (Proton) with both dongles; double input check; README usage and udev section | not started |
@@ -29,10 +29,19 @@
 - Hardware probe of both dongles recorded in design.md section 15.
 - Stick swap includes L3 ↔ R3. 84 unit tests pass.
 
+- Stage 3: `evdev_codes.py`, `device.py` (`is_candidate`, `find_pads`, `find_pad`, `PhysicalPad`),
+  `virtual_pad.py` (`create_uinput`, `VirtualPad`). 135 unit and 8 integration tests pass. One type
+  suppression: `virtual_pad.py`, `UInput` events argument (design.md section 21). `find_pads()` on this
+  machine lists `/dev/input/event26` (BIGBIG WON) and `/dev/input/event28` (8BitDo).
+
 ## Next
 
-- Approval of the stage 3 plan (design.md "Stage 3 contracts", AC14–AC19, section 20a).
-- Stage 3: `evdev_codes.py`, `device.py`, `virtual_pad.py` with unit and integration tests.
+- Stage 4 plan: TUI, chord wiring, notifications, main loop (acceptance criteria and test list in design.md).
+
+## Later
+
+- `SYN_DROPPED` from the physical pad is not handled: events lost in the kernel buffer are not resynced.
+- State of the physical pad at open (held buttons, trigger values) is not read; the engine starts at rest.
 
 ## Resolved questions
 

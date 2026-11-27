@@ -53,6 +53,7 @@ class DpadAxis(Enum):
 
 STICK_RANGE = AxisRange(-32768, 32767)
 TRIGGER_RANGE = AxisRange(0, 255)
+DPAD_RANGE = AxisRange(-1, 1)
 
 STICK_REST_LIMIT = 6553
 """A stick axis is at rest when the absolute value is at most this (20 % of 32767)."""
