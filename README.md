@@ -53,12 +53,16 @@ command line, or no terminal.
 | `c` / `v` | right stick `factor` − 0.05 / + 0.05 |
 | `Z` / `X` (Shift) | left stick `deadzone` − 0.05 / + 0.05 |
 | `C` / `V` (Shift) | right stick `deadzone` − 0.05 / + 0.05 |
+| `w` | write the stick speed into the profile file |
 | `r` | reload the profile file |
 | `q`, Ctrl+C | quit |
 
-Speed changes made with the keys are not saved to the profile file. `r` reads the profile file again and
-applies it while the virtual pad stays; the profile switch keeps its current state. When the file has an
-error, the previous profile stays and the error is shown.
+`w` writes the stick speed of the tool into the profile file: `speed.enabled`, and `factor` and `deadzone` of
+both sticks. Comments and all other content of the file stay; missing `[speed]` tables and keys are added.
+When the file is missing or is not a valid profile, nothing is written and the error is shown.
+
+`r` reads the profile file again and applies it while the virtual pad stays; the profile switch keeps its
+current state. When the file has an error, the previous profile stays and the error is shown.
 
 Each profile switch shows a desktop notification (`notify-send`). Every switch releases all buttons and
 centers all axes of the virtual pad. A button or axis held during a switch has no effect until it is released
@@ -136,7 +140,7 @@ Finding the game's dead zone while the game runs:
    touching the stick lightly. The smallest value at which a light touch moves the game is the game's dead
    zone. One step higher makes a light touch start at a noticeable speed.
 3. Lower `factor` (`z` or `c`) to the wanted speed.
-4. Write both values into the profile file; key changes are not saved.
+4. Press `w` to write the values into the profile file.
 
 The values belong to the game's sticks: with the `left_stick` / `right_stick` swap active, the physical left
 stick moves the game's right stick with the `right_stick` values. The direction of the stick is kept.

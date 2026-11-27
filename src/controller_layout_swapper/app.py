@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Protocol, assert_never
 
 from controller_layout_swapper.controls import Stick
@@ -53,6 +54,17 @@ type Reloader = Callable[[], Profile | str]
 
 
 @dataclass(frozen=True, slots=True)
+class Saved:
+    """The stick speed is written into the profile file at ``path``."""
+
+    path: Path
+
+
+type Saver = Callable[[SpeedSettings], Saved | str]
+"""Writes the stick speed into the profile file: saved, or the save error message."""
+
+
+@dataclass(frozen=True, slots=True)
 class FlipMaster:
     """Flip the master switch."""
 
@@ -86,6 +98,11 @@ class StepDeadzone:
 
 
 @dataclass(frozen=True, slots=True)
+class SaveSpeed:
+    """Write the stick speed into the profile file."""
+
+
+@dataclass(frozen=True, slots=True)
 class Reload:
     """Read the profile file again."""
 
@@ -95,7 +112,9 @@ class Quit:
     """End the session."""
 
 
-type KeyAction = FlipMaster | FlipSwap | FlipSpeed | StepSpeed | StepDeadzone | Reload | Quit
+type KeyAction = (
+    FlipMaster | FlipSwap | FlipSpeed | StepSpeed | StepDeadzone | SaveSpeed | Reload | Quit
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,9 +155,11 @@ class Session:
         finder: Finder,
         device_path: str | None,
         reloader: Reloader,
+        saver: Saver,
     ) -> None:
         self._profile = profile
         self._reloader = reloader
+        self._saver = saver
         self._engine = Engine(profile)
         self._sink = sink
         self._notifier = notifier
@@ -189,6 +210,8 @@ class Session:
                 self._step_speed(stick, up=up)
             case StepDeadzone(stick=stick, up=up):
                 self._step_deadzone(stick, up=up)
+            case SaveSpeed():
+                self._save_speed()
             case Reload():
                 self._reload()
             case Quit():
@@ -275,6 +298,16 @@ class Session:
             return
         self._apply(self._engine.set_stick_speed(stick, candidate))
         self._message = f"{label} stick dead zone: {deadzone:.2f}"
+
+    def _save_speed(self) -> None:
+        result = self._saver(self._engine.speed)
+        match result:
+            case Saved(path=path):
+                self._message = f"Stick speed saved: {path}"
+            case str():
+                self._message = f"Save failed: {result}"
+            case _:
+                assert_never(result)
 
     def _reload(self) -> None:
         result = self._reloader()

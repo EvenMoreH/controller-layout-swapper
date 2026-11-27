@@ -198,7 +198,8 @@ A muted physical axis (section 7) counts as 0 in the computation. Speed changes 
 change) are not state changes: no release, no muting; both game sticks are recomputed at once from the current
 physical position.
 
-TUI changes move `factor` and `deadzone` in steps of 0.05; they are not saved to the profile file. A step that would leave the range does nothing.
+TUI changes move `factor` and `deadzone` in steps of 0.05; `w` writes them into the profile file (section 10,
+"Saving stick speed"). A step that would leave the range does nothing.
 
 Stage 8 game test (SnowRunner, 8BitDo dongle, `deadzone = 0`): `factor = 0.3` gave no response of the camera
 and the vehicle, `factor = 0.4` gave slowed response. The game's dead zone lies between 0.3 and 0.4 of the

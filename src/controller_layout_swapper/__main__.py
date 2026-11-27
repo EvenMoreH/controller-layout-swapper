@@ -12,8 +12,13 @@ from types import FrameType
 
 from evdev.uinput import UInputError
 
-from controller_layout_swapper.app import Session
-from controller_layout_swapper.config import default_profile_path, describe_load_error, load_profile
+from controller_layout_swapper.app import Saved, Session
+from controller_layout_swapper.config import (
+    default_profile_path,
+    describe_load_error,
+    load_profile,
+    save_speed,
+)
 from controller_layout_swapper.device import (
     PhysicalPad,
     describe_pad,
@@ -22,7 +27,7 @@ from controller_layout_swapper.device import (
     matching_pads,
 )
 from controller_layout_swapper.notify import DesktopNotifier, Notifier, SilentNotifier
-from controller_layout_swapper.profile import Profile
+from controller_layout_swapper.profile import Profile, SpeedSettings
 from controller_layout_swapper.tui import run
 from controller_layout_swapper.virtual_pad import VirtualPad
 
@@ -111,8 +116,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     notifier: Notifier = DesktopNotifier() if options.notify else SilentNotifier()
     finder = functools.partial(find_pad, options.name)
     reloader = functools.partial(_reload, path)
+    saver = functools.partial(_save, path)
     session = Session(
-        profile, virtual_pad, notifier, PhysicalPad.open, finder, options.device, reloader
+        profile, virtual_pad, notifier, PhysicalPad.open, finder, options.device, reloader, saver
     )
     previous = signal.signal(signal.SIGTERM, _raise_terminated)
     try:
@@ -130,6 +136,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 def _reload(path: Path) -> Profile | str:
     result = load_profile(path, create_default=False)
     return result if isinstance(result, Profile) else describe_load_error(result)
+
+
+def _save(path: Path, speed: SpeedSettings) -> Saved | str:
+    error = save_speed(path, speed)
+    return Saved(path) if error is None else describe_load_error(error)
 
 
 def _list_devices(name: str | None) -> int:

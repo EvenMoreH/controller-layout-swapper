@@ -11,6 +11,7 @@ from controller_layout_swapper.config import (
     describe_load_error,
     describe_profile_error,
     load_profile,
+    save_speed,
 )
 from controller_layout_swapper.profile import (
     DEFAULT_PROFILE_TEXT,
@@ -22,12 +23,15 @@ from controller_layout_swapper.profile import (
     Profile,
     ProfileError,
     SelfSwap,
+    SpeedSettings,
+    StickSpeed,
     TomlSyntaxError,
     UnknownControl,
     UnknownKey,
     WrongType,
     parse_profile,
 )
+from controller_layout_swapper.profile_edit import with_speed
 
 
 class TestDefaultProfilePath:
@@ -73,6 +77,83 @@ class TestLoadProfile:
         path = tmp_path / "profile.toml"
         path.write_text("swaps = []\n", encoding="utf-8")
         assert load_profile(path, create_default=False) == ProfileInvalid(path, MissingKey("name"))
+
+
+SPEED = SpeedSettings(enabled=True, left=StickSpeed(0.35, 0.3), right=StickSpeed(0.25, 0.35))
+PROFILE_TEXT = 'name = "Mine"   # comment\nswaps = []\n\n[speed.left_stick]\nfactor = 1.0 # left\n'
+
+
+def profile_file(directory: Path, text: str = PROFILE_TEXT) -> Path:
+    path = directory / "profile.toml"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def edited_text(text: str = PROFILE_TEXT) -> str:
+    result = with_speed(text, SPEED)
+    assert isinstance(result, str)
+    return result
+
+
+class TestSaveSpeed:
+    def test_writes_the_speed_into_the_file(self, tmp_path: Path) -> None:
+        path = profile_file(tmp_path)
+        assert save_speed(path, SPEED) is None
+        assert path.read_text(encoding="utf-8") == edited_text()
+        assert "# left" in path.read_text(encoding="utf-8")
+        assert [entry.name for entry in tmp_path.iterdir()] == ["profile.toml"]
+
+    def test_keeps_the_file_mode(self, tmp_path: Path) -> None:
+        path = profile_file(tmp_path)
+        path.chmod(0o640)
+        assert save_speed(path, SPEED) is None
+        assert path.stat().st_mode & 0o777 == 0o640
+
+    def test_keeps_a_symbolic_link_and_writes_its_target(self, tmp_path: Path) -> None:
+        dotfiles = tmp_path / "dotfiles"
+        dotfiles.mkdir()
+        target = profile_file(dotfiles)
+        link = tmp_path / "link.toml"
+        link.symlink_to(target)
+        assert save_speed(link, SPEED) is None
+        assert link.is_symlink()
+        assert target.read_text(encoding="utf-8") == edited_text()
+        assert sorted(entry.name for entry in target.parent.iterdir()) == ["profile.toml"]
+
+    def test_reports_a_missing_file(self, tmp_path: Path) -> None:
+        path = tmp_path / "missing.toml"
+        assert save_speed(path, SPEED) == ProfileNotFound(path)
+        assert not path.exists()
+
+    def test_reports_invalid_content_and_keeps_the_file(self, tmp_path: Path) -> None:
+        path = profile_file(tmp_path, "swaps = []\n# note\n")
+        assert save_speed(path, SPEED) == ProfileInvalid(path, MissingKey("name"))
+        assert path.read_text(encoding="utf-8") == "swaps = []\n# note\n"
+
+    def test_reports_a_file_that_is_not_utf8(self, tmp_path: Path) -> None:
+        path = tmp_path / "profile.toml"
+        path.write_bytes(b"name = '\xff'\n")
+        assert save_speed(path, SPEED) == ProfileUnreadable(path, "not UTF-8 text")
+        assert path.read_bytes() == b"name = '\xff'\n"
+
+    def test_reports_a_file_that_cannot_be_read(self, tmp_path: Path) -> None:
+        path = profile_file(tmp_path)
+        path.chmod(0o200)
+        assert save_speed(path, SPEED) == ProfileUnreadable(path, "Permission denied")
+        path.chmod(0o600)
+        assert path.read_text(encoding="utf-8") == PROFILE_TEXT
+
+    def test_reports_a_directory_that_cannot_be_written(self, tmp_path: Path) -> None:
+        directory = tmp_path / "profiles"
+        directory.mkdir()
+        path = profile_file(directory)
+        directory.chmod(0o500)
+        try:
+            assert save_speed(path, SPEED) == ProfileUnreadable(path, "Permission denied")
+        finally:
+            directory.chmod(0o700)
+        assert path.read_text(encoding="utf-8") == PROFILE_TEXT
+        assert [entry.name for entry in directory.iterdir()] == ["profile.toml"]
 
 
 PROFILE_ERROR_MESSAGES: list[tuple[ProfileError, str]] = [

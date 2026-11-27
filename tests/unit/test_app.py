@@ -1,4 +1,5 @@
 import errno
+from pathlib import Path
 
 import pytest
 
@@ -9,6 +10,8 @@ from controller_layout_swapper.app import (
     FlipSwap,
     Quit,
     Reload,
+    Saved,
+    SaveSpeed,
     Session,
     StepDeadzone,
     StepSpeed,
@@ -32,6 +35,7 @@ from .fakes import (
     FakeOpener,
     FakePad,
     FakeReloader,
+    FakeSaver,
     RecordingNotifier,
     RecordingSink,
 )
@@ -70,6 +74,7 @@ class Harness:
         notify_result: str | None = None,
     ) -> None:
         self.reloader = FakeReloader()
+        self.saver = FakeSaver()
         self.pad = FakePad(name="Pad", path=device_path or PAD_PATH)
         self.sink = RecordingSink()
         self.notifier = RecordingNotifier(notify_result)
@@ -85,6 +90,7 @@ class Harness:
             self.finder,
             device_path,
             self.reloader,
+            self.saver,
         )
 
 
@@ -205,7 +211,7 @@ def test_after_a_disconnect_the_next_attempt_is_1000_ms_later() -> None:
     h = Harness()
     h.opener = FakeOpener({PAD_PATH: [h.pad, second]})
     h.session = Session(
-        make_profile(BUMPERS), h.sink, h.notifier, h.opener, h.finder, None, h.reloader
+        make_profile(BUMPERS), h.sink, h.notifier, h.opener, h.finder, None, h.reloader, h.saver
     )
     h.session.on_tick(0)
     h.pad.pending.append(Disconnected())
@@ -426,3 +432,27 @@ def test_a_dead_zone_step_outside_the_range_does_nothing(
     h.session.on_key(StepDeadzone(stick, up=up), 0)
     assert speed_of(h) == speed_settings(left=speed, right=speed)
     assert h.session.screen.message == message
+
+
+def test_save_key_passes_the_current_speed_to_the_saver() -> None:
+    h = Harness(make_profile(speed=speed_settings(right=StickSpeed(0.3, 0.35))))
+    h.session.on_tick(0)
+    h.session.on_key(StepSpeed(Stick.RIGHT, up=False), 0)
+    h.session.on_key(FlipSpeed(), 0)
+    writes = len(h.sink.writes)
+    h.saver.results.append(Saved(Path("/p/profile.toml")))
+    h.session.on_key(SaveSpeed(), 0)
+    assert h.saver.calls == [speed_settings(right=StickSpeed(0.25, 0.35), enabled=False)]
+    assert h.session.screen.message == "Stick speed saved: /p/profile.toml"
+    assert speed_of(h) == speed_settings(right=StickSpeed(0.25, 0.35), enabled=False)
+    assert len(h.sink.writes) == writes
+    assert h.notifier.calls == []
+
+
+def test_a_failed_save_shows_the_error_and_keeps_the_speed() -> None:
+    h = Harness(make_profile(speed=speed_settings()))
+    h.saver.results.append("/p/profile.toml: Permission denied")
+    h.session.on_key(SaveSpeed(), 0)
+    assert h.saver.calls == [speed_settings()]
+    assert h.session.screen.message == "Save failed: /p/profile.toml: Permission denied"
+    assert speed_of(h) == speed_settings()

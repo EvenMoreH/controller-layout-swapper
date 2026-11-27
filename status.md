@@ -14,7 +14,7 @@
 | 8 | Stick speed with dead zone compensation and its own toggle, TUI speed keys, profile reload (design.md section 6a, "Stage 8" in sections 18–20d) | done |
 | 9 | `factor` as share of the range above the dead zone; right stick keys `c` / `v`; dead zone keys with Shift (design.md section 6a, AC47–AC48, section 20e) | done; tested in SnowRunner with the BIGBIG WON dongle |
 | 10 | `factor` step 0.05 for `z` / `x` / `c` / `v` (design.md AC49, section 20f) | done |
-| 11 | Key `w` writes the stick speed into the profile file, keeping comments (design.md section 10 "Saving stick speed", AC50–AC55, section 20g) | planned |
+| 11 | Key `w` writes the stick speed into the profile file, keeping comments (design.md section 10 "Saving stick speed", AC50–AC55, section 20g) | done |
 
 ## Done
 
@@ -70,9 +70,13 @@
 
 - The Ascent: the game uses only the virtual pad; stick speed works.
 
+- Stage 11: `profile_edit.py` (`with_speed`, `tomlkit`), `config.save_speed`, `SaveSpeed`, `Saved`, `Saver`,
+  key `w`; 351 tests pass. The TUI help line shows `w: save speed`; `Session` takes the saver. The e2e tests
+  ignore virtual pads that exist before the tool starts.
+
 ## Next
 
-- Save the stick speed values to the profile file from the TUI, keeping comments.
+- none planned; the later items are below.
 
 ## Later
 
@@ -89,7 +93,7 @@
 | Q5 | Stick speed belongs to | the game stick: it follows a stick swap |
 | Q6 | Stick speed on/off | its own toggle, initial state in the profile, independent of the master switch |
 | Q7 | Game dead zone | compensated (`deadzone` per game stick) |
-| Q8 | Tuning while the game runs | TUI keys step the factor (not saved) and `r` reloads the profile file |
+| Q8 | Tuning while the game runs | TUI keys step the factor, `w` writes it, `r` reloads the profile file |
 | Q9 | TUI keys | under the left hand: `z`/`x` left, `c`/`v` right, Shift for the dead zone |
 | Q10 | Meaning of `factor` | share of the range above the game's dead zone |
 | Q11 | `factor` key step | 0.05, the same as the dead zone step |

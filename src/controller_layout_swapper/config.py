@@ -1,5 +1,8 @@
 """Profile file location, loading and error messages."""
 
+import os
+import shutil
+import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,12 +24,14 @@ from controller_layout_swapper.profile import (
     Profile,
     ProfileError,
     SelfSwap,
+    SpeedSettings,
     TomlSyntaxError,
     UnknownControl,
     UnknownKey,
     WrongType,
     parse_profile,
 )
+from controller_layout_swapper.profile_edit import with_speed
 
 APP_DIR = "controller-layout-swapper"
 PROFILE_FILE = "profile.toml"
@@ -90,6 +95,47 @@ def load_profile(path: Path, *, create_default: bool) -> Profile | LoadError:
     if isinstance(result, Profile):
         return result
     return ProfileInvalid(path, result)
+
+
+def save_speed(path: Path, speed: SpeedSettings) -> LoadError | None:
+    """Write ``speed`` into the profile file at ``path``; return ``None`` after writing.
+
+    The file is changed with ``with_speed`` and replaced through a temporary file in its directory. On an
+    error the file stays unchanged.
+    """
+    try:
+        target = path.resolve(strict=True)
+        text = target.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return ProfileNotFound(path)
+    except OSError as error:
+        return ProfileUnreadable(path, _reason(error))
+    except UnicodeDecodeError:
+        return ProfileUnreadable(path, "not UTF-8 text")
+    result = with_speed(text, speed)
+    if not isinstance(result, str):
+        return ProfileInvalid(path, result)
+    try:
+        _replace(target, result)
+    except OSError as error:
+        return ProfileUnreadable(path, _reason(error))
+    return None
+
+
+def _replace(target: Path, text: str) -> None:
+    """Write ``text`` to a temporary file next to ``target`` with its mode, then replace ``target``."""
+    descriptor, name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
+    temporary = Path(name)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+            file.write(text)
+            file.flush()
+            os.fsync(file.fileno())
+        shutil.copymode(target, temporary)
+        temporary.replace(target)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
 
 
 _CONTROL_NAMES = ", ".join(control.value for kind in (Button, Trigger, Stick) for control in kind)
