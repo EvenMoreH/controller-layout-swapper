@@ -4,8 +4,7 @@ from controller_layout_swapper.controls import Button, StickAxis, Trigger
 from controller_layout_swapper.evdev_codes import BUTTON_CODES, VIRTUAL_RANGES
 from controller_layout_swapper.events import ButtonEvent, StickEvent, TriggerEvent
 from controller_layout_swapper.virtual_pad import VirtualPad
-
-from .helpers import read_raw
+from tests.devices import read_raw
 
 
 def test_virtual_pad_reports_the_xbox_360_identity_and_capabilities(

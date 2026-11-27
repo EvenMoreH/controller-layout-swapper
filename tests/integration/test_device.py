@@ -7,8 +7,7 @@ from evdev import InputDevice, UInput, ecodes
 from controller_layout_swapper.controls import Button, Trigger
 from controller_layout_swapper.device import Disconnected, PhysicalPad, find_pad, find_pads
 from controller_layout_swapper.events import ButtonEvent, TriggerEvent
-
-from .helpers import read_pad
+from tests.devices import read_pad
 
 
 def source_path(source_pad: UInput) -> str:
