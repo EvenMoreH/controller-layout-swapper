@@ -332,6 +332,28 @@ Parse errors. Each one names the key path, for example `swaps[2].pair`:
 
 On a load error the tool prints the message to stderr and exits with status 2, before creating the virtual pad.
 
+### Saving stick speed
+
+The TUI key `w` (section 14) writes the current stick speed of the tool into the profile file: `speed.enabled`,
+and `factor` and `deadzone` of both game sticks. The file is read again and changed with `tomlkit`; every
+other key, comment and the order of the file stay as they are on disk. A value is updated where it is: in a
+`[speed.left_stick]` table, a dotted key (`speed.left_stick.factor = 1.0`) or an inline table
+(`left_stick = { factor = 1.0, deadzone = 0.0 }`). Missing `[speed]`, `[speed.left_stick]` and
+`[speed.right_stick]` tables and keys are added. A comment after a changed value moves
+by the change in the value's length.
+
+The changed text is written to a temporary file in the directory of the profile file, which then replaces
+the profile file (`os.replace`). A symbolic link to the profile file stays a link: its target is replaced. The
+file mode stays.
+
+| Error | Cause | Message |
+|---|---|---|
+| `ProfileNotFound` | the profile file does not exist | `<path>: file not found` |
+| `ProfileUnreadable` | the file cannot be read or written | `<path>: <OS error text>` |
+| `ProfileInvalid` | the file content on disk is not a valid profile | `<path>: <key path>: <description>` |
+
+On an error the file stays unchanged.
+
 ## 11. Virtual pad
 
 | Property | Value |
@@ -397,6 +419,7 @@ terminal width are cut; lines below the terminal height are not drawn.
 | `c` / `v` | right game stick `factor` − 0.05 / + 0.05 |
 | `Z` / `X` | left game stick `deadzone` − 0.05 / + 0.05 |
 | `C` / `V` | right game stick `deadzone` − 0.05 / + 0.05 |
+| `w` | write the stick speed into the profile file (section 10, "Saving stick speed") |
 | `r` | reload the profile file |
 | `q` | quit |
 
@@ -446,7 +469,7 @@ Profile: One-hand (right)  Master: ON
   3 [x] LB / RT
 Speed:   ON  left 1.00  right 0.60 (dead zone 0.25)
 Hold L3 + R3 for 1.0 s to switch.
-space: master  1-9: toggle swap  s: speed  r: reload  q: quit
+space: master  1-9: toggle swap  s: speed  w: save speed  r: reload  q: quit
 z/x: left speed -/+  c/v: right speed -/+  with Shift: dead zone -/+
 <message>
 ```
@@ -457,7 +480,8 @@ A profile without swaps shows `  (no swaps in profile)` in place of the swap lin
 `Cannot open <path>: <error text>`, `Profile ON`, `Profile OFF`, `Swap <n> <label>: on|off`, `Speed: on|off`,
 `Left stick speed: <f>`, `Right stick speed: <f>`, `Left stick dead zone: <d>`, `Right stick dead zone: <d>`
 (each with ` (limit)` when the step does nothing),
-`Profile reloaded: <name>`, `Reload failed: <load error message>`.
+`Profile reloaded: <name>`, `Reload failed: <load error message>`, `Stick speed saved: <path>`,
+`Save failed: <save error message>`.
 
 ## 15. Hardware probe results
 
@@ -522,6 +546,7 @@ src/controller_layout_swapper/
   events.py          PadEvent types
   normalize.py       raw → virtual pad range
   profile.py         TOML → Profile or ProfileError; default profile text
+  profile_edit.py    stick speed written into profile text (tomlkit)
   engine.py          mapping, swaps, master switch, transition, chord, stick speed routing
   speed.py           stick speed curve (section 6a)
   evdev_codes.py     Control ↔ evdev code
@@ -924,6 +949,29 @@ type Reloader = Callable[[], Profile | str]        # new profile, or the load er
 # Session.__init__ gains: reloader: Reloader
 ```
 
+### Stage 11 contracts
+
+```python
+# profile_edit.py
+def with_speed(text: str, speed: SpeedSettings) -> str | ProfileError: ...
+    # text must parse as a valid profile; the result parses with `speed`
+
+# config.py
+def save_speed(path: Path, speed: SpeedSettings) -> LoadError | None: ...   # None after writing
+
+# app.py
+@dataclass(frozen=True, slots=True)
+class SaveSpeed: ...
+
+@dataclass(frozen=True, slots=True)
+class Saved:
+    path: Path
+
+type KeyAction = FlipMaster | FlipSwap | FlipSpeed | StepSpeed | StepDeadzone | SaveSpeed | Reload | Quit
+type Saver = Callable[[SpeedSettings], Saved | str]   # saved, or the save error message
+# Session.__init__ gains: saver: Saver
+```
+
 ## 19. Acceptance criteria
 
 ### Stage 1: project skeleton
@@ -1006,6 +1054,20 @@ type Reloader = Callable[[], Profile | str]        # new profile, or the load er
 
 - **AC49** Keys `z` / `x` and `c` / `v` step the factor by 0.05 with the section 14 messages and limits; the
   factor keeps two decimals.
+
+### Stage 11: saving stick speed
+
+- **AC50** `with_speed` sets `speed.enabled`, `factor` and `deadzone` of both sticks in profile text; other
+  keys, comments and order stay; standard tables, dotted keys and inline tables are updated in place.
+- **AC51** `with_speed` adds missing `[speed]`, `[speed.left_stick]`, `[speed.right_stick]` tables and keys;
+  text that is not a valid profile returns its `ProfileError`.
+- **AC52** `save_speed` writes the file through a temporary file and `os.replace`; a symbolic link stays a
+  link; the file mode stays; a missing file, a read or write error and invalid content return their
+  `LoadError` and leave the file unchanged.
+- **AC53** Key `w` maps to `SaveSpeed`; the session passes the current speed settings to the saver and shows
+  `Stick speed saved: <path>` or `Save failed: <message>`; outputs and state stay unchanged.
+- **AC54** `render` shows `w: save speed` in the key help.
+- **AC55** End to end: `c` and `w` write the new right stick factor into the profile file; its comments stay.
 
 ### Stage 7: device selection and resync
 
@@ -1217,12 +1279,28 @@ nodes by polling with a deadline. They do not write `BTN_MODE`.
 |---|---|---|---|
 | 117 | session factor steps by 0.05 with recomputed output; a step reaches the lowest factor; two decimals after a file value | unit | AC49 |
 
+## 20g. Test list (stage 11)
+
+| # | Test | Kind | AC |
+|---|---|---|---|
+| 118 | with_speed updates standard tables, keeps comments, other keys and order | unit | AC50 |
+| 119 | with_speed updates dotted keys and inline tables in place | unit | AC50 |
+| 120 | with_speed adds missing speed tables and keys; the result parses with the given speed | unit | AC51 |
+| 121 | with_speed returns TomlSyntaxError and other ProfileErrors for invalid text | unit | AC51 |
+| 122 | save_speed writes the file; mode stays; symbolic link stays a link | unit (tmp_path) | AC52 |
+| 123 | save_speed errors: missing file, unreadable file, invalid content; file unchanged | unit (tmp_path) | AC52 |
+| 124 | key_action maps w to SaveSpeed | unit | AC53 |
+| 125 | session w: saver gets the current speed; success and failure messages; no writes to the virtual pad | unit | AC53 |
+| 126 | render key help with w | unit | AC54 |
+| 127 | end to end: c and w write the right stick factor; comments stay | e2e | AC55 |
+
 ## 21. Tooling
 
 | Tool | Use |
 |---|---|
 | `uv` | environment, dependencies, running commands |
 | `evdev` ≥ 2.0 | runtime dependency (ships `py.typed`) |
+| `tomlkit` | runtime dependency: profile text edits that keep comments (ships `py.typed`) |
 | `mypy` | strict type check of `src` and `tests` |
 | `ruff` | format and lint |
 | `pytest` | tests |

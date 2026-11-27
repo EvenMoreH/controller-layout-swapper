@@ -14,6 +14,7 @@
 | 8 | Stick speed with dead zone compensation and its own toggle, TUI speed keys, profile reload (design.md section 6a, "Stage 8" in sections 18–20d) | done |
 | 9 | `factor` as share of the range above the dead zone; right stick keys `c` / `v`; dead zone keys with Shift (design.md section 6a, AC47–AC48, section 20e) | done; tested in SnowRunner with the BIGBIG WON dongle |
 | 10 | `factor` step 0.05 for `z` / `x` / `c` / `v` (design.md AC49, section 20f) | done |
+| 11 | Key `w` writes the stick speed into the profile file, keeping comments (design.md section 10 "Saving stick speed", AC50–AC55, section 20g) | planned |
 
 ## Done
 
@@ -93,6 +94,7 @@
 | Q10 | Meaning of `factor` | share of the range above the game's dead zone |
 | Q11 | `factor` key step | 0.05, the same as the dead zone step |
 | Q12 | Lowest `factor` | 0.1 |
+| Q13 | Saving stick speed | key `w`; writes `speed.enabled`, `factor`, `deadzone`; comments stay; `tomlkit` |
 
 ## Needs hardware
 
