@@ -7,7 +7,7 @@
 | 1 | Project skeleton: `pyproject.toml`, strict tooling, `scripts/check.sh`, one trivial test, README, `.gitignore` | done |
 | 2 | Engine and profile (pure logic, test-first): design.md sections 5–10, 18–20 | done |
 | 3 | Hardware probe of both dongles (design.md section 15); device and virtual pad adapters; integration tests with a uinput test source pad | done |
-| 4 | TUI, chord wiring, notifications, main loop, profile file, command line (stages 4 and 5 of the first plan) | plan written, waiting for approval |
+| 4 | TUI, chord wiring, notifications, main loop, profile file, command line (stages 4 and 5 of the first plan) | done |
 | 5 | merged into stage 4 | — |
 | 6 | Test in SnowRunner (Proton) with both dongles; double input check; README usage and udev section | not started |
 
@@ -34,10 +34,14 @@
   suppression: `virtual_pad.py`, `UInput` events argument (design.md section 21). `find_pads()` on this
   machine lists `/dev/input/event26` (BIGBIG WON) and `/dev/input/event28` (8BitDo).
 
+- Stage 4: `config.py`, `notify.py`, `app.py` (`Session`), `tui.py`, `__main__.py`. 204 tests pass (unit,
+  integration, one end-to-end test in a pseudo-terminal with a uinput test source pad). The stage 1 placeholder
+  test `test_entry_point.py` is removed; `tests/devices.py` holds the test source pad and read helpers.
+
 ## Next
 
-- Approval of the stage 4 plan (design.md sections 9, 10 "Load errors", 12, 14, 14a, "Stage 4 contracts",
-  AC20–AC31, section 20b).
+- Review of stages 4 and 5 with the user; next steps decided then.
+- Stage 6: run with both dongles; SnowRunner test; double input check; README game setup section.
 
 ## Later
 

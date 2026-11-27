@@ -199,8 +199,9 @@ On every master switch change:
 - desktop notification, unless `--no-notify` is given:
   `notify-send --app-name="Controller Layout Swapper" --expire-time=2000 --transient "<summary>"` with summary
   `Profile ON: <profile name>` or `Profile OFF: <profile name>`. The tool does not wait for `notify-send` to
-  exit. When `notify-send` is not installed, the TUI message line shows `notify-send not found`;
-- TUI message line: `Profile ON` or `Profile OFF`.
+  exit;
+- TUI message line: `Profile ON` or `Profile OFF`. When `notify-send` is not installed:
+  `Profile ON; notify-send not found`.
 
 ## 10. Profile file
 
@@ -343,14 +344,18 @@ python -m controller_layout_swapper [same options]
 ```
 Controller Layout Swapper
 Device:  <name> (<path>) | waiting for controller
-Profile: One-hand (right)        Master: ON
+Profile: One-hand (right)  Master: ON
   1 [x] Sticks
   2 [x] LT / RB
   3 [x] LB / RT
 Hold L3 + R3 for 1.0 s to switch.
 space: master  1-9: toggle swap  q: quit
-<last message>
+<message>
 ```
+
+A profile without swaps shows `  (no swaps in profile)` in place of the swap lines. Message line texts:
+`Controller connected: <name>`, `Controller disconnected`, `Controller disconnected: <error text>`,
+`Cannot open <path>: <error text>`, `Profile ON`, `Profile OFF`, `Swap <n> <label>: on|off`.
 
 ## 15. Hardware probe results
 

@@ -1,0 +1,150 @@
+"""Profile file location, loading and error messages."""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import assert_never
+
+from controller_layout_swapper.controls import Button, Stick, Trigger
+from controller_layout_swapper.profile import (
+    DEFAULT_PROFILE_TEXT,
+    HOLD_MS_MAX,
+    HOLD_MS_MIN,
+    MAX_SWAPS,
+    ActiveOverlap,
+    DuplicateLabel,
+    InvalidPair,
+    MissingKey,
+    OutOfRange,
+    Profile,
+    ProfileError,
+    SelfSwap,
+    TomlSyntaxError,
+    UnknownControl,
+    UnknownKey,
+    WrongType,
+    parse_profile,
+)
+
+APP_DIR = "controller-layout-swapper"
+PROFILE_FILE = "profile.toml"
+
+
+@dataclass(frozen=True, slots=True)
+class ProfileNotFound:
+    """The profile file named on the command line does not exist."""
+
+    path: Path
+
+
+@dataclass(frozen=True, slots=True)
+class ProfileUnreadable:
+    """The profile file or its directory cannot be read or written."""
+
+    path: Path
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class ProfileInvalid:
+    """The profile file content has a parse error."""
+
+    path: Path
+    error: ProfileError
+
+
+type LoadError = ProfileNotFound | ProfileUnreadable | ProfileInvalid
+
+
+def default_profile_path(env: Mapping[str, str]) -> Path:
+    """Return the default profile path for the environment ``env``.
+
+    ``$XDG_CONFIG_HOME`` is used when set and not empty, otherwise ``$HOME/.config``.
+    """
+    config_home = env.get("XDG_CONFIG_HOME") or str(
+        Path(env.get("HOME") or Path.home()) / ".config"
+    )
+    return Path(config_home) / APP_DIR / PROFILE_FILE
+
+
+def load_profile(path: Path, *, create_default: bool) -> Profile | LoadError:
+    """Load the profile at ``path``. With ``create_default``, a missing file is created first."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        if not create_default:
+            return ProfileNotFound(path)
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(DEFAULT_PROFILE_TEXT, encoding="utf-8")
+        except OSError as error:
+            return ProfileUnreadable(path, _reason(error))
+        text = DEFAULT_PROFILE_TEXT
+    except OSError as error:
+        return ProfileUnreadable(path, _reason(error))
+    except UnicodeDecodeError:
+        return ProfileUnreadable(path, "not UTF-8 text")
+    result = parse_profile(text)
+    if isinstance(result, Profile):
+        return result
+    return ProfileInvalid(path, result)
+
+
+_CONTROL_NAMES = ", ".join(control.value for kind in (Button, Trigger, Stick) for control in kind)
+
+_RANGES = {
+    "chord.hold_ms": f"must be {HOLD_MS_MIN} to {HOLD_MS_MAX}",
+    "trigger.press": "must be greater than 0 and at most 1",
+    "trigger.release": "must be greater than 0 and less than press",
+    "swaps": f"at most {MAX_SWAPS} swaps",
+}
+
+
+def describe_profile_error(error: ProfileError) -> str:
+    """Return a one-line message for a profile parse error."""
+    match error:
+        case TomlSyntaxError(message=message):
+            return f"invalid TOML: {message}"
+        case MissingKey(path=path):
+            return f"{path}: required key is missing"
+        case UnknownKey(path=path):
+            return f"{path}: unknown key"
+        case WrongType(path=path, expected=expected):
+            return f"{path}: expected {expected}"
+        case UnknownControl(path=path, name=name):
+            return f"{path}: unknown control {name!r}; controls: {_CONTROL_NAMES}"
+        case InvalidPair(path=path):
+            return (
+                f"{path}: a pair is two buttons, two triggers, the two sticks,"
+                " or a trigger and a button"
+            )
+        case SelfSwap(path=path):
+            return f"{path}: both controls are the same"
+        case DuplicateLabel(path=path, label=label):
+            return f"{path}: label {label!r} is used by another swap"
+        case OutOfRange(path=path):
+            return f"{path}: {_RANGES.get(path, 'out of range')}"
+        case ActiveOverlap(path=path, other=other):
+            return (
+                f"{path}: shares a control with enabled swap {other};"
+                " only one of them can be enabled"
+            )
+        case _:
+            assert_never(error)
+
+
+def describe_load_error(error: LoadError) -> str:
+    """Return a one-line message for a profile load error, starting with the file path."""
+    match error:
+        case ProfileNotFound(path=path):
+            return f"{path}: file not found"
+        case ProfileUnreadable(path=path, reason=reason):
+            return f"{path}: {reason}"
+        case ProfileInvalid(path=path, error=profile_error):
+            return f"{path}: {describe_profile_error(profile_error)}"
+        case _:
+            assert_never(error)
+
+
+def _reason(error: OSError) -> str:
+    return error.strerror or str(error)
