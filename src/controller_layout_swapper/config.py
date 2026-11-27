@@ -24,14 +24,13 @@ from controller_layout_swapper.profile import (
     Profile,
     ProfileError,
     SelfSwap,
-    SpeedSettings,
     TomlSyntaxError,
     UnknownControl,
     UnknownKey,
     WrongType,
     parse_profile,
 )
-from controller_layout_swapper.profile_edit import with_speed
+from controller_layout_swapper.profile_edit import ProfileState, SwapsDiffer, with_state
 
 APP_DIR = "controller-layout-swapper"
 PROFILE_FILE = "profile.toml"
@@ -97,10 +96,20 @@ def load_profile(path: Path, *, create_default: bool) -> Profile | LoadError:
     return ProfileInvalid(path, result)
 
 
-def save_speed(path: Path, speed: SpeedSettings) -> LoadError | None:
-    """Write ``speed`` into the profile file at ``path``; return ``None`` after writing.
+@dataclass(frozen=True, slots=True)
+class SwapsChanged:
+    """The swap labels in the profile file differ from the loaded profile."""
 
-    The file is changed with ``with_speed`` and replaced through a temporary file in its directory. On an
+    path: Path
+
+
+type SaveError = LoadError | SwapsChanged
+
+
+def save_state(path: Path, state: ProfileState) -> SaveError | None:
+    """Write ``state`` into the profile file at ``path``; return ``None`` after writing.
+
+    The file is changed with ``with_state`` and replaced through a temporary file in its directory. On an
     error the file stays unchanged.
     """
     try:
@@ -112,7 +121,9 @@ def save_speed(path: Path, speed: SpeedSettings) -> LoadError | None:
         return ProfileUnreadable(path, _reason(error))
     except UnicodeDecodeError:
         return ProfileUnreadable(path, "not UTF-8 text")
-    result = with_speed(text, speed)
+    result = with_state(text, state)
+    if isinstance(result, SwapsDiffer):
+        return SwapsChanged(path)
     if not isinstance(result, str):
         return ProfileInvalid(path, result)
     try:
@@ -120,6 +131,13 @@ def save_speed(path: Path, speed: SpeedSettings) -> LoadError | None:
     except OSError as error:
         return ProfileUnreadable(path, _reason(error))
     return None
+
+
+def describe_save_error(error: SaveError) -> str:
+    """Return a one-line message for a save error, starting with the file path."""
+    if isinstance(error, SwapsChanged):
+        return f"{error.path}: swaps differ from the loaded profile"
+    return describe_load_error(error)
 
 
 def _replace(target: Path, text: str) -> None:

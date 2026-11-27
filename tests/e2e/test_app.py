@@ -15,8 +15,13 @@ from pathlib import Path
 import pytest
 from evdev import InputDevice, UInput, ecodes, list_devices
 
-from controller_layout_swapper.profile import NEUTRAL_SPEED, SpeedSettings, StickSpeed
-from controller_layout_swapper.profile_edit import with_speed
+from controller_layout_swapper.profile import (
+    NEUTRAL_SPEED,
+    Profile,
+    SpeedSettings,
+    StickSpeed,
+    parse_profile,
+)
 from controller_layout_swapper.virtual_pad import VIRTUAL_NAME, VIRTUAL_PHYS, create_uinput
 from tests.devices import SOURCE_SPEC, read_raw
 
@@ -235,18 +240,25 @@ def test_reload_key_applies_the_edited_profile_while_the_virtual_pad_stays(
         assert process.wait(timeout=STARTUP_S) == 0
 
 
-def test_save_key_writes_the_stick_speed_into_the_profile_file(
+def test_save_key_writes_master_swaps_and_speed_into_the_profile_file(
     tmp_path: Path, source_pad: UInput
 ) -> None:
     profile = tmp_path / "profile.toml"
     profile.write_text(PROFILE_WITH_COMMENT, encoding="utf-8")
     source_path = os.fsdecode(source_pad.device.path)
     with running_tool(profile, source_path) as (process, terminal, _, _):
+        terminal.type(" ")
+        terminal.type("1")
         terminal.type("c")
         terminal.type("w")
         saved = wait_for_change(profile, PROFILE_WITH_COMMENT, time.monotonic() + STARTUP_S)
-        speed = SpeedSettings(enabled=False, left=NEUTRAL_SPEED, right=StickSpeed(0.95, 0.0))
-        assert saved == with_speed(PROFILE_WITH_COMMENT, speed)
+        result = parse_profile(saved)
+        assert isinstance(result, Profile)
+        assert result.enabled is False
+        assert [(entry.label, entry.enabled) for entry in result.swaps] == [("Bumpers", False)]
+        assert result.speed == SpeedSettings(
+            enabled=False, left=NEUTRAL_SPEED, right=StickSpeed(0.95, 0.0)
+        )
         assert 'name = "E2E"   # kept comment\n' in saved
         terminal.type("q")
         assert process.wait(timeout=STARTUP_S) == 0

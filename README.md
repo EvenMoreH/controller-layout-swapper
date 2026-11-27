@@ -53,13 +53,15 @@ command line, or no terminal.
 | `c` / `v` | right stick `factor` − 0.05 / + 0.05 |
 | `Z` / `X` (Shift) | left stick `deadzone` − 0.05 / + 0.05 |
 | `C` / `V` (Shift) | right stick `deadzone` − 0.05 / + 0.05 |
-| `w` | write the stick speed into the profile file |
+| `w` | write the profile switch, swap toggles and stick speed into the profile file |
 | `r` | reload the profile file |
 | `q`, Ctrl+C | quit |
 
-`w` writes the stick speed of the tool into the profile file: `speed.enabled`, and `factor` and `deadzone` of
-both sticks. Comments and all other content of the file stay; missing `[speed]` tables and keys are added.
-When the file is missing or is not a valid profile, nothing is written and the error is shown.
+`w` writes the current state of the tool into the profile file, so the next start begins with it: the profile
+switch (`enabled`), the swap toggles (`swaps[].enabled`) and the stick speed (`speed.enabled`, and `factor`
+and `deadzone` of both sticks). Comments and all other content of the file stay; missing keys and `[speed]`
+tables are added. Nothing is written, and the error is shown, when the file is missing, is not a valid
+profile, or lists other swaps than the loaded profile (labels and their order; `r` loads them).
 
 `r` reads the profile file again and applies it while the virtual pad stays; the profile switch keeps its
 current state. When the file has an error, the previous profile stays and the error is shown.

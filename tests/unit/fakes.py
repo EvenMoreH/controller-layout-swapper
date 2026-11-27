@@ -5,7 +5,8 @@ from collections.abc import Sequence
 from controller_layout_swapper.app import Saved
 from controller_layout_swapper.device import Disconnected
 from controller_layout_swapper.events import PadEvent
-from controller_layout_swapper.profile import Profile, SpeedSettings
+from controller_layout_swapper.profile import Profile
+from controller_layout_swapper.profile_edit import ProfileState
 
 type ReadResult = tuple[PadEvent, ...] | Disconnected | OSError
 
@@ -112,12 +113,12 @@ class FakeReloader:
 
 
 class FakeSaver:
-    """Records the speed settings it gets and returns queued save results, in order."""
+    """Records the profile states it gets and returns queued save results, in order."""
 
     def __init__(self) -> None:
         self.results: list[Saved | str] = []
-        self.calls: list[SpeedSettings] = []
+        self.calls: list[ProfileState] = []
 
-    def __call__(self, speed: SpeedSettings) -> Saved | str:
-        self.calls.append(speed)
+    def __call__(self, state: ProfileState) -> Saved | str:
+        self.calls.append(state)
         return self.results.pop(0)

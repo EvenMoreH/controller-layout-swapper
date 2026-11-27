@@ -16,8 +16,9 @@ from controller_layout_swapper.app import Saved, Session
 from controller_layout_swapper.config import (
     default_profile_path,
     describe_load_error,
+    describe_save_error,
     load_profile,
-    save_speed,
+    save_state,
 )
 from controller_layout_swapper.device import (
     PhysicalPad,
@@ -27,7 +28,8 @@ from controller_layout_swapper.device import (
     matching_pads,
 )
 from controller_layout_swapper.notify import DesktopNotifier, Notifier, SilentNotifier
-from controller_layout_swapper.profile import Profile, SpeedSettings
+from controller_layout_swapper.profile import Profile
+from controller_layout_swapper.profile_edit import ProfileState
 from controller_layout_swapper.tui import run
 from controller_layout_swapper.virtual_pad import VirtualPad
 
@@ -138,9 +140,9 @@ def _reload(path: Path) -> Profile | str:
     return result if isinstance(result, Profile) else describe_load_error(result)
 
 
-def _save(path: Path, speed: SpeedSettings) -> Saved | str:
-    error = save_speed(path, speed)
-    return Saved(path) if error is None else describe_load_error(error)
+def _save(path: Path, state: ProfileState) -> Saved | str:
+    error = save_state(path, state)
+    return Saved(path) if error is None else describe_save_error(error)
 
 
 def _list_devices(name: str | None) -> int:

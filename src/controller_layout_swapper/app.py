@@ -17,6 +17,7 @@ from controller_layout_swapper.profile import (
     stick_speed,
     valid_stick_speed,
 )
+from controller_layout_swapper.profile_edit import ProfileState
 
 RECONNECT_MS = 1000
 SPEED_STEP = 0.05
@@ -55,13 +56,13 @@ type Reloader = Callable[[], Profile | str]
 
 @dataclass(frozen=True, slots=True)
 class Saved:
-    """The stick speed is written into the profile file at ``path``."""
+    """The profile state is written into the profile file at ``path``."""
 
     path: Path
 
 
-type Saver = Callable[[SpeedSettings], Saved | str]
-"""Writes the stick speed into the profile file: saved, or the save error message."""
+type Saver = Callable[[ProfileState], Saved | str]
+"""Writes the profile state into the profile file: saved, or the save error message."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,8 +99,8 @@ class StepDeadzone:
 
 
 @dataclass(frozen=True, slots=True)
-class SaveSpeed:
-    """Write the stick speed into the profile file."""
+class SaveProfile:
+    """Write the master switch, swap toggles and stick speed into the profile file."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,7 +114,7 @@ class Quit:
 
 
 type KeyAction = (
-    FlipMaster | FlipSwap | FlipSpeed | StepSpeed | StepDeadzone | SaveSpeed | Reload | Quit
+    FlipMaster | FlipSwap | FlipSpeed | StepSpeed | StepDeadzone | SaveProfile | Reload | Quit
 )
 
 
@@ -210,8 +211,8 @@ class Session:
                 self._step_speed(stick, up=up)
             case StepDeadzone(stick=stick, up=up):
                 self._step_deadzone(stick, up=up)
-            case SaveSpeed():
-                self._save_speed()
+            case SaveProfile():
+                self._save_profile()
             case Reload():
                 self._reload()
             case Quit():
@@ -248,10 +249,7 @@ class Session:
             device=device,
             profile_name=self._profile.name,
             master=state.master,
-            swaps=tuple(
-                (swap_entry.label, enabled)
-                for swap_entry, enabled in zip(self._profile.swaps, state.swaps, strict=True)
-            ),
+            swaps=self._swap_toggles(),
             speed=self._engine.speed,
             hold_ms=self._profile.hold_ms,
             message=self._message,
@@ -299,11 +297,23 @@ class Session:
         self._apply(self._engine.set_stick_speed(stick, candidate))
         self._message = f"{label} stick dead zone: {deadzone:.2f}"
 
-    def _save_speed(self) -> None:
-        result = self._saver(self._engine.speed)
+    def _swap_toggles(self) -> tuple[tuple[str, bool], ...]:
+        """(label, enabled) of each swap of the loaded profile."""
+        return tuple(
+            (swap_entry.label, enabled)
+            for swap_entry, enabled in zip(
+                self._profile.swaps, self._engine.state.swaps, strict=True
+            )
+        )
+
+    def _save_profile(self) -> None:
+        state = ProfileState(
+            master=self._engine.state.master, swaps=self._swap_toggles(), speed=self._engine.speed
+        )
+        result = self._saver(state)
         match result:
             case Saved(path=path):
-                self._message = f"Stick speed saved: {path}"
+                self._message = f"Profile saved: {path}"
             case str():
                 self._message = f"Save failed: {result}"
             case _:

@@ -11,7 +11,7 @@ from controller_layout_swapper.app import (
     Quit,
     Reload,
     Saved,
-    SaveSpeed,
+    SaveProfile,
     Session,
     StepDeadzone,
     StepSpeed,
@@ -29,6 +29,7 @@ from controller_layout_swapper.profile import (
     SwapEntry,
     TriggerThresholds,
 )
+from controller_layout_swapper.profile_edit import ProfileState
 
 from .fakes import (
     FakeFinder,
@@ -434,25 +435,36 @@ def test_a_dead_zone_step_outside_the_range_does_nothing(
     assert h.session.screen.message == message
 
 
-def test_save_key_passes_the_current_speed_to_the_saver() -> None:
-    h = Harness(make_profile(speed=speed_settings(right=StickSpeed(0.3, 0.35))))
+def test_save_key_passes_master_swaps_and_speed_to_the_saver() -> None:
+    profile = make_profile(BUMPERS, FACE, speed=speed_settings(right=StickSpeed(0.3, 0.35)))
+    h = Harness(profile)
     h.session.on_tick(0)
     h.session.on_key(StepSpeed(Stick.RIGHT, up=False), 0)
     h.session.on_key(FlipSpeed(), 0)
+    h.session.on_key(FlipSwap(1), 0)
+    h.session.on_key(FlipMaster(), 0)
     writes = len(h.sink.writes)
     h.saver.results.append(Saved(Path("/p/profile.toml")))
-    h.session.on_key(SaveSpeed(), 0)
-    assert h.saver.calls == [speed_settings(right=StickSpeed(0.25, 0.35), enabled=False)]
-    assert h.session.screen.message == "Stick speed saved: /p/profile.toml"
-    assert speed_of(h) == speed_settings(right=StickSpeed(0.25, 0.35), enabled=False)
+    h.session.on_key(SaveProfile(), 0)
+    speed = speed_settings(right=StickSpeed(0.25, 0.35), enabled=False)
+    assert h.saver.calls == [
+        ProfileState(master=False, swaps=(("Bumpers", True), ("Face", True)), speed=speed)
+    ]
+    assert h.session.screen.message == "Profile saved: /p/profile.toml"
+    assert h.session.screen.master is False
+    assert h.session.screen.swaps == (("Bumpers", True), ("Face", True))
+    assert speed_of(h) == speed
     assert len(h.sink.writes) == writes
-    assert h.notifier.calls == []
+    assert h.notifier.calls == [(False, "One-hand")]
 
 
-def test_a_failed_save_shows_the_error_and_keeps_the_speed() -> None:
-    h = Harness(make_profile(speed=speed_settings()))
+def test_a_failed_save_shows_the_error_and_keeps_the_state() -> None:
+    h = Harness(make_profile(BUMPERS, speed=speed_settings()))
     h.saver.results.append("/p/profile.toml: Permission denied")
-    h.session.on_key(SaveSpeed(), 0)
-    assert h.saver.calls == [speed_settings()]
+    h.session.on_key(SaveProfile(), 0)
+    assert h.saver.calls == [
+        ProfileState(master=True, swaps=(("Bumpers", True),), speed=speed_settings())
+    ]
     assert h.session.screen.message == "Save failed: /p/profile.toml: Permission denied"
+    assert h.session.screen.swaps == (("Bumpers", True),)
     assert speed_of(h) == speed_settings()

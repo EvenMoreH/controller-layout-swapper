@@ -8,7 +8,7 @@ from controller_layout_swapper.app import (
     KeyAction,
     Quit,
     Reload,
-    SaveSpeed,
+    SaveProfile,
     ScreenModel,
     StepDeadzone,
     StepSpeed,
@@ -37,7 +37,7 @@ from controller_layout_swapper.tui import key_action, render
         (ord("C"), StepDeadzone(Stick.RIGHT, up=False)),
         (ord("V"), StepDeadzone(Stick.RIGHT, up=True)),
         (ord("r"), Reload()),
-        (ord("w"), SaveSpeed()),
+        (ord("w"), SaveProfile()),
     ],
 )
 def test_key_action_maps_space_digits_and_letters(key: int, action: KeyAction) -> None:
@@ -69,7 +69,7 @@ def test_render_connected_screen() -> None:
         "  2 [ ] LT / RB",
         "Speed:   ON  left 1.00  right 0.60 (dead zone 0.25)",
         "Hold L3 + R3 for 1.0 s to switch.",
-        "space: master  1-9: toggle swap  s: speed  w: save speed  r: reload  q: quit",
+        "space: master  1-9: toggle swap  s: speed  w: save  r: reload  q: quit",
         "z/x: left speed -/+  c/v: right speed -/+  with Shift: dead zone -/+",
         "Controller connected: 8BitDo Ultimate 2C Wireless Controller",
     ]
@@ -92,7 +92,7 @@ def test_render_waiting_screen_without_swaps() -> None:
         "  (no swaps in profile)",
         "Speed:   OFF  left 1.00  right 1.00",
         "Hold L3 + R3 for 1.5 s to switch.",
-        "space: master  1-9: toggle swap  s: speed  w: save speed  r: reload  q: quit",
+        "space: master  1-9: toggle swap  s: speed  w: save  r: reload  q: quit",
         "z/x: left speed -/+  c/v: right speed -/+  with Shift: dead zone -/+",
         "",
     ]

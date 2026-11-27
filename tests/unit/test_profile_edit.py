@@ -11,7 +11,13 @@ from controller_layout_swapper.profile import (
     TomlSyntaxError,
     parse_profile,
 )
-from controller_layout_swapper.profile_edit import with_speed
+from controller_layout_swapper.profile_edit import (
+    ProfileState,
+    SwapsDiffer,
+    with_speed,
+    with_state,
+    with_switches,
+)
 
 SPEED = SpeedSettings(enabled=True, left=StickSpeed(0.35, 0.3), right=StickSpeed(0.25, 0.35))
 
@@ -145,3 +151,98 @@ def test_with_speed_returns_the_error_of_an_invalid_profile(text: str, error: Pr
 def test_with_speed_returns_out_of_range_for_an_invalid_speed() -> None:
     speed = SpeedSettings(enabled=True, left=StickSpeed(5.0, 0.0), right=StickSpeed(1.0, 0.0))
     assert with_speed(BASE, speed) == OutOfRange("speed.left_stick.factor")
+
+
+TWO_SWAPS = """\
+name = "Two"
+enabled = true            # master switch state on start
+
+[[swaps]]
+label = "Sticks"          # first
+pair = ["left_stick", "right_stick"]
+enabled = true            # on start
+
+[[swaps]]
+label = "LT / RB"
+pair = ["lt", "rb"]
+"""
+
+
+def switched(text: str, master: bool, swaps: tuple[tuple[str, bool], ...]) -> str:
+    result = with_switches(text, master, swaps)
+    assert isinstance(result, str)
+    return result
+
+
+def test_with_switches_updates_master_and_swap_toggles_and_keeps_comments() -> None:
+    assert switched(TWO_SWAPS, False, (("Sticks", False), ("LT / RB", True))) == (
+        TWO_SWAPS.replace(
+            "enabled = true            # master", "enabled = false            # master"
+        )
+        .replace("enabled = true            # on start", "enabled = false            # on start")
+        .replace('pair = ["lt", "rb"]\n', 'pair = ["lt", "rb"]\nenabled = true\n')
+    )
+
+
+def test_with_switches_adds_a_missing_master_key_before_the_tables() -> None:
+    text = 'name = "Two"\n\n[[swaps]]\nlabel = "Sticks"\npair = ["left_stick", "right_stick"]\n'
+    result = switched(text, True, (("Sticks", True),))
+    profile = parsed(result)
+    assert profile.enabled
+    assert [entry.enabled for entry in profile.swaps] == [True]
+    assert result.startswith('name = "Two"\n')
+
+
+def test_with_switches_updates_an_inline_swaps_array() -> None:
+    text = (
+        'name = "Inline"\n'
+        'swaps = [{ label = "A/B", pair = ["a", "b"] }, '
+        '{ label = "X/Y", pair = ["x", "y"], enabled = true }]  # swaps\n'
+    )
+    result = switched(text, False, (("A/B", True), ("X/Y", False)))
+    assert "]  # swaps\n" in result
+    profile = parsed(result)
+    assert not profile.enabled
+    assert [entry.enabled for entry in profile.swaps] == [True, False]
+
+
+def test_with_switches_keeps_a_profile_without_swaps() -> None:
+    text = 'name = "None"\nenabled = false # off\nswaps = []\n'
+    assert switched(text, True, ()) == 'name = "None"\nenabled = true # off\nswaps = []\n'
+
+
+@pytest.mark.parametrize(
+    "swaps",
+    [
+        (("Sticks", True),),
+        (("Sticks", True), ("LT / RB", False), ("LB / RT", False)),
+        (("LT / RB", False), ("Sticks", True)),
+        (("Sticks", True), ("LT/RB", False)),
+    ],
+)
+def test_with_switches_returns_swaps_differ_for_other_swaps(
+    swaps: tuple[tuple[str, bool], ...],
+) -> None:
+    assert with_switches(TWO_SWAPS, True, swaps) == SwapsDiffer()
+
+
+def test_with_switches_returns_the_error_of_an_invalid_profile() -> None:
+    assert with_switches("swaps = []\n", True, ()) == MissingKey("name")
+
+
+def test_with_state_writes_switches_and_speed_into_the_default_profile() -> None:
+    swaps = (("Sticks", False), ("LT / RB", True), ("LB / RT", False))
+    state = ProfileState(master=False, swaps=swaps, speed=SPEED)
+    result = with_state(DEFAULT_PROFILE_TEXT, state)
+    assert isinstance(result, str)
+    profile = parsed(result)
+    assert not profile.enabled
+    assert tuple((entry.label, entry.enabled) for entry in profile.swaps) == swaps
+    assert profile.speed == SPEED
+    assert "# master switch state on start\n" in result
+    assert "# 0.1 to 2.0\n" in result
+
+
+def test_with_state_returns_swaps_differ() -> None:
+    state = ProfileState(master=True, swaps=(), speed=SPEED)
+    assert with_state(DEFAULT_PROFILE_TEXT, state) == SwapsDiffer()

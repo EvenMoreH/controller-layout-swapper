@@ -1,10 +1,61 @@
-"""Stick speed written into profile text, keeping comments and the rest of the text (tomlkit)."""
+"""Tool state written into profile text, keeping comments and the rest of the text (tomlkit)."""
 
 from collections.abc import MutableMapping
+from dataclasses import dataclass
 
 import tomlkit
 
 from controller_layout_swapper.profile import Profile, ProfileError, SpeedSettings, parse_profile
+
+
+@dataclass(frozen=True, slots=True)
+class ProfileState:
+    """The state of the tool that the profile file stores."""
+
+    master: bool
+    swaps: tuple[tuple[str, bool], ...]
+    """(label, enabled) of each swap, in profile order."""
+    speed: SpeedSettings
+
+
+@dataclass(frozen=True, slots=True)
+class SwapsDiffer:
+    """The swap labels of the profile text differ from the labels of the state."""
+
+
+type EditError = ProfileError | SwapsDiffer
+
+
+def with_state(text: str, state: ProfileState) -> str | EditError:
+    """Return ``text`` with the master switch, swap toggles and stick speed of ``state``."""
+    switched = with_switches(text, state.master, state.swaps)
+    if not isinstance(switched, str):
+        return switched
+    return with_speed(switched, state.speed)
+
+
+def with_switches(text: str, master: bool, swaps: tuple[tuple[str, bool], ...]) -> str | EditError:
+    """Return ``text`` with ``master`` as top-level ``enabled`` and the toggles of ``swaps``.
+
+    The labels of ``swaps`` must be the swap labels of ``text``, in the same order.
+    """
+    current = parse_profile(text)
+    if not isinstance(current, Profile):
+        return current
+    if tuple(entry.label for entry in current.swaps) != tuple(label for label, _ in swaps):
+        return SwapsDiffer()
+    document = tomlkit.parse(text)
+    document["enabled"] = master
+    if swaps:
+        entries = document["swaps"]
+        # parse_profile has checked that "swaps" is an array of tables.
+        if not isinstance(entries, list):
+            raise TypeError("swaps is not an array")
+        for entry, (_, enabled) in zip(entries, swaps, strict=True):
+            if not isinstance(entry, MutableMapping):
+                raise TypeError("a swap is not a table")
+            entry["enabled"] = enabled
+    return _checked(tomlkit.dumps(document))
 
 
 def with_speed(text: str, speed: SpeedSettings) -> str | ProfileError:
@@ -23,11 +74,13 @@ def with_speed(text: str, speed: SpeedSettings) -> str | ProfileError:
         stick_table = _table(table, key)
         stick_table["factor"] = stick.factor
         stick_table["deadzone"] = stick.deadzone
-    result = tomlkit.dumps(document)
-    edited = parse_profile(result)
-    if not isinstance(edited, Profile):
-        return edited
-    return result
+    return _checked(tomlkit.dumps(document))
+
+
+def _checked(text: str) -> str | ProfileError:
+    """Return ``text``, or its error when it is not a valid profile."""
+    result = parse_profile(text)
+    return text if isinstance(result, Profile) else result
 
 
 def _table(parent: MutableMapping[str, object], key: str) -> MutableMapping[str, object]:
