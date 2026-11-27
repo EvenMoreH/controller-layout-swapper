@@ -90,6 +90,7 @@
 | Q9 | TUI keys | under the left hand: `z`/`x` left, `c`/`v` right, Shift for the dead zone |
 | Q10 | Meaning of `factor` | share of the range above the game's dead zone |
 | Q11 | `factor` key step | 0.05, the same as the dead zone step |
+| Q12 | Lowest `factor` | 0.1 |
 
 ## Needs hardware
 
