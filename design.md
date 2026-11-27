@@ -588,9 +588,9 @@ character turns the other half into a space.
 
 | Terminal | Layout |
 |---|---|
-| at least 80 × 20 | wide: panels in a left column, the key table in a right column |
-| at least 44 × 19, not wide | compact: panels in one column, one key line, `?` opens the key table |
-| smaller | empty except `Terminal too small: <w> × <h>, needs 44 × 19` in the middle row, centered (`WARN`) |
+| at least 80 × 18 | wide: panels in a left column, the key table in a right column |
+| at least 48 × 17, not wide | compact: panels without the key table, one key line, `?` opens the key table |
+| smaller | empty except `Terminal too small: <w> × <h>, needs 48 × 17` in the middle row, centered (`WARN`) |
 
 Both layouts hold 9 swaps (the most a profile has), so loading a profile does not change the layout.
 
@@ -681,9 +681,9 @@ Wide layout, rows from the top (L = `width − 32`, the left column width):
 | Rows | Content |
 |---|---|
 | 0 | header with the title (below) |
-| 1–7 | panel `Profile`, columns 0 … L−1, 5 content rows |
-| 8–11 | panel `Stick speed`, columns 0 … L−1, 2 content rows |
-| 12 … | panel `Swaps`, columns 0 … L−1, swaps in 2 columns |
+| 1–5 | panel `Profile`, columns 0 … L−19, 3 content rows; panel `Switch`, columns L−18 … L−1 |
+| 6–9 | panel `Stick speed`, columns 0 … L−1, 2 content rows |
+| 10 … | panel `Swaps`, columns 0 … L−1, swaps in 2 columns |
 | 1–15 | panel `Controls`, columns L … width−1, the key table (13 rows) |
 | height−1 | message line |
 
@@ -692,9 +692,9 @@ Compact layout, rows from the top:
 | Rows | Content |
 |---|---|
 | 0 | header without the title |
-| 1–7 | panel `Profile`, full width |
-| 8–11 | panel `Stick speed`, full width |
-| 12 … | panel `Swaps`, full width, swaps in 3 columns |
+| 1–5 | panel `Profile`, columns 0 … width−19; panel `Switch`, columns width−18 … width−1 |
+| 6–9 | panel `Stick speed`, full width |
+| 10 … | panel `Swaps`, full width, swaps in 3 columns |
 | height−2 | message line |
 | height−1 | from column 1: `space switch  p profiles  ? keys  q quit` (keys `KEY`, descriptions `NORMAL`) |
 
@@ -714,15 +714,18 @@ Profile panel content (columns counted from the content start):
 |---|---|
 | 1 | profile name (`STRONG`); `★ default` right-aligned (`WARN`) for the default profile. Without a profile: `No profile` (`DIM`) |
 | 2 | file name (`DIM`). Without a profile: `Press p to load a profile` (`DIM`) |
-| 3, 4 | `Switch` in row 3; at column 13 the master switch state in block letters, 2 rows high: `ON` (`ON`) or `OFF` (`OFF`) |
-| 5 | `On at load`; at column 13 `ON` (`ON`) or `OFF` (`OFF`); `● unsaved` right-aligned (`WARN`) with unsaved changes |
+| 3 | `On at load`; at column 13 `ON` (`ON`) or `OFF` (`OFF`); `● unsaved` right-aligned (`WARN`) with unsaved changes |
 
-Block letters (`big_text`), one space between letters:
+Switch panel: 18 cells wide, 3 content rows: the master switch state in block letters, `ON` (`ON`) or `OFF`
+(`OFF`), from column `(14 − letters width) // 2` of the content.
+
+Block letters (`big_text`), 3 rows high, one space between letters:
 
 ```
-O    N     F
-█▀█  █▄ █  █▀▀
-█▄█  █ ▀█  █▀
+O     N     F
+▄▀▀▄  █▄ █  █▀▀▀
+█  █  █▀▄█  █▀▀
+▀▄▄▀  █ ▀█  █
 ```
 
 Stick speed panel: right title `ON` (`ON`) or `OFF` (`OFF`). Row 1 `Left`, row 2 `Right`; at column 7 the factor
@@ -1483,6 +1486,18 @@ COLOR_PAIRS: Mapping[int, tuple[int, int]]
 def style_attributes(*, colors: bool) -> Mapping[Style, tuple[int, int]]: ...   # (color pair, attribute bits)
 ```
 
+### Stage 18 contracts
+
+```python
+# view.py
+WIDE_MIN_HEIGHT = 18
+MIN_WIDTH = 48
+MIN_HEIGHT = 17
+SWITCH_WIDTH = 18
+PROFILE_HEIGHT = 5
+def big_text(text: str) -> tuple[str, str, str]: ...   # 3 rows
+```
+
 ### Stage 17 contracts
 
 ```python
@@ -1751,6 +1766,18 @@ COLOR_PAIRS = {1: cyan, 2: green, 3: yellow, 4: red, 5: black on cyan}   # foreg
   screen at 80 × 24, green bold block letters, bold without colors under `NO_COLOR`, the key table box, and the
   layouts after a resize to 100 × 30, 60 × 20 and 42 × 20.
 
+### Stage 18: the Switch box
+
+- **AC96** Panel `Switch`, 18 cells wide, 3 content rows: `ON` / `OFF` in 3-row block letters, centered, `ON`
+  in `ON`, `OFF` in `OFF`; in the wide layout between `Profile` and `Controls`, in the compact layout right of
+  `Profile`.
+- **AC97** Panel `Profile`, 3 content rows: the name with `★ default`, the file name, `On at load` with
+  `● unsaved`; its width is the left column width − 18.
+- **AC98** The wide layout from 80 × 18, the compact layout from 48 × 17, the size message below
+  (`needs 48 × 17`); 9 swaps fit both layouts.
+- **AC99** End to end with `pyte`: the wide screen at 80 × 24, green bold block letters, bold without colors
+  under `NO_COLOR`, the layouts after a resize to 100 × 30, 60 × 20 and 46 × 20.
+
 ## 20. Test list (stage 2)
 
 All unit tests.
@@ -1973,6 +2000,18 @@ nodes by polling with a deadline. They do not write `BTN_MODE`.
 | 149 | render profile line and overlays | unit | AC74 |
 | 150 | main: preparation, start profile, exit statuses | unit | AC75 |
 | 151 | end to end: default profile at start, switch, set default | e2e | AC76 |
+
+## 20l. Test list (stage 18)
+
+| # | Test | Kind | AC |
+|---|---|---|---|
+| 180 | big_text of ON and OFF in 3 rows | unit | AC96 |
+| 181 | wide screen text at 80 × 24; waiting without a profile | unit | AC96, AC97 |
+| 182 | compact screen text at 48 × 17, master off | unit | AC96, AC97 |
+| 183 | Switch box styles ON and OFF | unit | AC96 |
+| 184 | layout choice: 80 × 18 wide; 79 × 24 and 80 × 17 compact; 48 × 17 compact; size message at 47 × 17 and 48 × 16 | unit | AC98 |
+| 185 | nine swaps at 80 × 18 and 48 × 17 above the message | unit | AC98 |
+| 186 | end to end with pyte: wide screen, letter colors, NO_COLOR, resize to 100 × 30, 60 × 20, 46 × 20 | e2e | AC99 |
 
 ## 20k. Test list (stage 17)
 
