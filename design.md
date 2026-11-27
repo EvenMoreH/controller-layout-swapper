@@ -257,6 +257,7 @@ Parse errors. Each one names the key path, for example `swaps[2].pair`:
 |---|---|
 | Name | `Microsoft X-Box 360 pad` |
 | Vendor / product | `045e` / `028e` |
+| Version | `0x0114` |
 | Bus | USB |
 | Keys | buttons from section 5 |
 | Axes | axes and ranges from section 5; sticks fuzz 16, flat 128 |
@@ -304,16 +305,26 @@ space: master  1-9: toggle swap  q: quit
 
 ## 15. Hardware probe results
 
-Filled in from the hardware probe (status.md, stage 3).
+Probed on 2026-11-27 with both dongles connected over USB, pads in X-input mode.
 
 | Field | BIGBIG WON dongle | 8BitDo dongle |
 |---|---|---|
-| Vendor / product | | |
-| Kernel driver | | |
-| Device name | | |
-| Button codes | | |
-| Axis ranges | | |
-| hidraw node | | |
+| Vendor / product | `413d` / `2104` | `2dc8` / `310a` |
+| Version | `0x0100` | `0x0114` |
+| evdev name | `Black Shark Green Ghost Gamepad` | `8BitDo Ultimate 2C Wireless Controller` |
+| Kernel driver | `xpad` (USB interface 0, class `ff`/`5d`/`01`) | `xpad` (USB interface 0, class `ff`/`5d`/`01`) |
+| Keys | `BTN_A` `BTN_B` `BTN_X` `BTN_Y` `BTN_TL` `BTN_TR` `BTN_SELECT` `BTN_START` `BTN_MODE` `BTN_THUMBL` `BTN_THUMBR` | same |
+| Sticks | `ABS_X` `ABS_Y` `ABS_RX` `ABS_RY`: −32768 … 32767, fuzz 16, flat 128 | same |
+| Triggers | `ABS_Z` `ABS_RZ`: 0 … 255 | same |
+| D-pad | `ABS_HAT0X` `ABS_HAT0Y`: −1 … 1 | same |
+| Force feedback | `FF_RUMBLE` and others | same |
+| Event node ACL | `uaccess` for the session user | same |
+| Other USB interfaces | 1: HID keyboard (`2.4G XBOX 360 For Windows Keyboard`, own evdev node); 2: vendor HID (usage page `0xff7a`) | 1: HID keyboard; 2: vendor HID (usage page `0xff7a`) |
+| hidraw nodes | interfaces 1 and 2, mode `0600 root` | interfaces 1 and 2, `uaccess` for the session user |
+
+Both pads report the same key codes and axis ranges as the virtual pad, so normalization returns the input
+unchanged for them. Gamepad input arrives only through the `xpad` interface; the hidraw nodes belong to the
+keyboard and vendor interfaces.
 
 ## 16. Double input
 
@@ -323,12 +334,18 @@ The game may read the physical controller through a path that the grab does not 
 |---|---|---|
 | evdev `/dev/input/event*` | yes | |
 | joydev `/dev/input/js*` | yes | |
-| hidraw `/dev/hidraw*` | no | exists only for HID-driver devices; `xpad` devices are not HID |
+| hidraw `/dev/hidraw*` | no | on both dongles only the keyboard and vendor interfaces have hidraw nodes (section 15) |
 | Steam Input | no | disabled for the game |
 
-Mitigations for hidraw, when the probe shows a hidraw node: a udev rule that removes access to that hidraw
-node, or `SDL_JOYSTICK_HIDAPI=0` in the game's launch options. `SDL_GAMECONTROLLER_IGNORE_DEVICES` with the
-physical VID/PID is not usable when the physical pad reports `045e:028e`, because it also hides the virtual pad.
+Both dongles report their own VID/PID, not `045e:028e`, so these launch options hide the physical pads from SDL
+without hiding the virtual pad:
+
+```
+SDL_GAMECONTROLLER_IGNORE_DEVICES=0x413d/0x2104,0x2dc8/0x310a %command%
+```
+
+`SDL_JOYSTICK_HIDAPI=0` turns off SDL's hidraw access. Whether the game reads the 8BitDo vendor hidraw node is
+checked in stage 6.
 
 ## 17. Module layout
 
