@@ -47,8 +47,8 @@
 
 - Stage 7: `PadInfo`, `matching_pads`, `describe_pad`, `PacketFilter`, `PhysicalPad.state`; `--name`,
   `--list-devices`; pad state passed to the engine on open; exit 2 without a terminal. 225 tests pass. The
-  `find_pads` integration tests compare paths of `PadInfo` entries. `--list-devices --name` with the real pads
-  is not run yet: both pads were off (dongles in idle mode).
+  `find_pads` integration tests compare paths of `PadInfo` entries. `--list-devices` with both real pads on
+  lists both pads; `--list-devices --name` lists the matching one.
 
 - Stage 8: `speed.py` (`shape`), `[speed]` in the profile format and the default profile text,
   `Engine.set_speed_enabled`, `set_stick_speed`, `set_profile`, `speed`; keys `s`, `z`, `x`, `n`, `m`, `r`;
@@ -67,9 +67,11 @@
 
 - Stage 10: `SPEED_STEP` is 0.05. The stage 8 and 9 session tests of factor steps expect 0.05 steps.
 
+- The Ascent: the game uses only the virtual pad; stick speed works.
+
 ## Next
 
-- Stick speed in The Ascent.
+- Save the stick speed values to the profile file from the TUI, keeping comments.
 
 ## Later
 
@@ -94,4 +96,4 @@
 
 ## Needs hardware
 
-- Stick speed in The Ascent.
+- none

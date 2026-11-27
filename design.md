@@ -510,6 +510,8 @@ Stage 6 result: SnowRunner (Proton, Steam Input disabled for the game) with the 
 virtual pad, without launch options. With the 8BitDo dongle, the game did not respond to the virtual pad at
 `factor = 0.3` (section 6a), so it did not read the physical pad either.
 
+Stage 10 result: The Ascent used only the virtual pad, and stick speed worked.
+
 ## 17. Module layout
 
 ```
