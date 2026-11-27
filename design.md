@@ -1,0 +1,561 @@
+# Design
+
+## 1. Purpose
+
+A Linux tool that sits between a physical gamepad and a game. It reads the physical pad, applies a set of
+input swaps, and writes the result to a virtual Xbox 360 pad that the game uses. One action turns the whole
+set of swaps on or off while the game is running, so one controller serves a player who needs a one-handed
+layout and a player who uses the default layout.
+
+## 2. Scope
+
+### MVP
+
+1. Detect one controller, grab it, create the virtual pad.
+2. Swap kinds: button ↔ button, stick ↔ stick, trigger ↔ trigger, trigger ↔ button.
+3. One profile file, loaded on start. Each swap in it has its own on/off toggle.
+4. Master switch (profile on/off) from the TUI and from the controller chord L3 + R3 held.
+5. Every state change releases all outputs of the virtual pad.
+6. Desktop notification and TUI status line on master switch change.
+7. Controller disconnect and reconnect without restarting the tool.
+
+### Out of scope
+
+- Macros, turbo, combos, sequences.
+- Keyboard and mouse emulation.
+- Gyro, per-game auto-switching, cloud sync.
+- Force feedback of any kind: no rumble passthrough from the game, no rumble on the physical pad.
+- D-pad swaps (the D-pad is passed through unchanged).
+- Saving toggle changes back to the profile file.
+- Multiple controllers, multiple profiles, GUI, tray icon, systemd user service.
+
+## 3. Target hardware and environment
+
+| Item | Value |
+|---|---|
+| Controllers | BIGBIG WON pad with 2.4 GHz dongle; 8BitDo pad with 2.4 GHz dongle |
+| Controller mode | X-input (Xbox 360 event layout) |
+| Game | SnowRunner through Proton, Steam Input disabled for the game |
+| OS | Linux with evdev and uinput |
+| Python | 3.12 or newer |
+
+The vendor ID, product ID, driver, event codes, axis ranges and presence of a hidraw node for each dongle are
+recorded in section 15 after the hardware probe.
+
+## 4. Architecture
+
+```
+Physical pad (evdev, grabbed)
+        │ raw evdev events
+        ▼
+Input adapter ── evdev code → Control, raw value → normalized value
+        │ PadEvent
+        ▼
+Engine (pure logic) ◄── Profile, master switch, swap toggles, clock (now_ms)
+        │ PadEvent
+        ▼
+Output adapter ── Control → evdev code
+        │
+        ▼
+Virtual Xbox 360 pad (uinput) ──► Game
+
+TUI (curses) ──► Engine: master toggle, swap toggles
+Engine ──► Notifier (notify-send), TUI status line
+```
+
+- The engine has no I/O. It receives typed events and the current time and returns typed events.
+- The adapters are the only modules that use `evdev`.
+- One thread. The main loop waits on the physical device file descriptor and stdin with a 50 ms timeout and
+  calls `Engine.tick(now_ms)` on every iteration.
+
+## 5. Controls
+
+Codes are the ones the kernel `xpad` driver reports for an Xbox 360 layout. The virtual pad uses the same codes.
+
+### Buttons
+
+| Control | evdev code |
+|---|---|
+| `a` | `BTN_A` (0x130) |
+| `b` | `BTN_B` (0x131) |
+| `x` | `BTN_X` (0x133) |
+| `y` | `BTN_Y` (0x134) |
+| `lb` | `BTN_TL` (0x136) |
+| `rb` | `BTN_TR` (0x137) |
+| `back` | `BTN_SELECT` (0x13a) |
+| `start` | `BTN_START` (0x13b) |
+| `guide` | `BTN_MODE` (0x13c) |
+| `l3` | `BTN_THUMBL` (0x13d) |
+| `r3` | `BTN_THUMBR` (0x13e) |
+
+### Axes
+
+| Control | evdev code | Virtual pad range |
+|---|---|---|
+| Left stick X | `ABS_X` | −32768 … 32767 |
+| Left stick Y | `ABS_Y` | −32768 … 32767 |
+| Right stick X | `ABS_RX` | −32768 … 32767 |
+| Right stick Y | `ABS_RY` | −32768 … 32767 |
+| `lt` | `ABS_Z` | 0 … 255 |
+| `rt` | `ABS_RZ` | 0 … 255 |
+| D-pad X | `ABS_HAT0X` | −1 … 1 |
+| D-pad Y | `ABS_HAT0Y` | −1 … 1 |
+
+### Normalization
+
+The input adapter converts each physical axis value to the virtual pad range with the physical device's
+`absinfo` minimum and maximum:
+
+```
+out = out_min + round((raw − in_min) × (out_max − out_min) / (in_max − in_min))
+```
+
+The result is clamped to `[out_min, out_max]`. When the physical range equals the virtual range, the value is
+unchanged.
+
+### Rest state
+
+A control is at rest when:
+
+| Kind | Rest condition |
+|---|---|
+| Button | released |
+| Trigger | value ≤ 12 (5 % of 255) |
+| Stick axis | \|value\| ≤ 6553 (20 % of 32767) |
+| D-pad axis | value = 0 |
+
+## 6. Swaps
+
+A swap is a pair of controls. While a swap is active, input from either control is emitted as the other.
+
+| Kind | Pair | Behavior |
+|---|---|---|
+| Button ↔ button | any two different buttons | press/release of A is emitted as press/release of B, and B as A |
+| Stick ↔ stick | `left_stick`, `right_stick` | `ABS_X` ↔ `ABS_RX`, `ABS_Y` ↔ `ABS_RY`; values unchanged; stick clicks are not part of it |
+| Trigger ↔ trigger | `lt`, `rt` | `ABS_Z` ↔ `ABS_RZ`; values unchanged |
+| Trigger ↔ button | one trigger, one button | see below |
+
+Trigger ↔ button:
+
+- Physical trigger → output button: the button is pressed when the trigger value rises to `press × 255` or more,
+  and released when it falls below `release × 255`. Output is emitted only when the button state changes.
+- Physical button → output trigger: press emits 255, release emits 0.
+
+Controls not covered by an active swap pass through unchanged. A stick can only be swapped with the other stick.
+A control cannot be swapped with itself.
+
+### Shared controls
+
+Two swaps share a control when the same control appears in both, for example `lb ↔ rb` and `rt ↔ rb`. At most
+one swap per control is active at a time. The rule applied when a swap is turned on while another active swap
+shares a control is listed in `status.md` (open question Q1).
+
+### Master switch
+
+When the master switch is off, every event passes through unchanged and the swap toggles keep their values.
+When it is on, the active swaps are the enabled ones.
+
+## 7. State change transition
+
+A state change is a master switch change or a swap toggle change. On every state change the engine:
+
+1. Emits a rest value for every virtual pad output that is not at rest: button release, stick axis 0, trigger 0,
+   D-pad 0.
+2. Rebuilds the mapping table.
+3. Mutes every physical control that is not at rest at that moment. A muted control produces no output. The
+   first event that brings it to rest unmutes it, and that event is processed with the new mapping.
+
+The same release (step 1) is emitted when the physical controller disconnects.
+
+## 8. Controller chord
+
+The chord is the physical L3 + R3 held for `hold_ms` (default 1000 ms). It flips the master switch. The chord
+reads physical buttons, before any swap.
+
+| Situation | Output |
+|---|---|
+| L3 or R3 pressed alone | forwarded through the mapping |
+| The second of L3/R3 pressed while the first is held | chord armed at that time; the second press is not forwarded; a release is emitted for the first one's output |
+| Either released before `hold_ms` elapses | chord cancelled, no switch; the button still held stays muted until released |
+| Both still held when `hold_ms` elapses | master switch flips (section 7 applies); fires once per arming |
+| L3/R3 events after arming, until each is released | not forwarded |
+
+`Engine.tick(now_ms)` detects the elapsed hold time when no input events arrive. A game action bound to L3 and
+R3 pressed together cannot be triggered while the tool runs.
+
+## 9. Feedback
+
+On every master switch change:
+
+- desktop notification through `notify-send`: `Profile ON: <profile name>` or `Profile OFF`;
+- TUI status line update.
+
+## 10. Profile file
+
+Location: `$XDG_CONFIG_HOME/controller-layout-swapper/profile.toml` (`~/.config/...` when `XDG_CONFIG_HOME` is
+unset), or the path given with `--profile PATH`. When the file does not exist at the default location, the tool
+writes the default profile there and loads it.
+
+```toml
+name = "One-hand (right)"
+enabled = true            # master switch state on start
+
+[chord]
+hold_ms = 1000            # 200 … 5000
+
+[trigger]
+press = 0.5               # 0 < release < press ≤ 1
+release = 0.4
+
+[[swaps]]
+label = "Sticks"
+pair = ["left_stick", "right_stick"]
+enabled = true
+
+[[swaps]]
+label = "LT / RB"
+pair = ["lt", "rb"]
+enabled = true
+
+[[swaps]]
+label = "LB / RT"
+pair = ["lb", "rt"]
+enabled = true
+```
+
+Control names: `a`, `b`, `x`, `y`, `lb`, `rb`, `back`, `start`, `guide`, `l3`, `r3`, `lt`, `rt`, `left_stick`,
+`right_stick`.
+
+Optional keys and defaults: `enabled` (top level) = `false`, `chord.hold_ms` = 1000, `trigger.press` = 0.5,
+`trigger.release` = 0.4, `swaps[].enabled` = `false`. Required keys: `name`, `swaps`, `swaps[].label`,
+`swaps[].pair`. At most 9 swaps.
+
+Parse errors. Each one names the key path, for example `swaps[2].pair`:
+
+| Error | Cause |
+|---|---|
+| `TomlSyntaxError` | file is not valid TOML (line and column) |
+| `MissingKey` | required key absent |
+| `UnknownKey` | key not listed above |
+| `WrongType` | value of the wrong type |
+| `UnknownControl` | control name not in the list |
+| `InvalidPair` | pair kinds not in the table in section 6, or not exactly two items |
+| `SelfSwap` | both items are the same control |
+| `DuplicateLabel` | two swaps with the same label |
+| `OutOfRange` | `hold_ms`, `press`, `release` outside their ranges, or more than 9 swaps |
+| `ActiveOverlap` | two enabled swaps share a control |
+
+## 11. Virtual pad
+
+| Property | Value |
+|---|---|
+| Name | `Microsoft X-Box 360 pad` |
+| Vendor / product | `045e` / `028e` |
+| Bus | USB |
+| Keys | buttons from section 5 |
+| Axes | axes and ranges from section 5; sticks fuzz 16, flat 128 |
+| Force feedback | none |
+
+The virtual pad is created once at start and stays present while the physical controller disconnects and
+reconnects, so the game keeps the same pad.
+
+## 12. Physical device handling
+
+- Candidates: evdev devices that report `BTN_A`, `BTN_THUMBL`, `BTN_THUMBR`, `ABS_X`, `ABS_Y`, `ABS_RX`, `ABS_RY`,
+  `ABS_Z`, `ABS_RZ`, and whose sysfs path is not under `/sys/devices/virtual/`. This excludes the tool's own
+  virtual pad and other uinput pads.
+- `--device PATH` selects a device. Otherwise the first candidate in path order is used.
+- The device is grabbed with `EVIOCGRAB`. While grabbed, the kernel delivers its events only to the tool: other
+  evdev readers and the joydev interface (`/dev/input/js*`) receive nothing.
+- Disconnect (read error `ENODEV`): the engine release (section 7) is written to the virtual pad, the device is
+  closed and a rescan runs every 1000 ms until a candidate appears.
+
+## 13. Permissions
+
+The tool needs read/write access to `/dev/uinput` and read access to the controller's `/dev/input/event*` node.
+No root.
+
+- On systemd systems, joystick event nodes receive a `uaccess` ACL for the logged-in user from
+  `70-uaccess.rules`.
+- Steam installs `60-steam-input.rules`, which gives `/dev/uinput` a `uaccess` ACL.
+- Without these, a udev rule is needed (documented in README).
+
+## 14. TUI
+
+curses, standard library.
+
+```
+Controller Layout Swapper
+Device:  <name> (<path>) | waiting for controller
+Profile: One-hand (right)        Master: ON
+  1 [x] Sticks
+  2 [x] LT / RB
+  3 [x] LB / RT
+Hold L3 + R3 for 1.0 s to switch.
+space: master  1-9: toggle swap  q: quit
+<last message>
+```
+
+## 15. Hardware probe results
+
+Filled in from the hardware probe (status.md, stage 3).
+
+| Field | BIGBIG WON dongle | 8BitDo dongle |
+|---|---|---|
+| Vendor / product | | |
+| Kernel driver | | |
+| Device name | | |
+| Button codes | | |
+| Axis ranges | | |
+| hidraw node | | |
+
+## 16. Double input
+
+The game may read the physical controller through a path that the grab does not block:
+
+| Path | Blocked by grab | Notes |
+|---|---|---|
+| evdev `/dev/input/event*` | yes | |
+| joydev `/dev/input/js*` | yes | |
+| hidraw `/dev/hidraw*` | no | exists only for HID-driver devices; `xpad` devices are not HID |
+| Steam Input | no | disabled for the game |
+
+Mitigations for hidraw, when the probe shows a hidraw node: a udev rule that removes access to that hidraw
+node, or `SDL_JOYSTICK_HIDAPI=0` in the game's launch options. `SDL_GAMECONTROLLER_IGNORE_DEVICES` with the
+physical VID/PID is not usable when the physical pad reports `045e:028e`, because it also hides the virtual pad.
+
+## 17. Module layout
+
+```
+src/controller_layout_swapper/
+  __init__.py
+  __main__.py        entry point: python -m controller_layout_swapper
+  controls.py        Button, Trigger, Stick, StickAxis, DpadAxis, ranges, rest state
+  events.py          PadEvent types
+  normalize.py       raw → virtual pad range
+  profile.py         TOML → Profile or ProfileError; default profile text
+  engine.py          mapping, swaps, master switch, transition, chord
+  evdev_codes.py     Control ↔ evdev code
+  device.py          discovery, grab, read, disconnect (evdev)
+  virtual_pad.py     uinput device (evdev)
+  notify.py          notify-send
+  tui.py             curses UI
+  app.py             main loop
+tests/
+  unit/              pure modules
+  integration/       uinput: a test source pad created with uinput, grabbed by the tool, read back from
+                     the virtual pad
+```
+
+## 18. Engine contracts
+
+```python
+class Button(StrEnum):
+    A = "a"; B = "b"; X = "x"; Y = "y"; LB = "lb"; RB = "rb"
+    BACK = "back"; START = "start"; GUIDE = "guide"; L3 = "l3"; R3 = "r3"
+
+class Trigger(StrEnum):
+    LT = "lt"; RT = "rt"
+
+class StickAxis(Enum):
+    LX = auto(); LY = auto(); RX = auto(); RY = auto()
+
+class DpadAxis(Enum):
+    X = auto(); Y = auto()
+
+@dataclass(frozen=True, slots=True)
+class ButtonEvent:
+    button: Button
+    pressed: bool
+
+@dataclass(frozen=True, slots=True)
+class StickEvent:
+    axis: StickAxis
+    value: int                      # −32768 … 32767
+
+@dataclass(frozen=True, slots=True)
+class TriggerEvent:
+    trigger: Trigger
+    value: int                      # 0 … 255
+
+@dataclass(frozen=True, slots=True)
+class DpadEvent:
+    axis: DpadAxis
+    value: Literal[-1, 0, 1]
+
+PadEvent = ButtonEvent | StickEvent | TriggerEvent | DpadEvent
+
+@dataclass(frozen=True, slots=True)
+class ButtonSwap:
+    first: Button
+    second: Button                  # first != second, checked by the profile parser
+
+@dataclass(frozen=True, slots=True)
+class StickSwap: ...
+
+@dataclass(frozen=True, slots=True)
+class TriggerSwap: ...
+
+@dataclass(frozen=True, slots=True)
+class TriggerButtonSwap:
+    trigger: Trigger
+    button: Button
+
+Swap = ButtonSwap | StickSwap | TriggerSwap | TriggerButtonSwap
+
+@dataclass(frozen=True, slots=True)
+class SwapEntry:
+    label: str
+    swap: Swap
+    enabled: bool
+
+@dataclass(frozen=True, slots=True)
+class TriggerThresholds:
+    press: float
+    release: float
+
+@dataclass(frozen=True, slots=True)
+class Profile:
+    name: str
+    enabled: bool
+    hold_ms: int
+    thresholds: TriggerThresholds
+    swaps: tuple[SwapEntry, ...]
+
+def parse_profile(text: str) -> Profile | ProfileError: ...
+
+@dataclass(frozen=True, slots=True)
+class AxisRange:
+    minimum: int
+    maximum: int                    # maximum > minimum
+
+def normalize(raw: int, source: AxisRange, target: AxisRange) -> int: ...
+
+@dataclass(frozen=True, slots=True)
+class MasterChanged:
+    enabled: bool
+
+@dataclass(frozen=True, slots=True)
+class Step:
+    outputs: tuple[PadEvent, ...]
+    master_changed: MasterChanged | None
+
+@dataclass(frozen=True, slots=True)
+class EngineState:
+    master: bool
+    swaps: tuple[bool, ...]
+
+class Engine:
+    def __init__(self, profile: Profile) -> None: ...
+    def handle(self, event: PadEvent, now_ms: int) -> Step: ...
+    def tick(self, now_ms: int) -> Step: ...
+    def set_master(self, enabled: bool) -> Step: ...
+    def set_swap(self, index: int, enabled: bool) -> Step: ...
+    def release_all(self) -> tuple[PadEvent, ...]: ...
+    @property
+    def state(self) -> EngineState: ...
+```
+
+## 19. Acceptance criteria
+
+### Stage 1: project skeleton
+
+- **AC0** `scripts/check.sh` runs format check, lint, strict type check on `src` and `tests`, and the test
+  suite; it exits 0 with one trivial test.
+
+### Stage 2: engine and profile
+
+- **AC1** `normalize` maps the source range to the target range linearly: source minimum → target minimum,
+  source maximum → target maximum, values outside the source range are clamped, equal ranges return the input.
+- **AC2** With the master switch off, every event is output unchanged.
+- **AC3** Active button swap: A is output as B and B as A; other buttons unchanged.
+- **AC4** Active stick swap: LX ↔ RX and LY ↔ RY with values unchanged; L3/R3 unchanged.
+- **AC5** Active trigger swap: LT ↔ RT with values unchanged.
+- **AC6** Active trigger ↔ button swap: the trigger outputs the button press once at or above the press
+  threshold and the release once below the release threshold, with no output between; the button outputs 255
+  on press and 0 on release.
+- **AC7** A swap with `enabled = false` has no effect.
+- **AC8** On a state change, every output not at rest gets a rest value, and physical controls held at that
+  moment produce no output until they reach rest.
+- **AC9** Chord behavior as in section 8, with time from `now_ms`.
+- **AC10** `parse_profile` returns a `Profile` for a valid file and the specific error with its key path for
+  each case in section 10.
+- **AC11** The default profile text parses to the expected `Profile`.
+- **AC12** Turning on a swap that shares a control with an active swap follows the rule for Q1.
+- **AC13** `release_all` returns rest values for every output not at rest and nothing for outputs at rest.
+
+## 20. Test list (stage 2)
+
+All unit tests.
+
+| # | Test | AC |
+|---|---|---|
+| 1 | normalize maps source minimum and maximum to target minimum and maximum | AC1 |
+| 2 | normalize maps a midpoint linearly (0 … 1023 → 0 … 255) | AC1 |
+| 3 | normalize clamps values below and above the source range | AC1 |
+| 4 | normalize returns the input when ranges are equal | AC1 |
+| 5 | master off passes every event kind unchanged | AC2 |
+| 6 | button swap outputs A as B and B as A | AC3 |
+| 7 | button swap leaves other buttons unchanged | AC3 |
+| 8 | stick swap exchanges LX/RX and LY/RY values | AC4 |
+| 9 | stick swap leaves L3 and R3 unchanged | AC4 |
+| 10 | trigger swap exchanges LT and RT values | AC5 |
+| 11 | trigger → button presses once at the press threshold | AC6 |
+| 12 | trigger → button emits nothing between thresholds | AC6 |
+| 13 | trigger → button releases once below the release threshold | AC6 |
+| 14 | button → trigger emits 255 on press and 0 on release | AC6 |
+| 15 | disabled swap has no effect | AC7 |
+| 16 | master change releases pressed outputs and centers moved axes | AC8 |
+| 17 | button held across a master change produces no output until released | AC8 |
+| 18 | stick axis held across a change produces no output until within rest, then follows the new mapping | AC8 |
+| 19 | trigger held across a change produces no output until at rest | AC8 |
+| 20 | swap toggle change applies the same transition | AC8 |
+| 21 | L3 alone and R3 alone are forwarded | AC9 |
+| 22 | second chord button press is not forwarded and releases the first one's output | AC9 |
+| 23 | chord held for hold_ms flips the master switch via tick | AC9 |
+| 24 | chord held for hold_ms flips the master switch via handle | AC9 |
+| 25 | chord fires once per arming | AC9 |
+| 26 | chord released early does not flip; held button stays muted until released | AC9 |
+| 27 | chord works with the master switch on and off and with L3/R3 in a swap | AC9 |
+| 28 | Step reports MasterChanged on flip and None otherwise | AC9 |
+| 29 | parse_profile accepts a full valid file | AC10 |
+| 30 | parse_profile applies defaults for optional keys | AC10 |
+| 31 | parse_profile errors: one test per error in section 10, asserting error type and key path | AC10 |
+| 32 | default profile text parses to the expected Profile | AC11 |
+| 33 | shared-control rule (Q1) | AC12 |
+| 34 | release_all outputs rest values only for outputs not at rest | AC13 |
+
+## 21. Tooling
+
+| Tool | Use |
+|---|---|
+| `uv` | environment, dependencies, running commands |
+| `evdev` ≥ 2.0 | runtime dependency (ships `py.typed`) |
+| `mypy` | strict type check of `src` and `tests` |
+| `ruff` | format and lint |
+| `pytest` | tests |
+
+`pyproject.toml` settings:
+
+```toml
+[tool.mypy]
+strict = true
+disallow_any_explicit = true
+disallow_any_unimported = true
+warn_unreachable = true
+enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool",
+                     "possibly-undefined", "explicit-override", "unused-awaitable"]
+files = ["src", "tests"]
+
+[tool.ruff.lint]
+extend-select = ["ANN", "PGH", "B", "PT", "RUF", "I", "UP"]
+
+[tool.pytest.ini_options]
+addopts = ["--strict-markers", "--strict-config"]
+xfail_strict = true
+filterwarnings = ["error"]
+```
+
+Known type gap: the `UInput` constructor in `evdev` 2.0.0 annotates `events` as `dict[int, Sequence[int]]`.
+At runtime it also accepts `(code, AbsInfo)` pairs for axes, which the virtual pad needs. `virtual_pad.py`
+contains one `# type: ignore[list-item]` for this call. mypy reports it as unused once the annotation changes.
