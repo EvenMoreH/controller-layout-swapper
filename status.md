@@ -20,6 +20,7 @@
 | 14 | Profiles in the session: on-load flag, unsaved changes, profile list, switch, default, new profile, rename, delete (AC66–AC72a) | done |
 | 15 | Profile list in the TUI, start profile in `main`, end to end (AC73–AC76) | done |
 | 16 | TUI look: panels, colors, overlays as boxes (design.md section 14b, AC77–AC87, section 20j) | done |
+| 17 | Two layouts (wide with the key table, compact for large fonts), block letters for the master switch, `?` key table (design.md section 14b, AC88–AC95, section 20k) | in progress |
 
 ## Done
 
@@ -108,7 +109,8 @@
 
 ## Next
 
-- Test of the profile list and the new screen with the real pads.
+- Stage 17: two layouts and block letters. Then the test of the profile list and the new screen with the real
+  pads.
 
 ## Later
 

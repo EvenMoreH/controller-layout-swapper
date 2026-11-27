@@ -496,6 +496,7 @@ section 14b.
 | `r` | reload the profile file |
 | `o` | flip the on-load flag of the active profile (section 10a) |
 | `p` | open the profile list |
+| `?` | open the key table (box `Keys`) |
 | `q` | quit |
 
 Profile list (section 10a), open over the main screen:
@@ -512,8 +513,8 @@ Profile list (section 10a), open over the main screen:
 
 Name entry: typed characters are added, Backspace removes the last one, Enter creates the profile, Esc closes
 the entry. Unsaved prompt: `w` saves and switches, `n` discards and switches, Esc closes the prompt. Delete
-prompt: `y` moves the file to the trash, Esc closes the prompt. While the list, the entry or a prompt is open,
-other keys do nothing; pad input and the chord work.
+prompt: `y` moves the file to the trash, Esc closes the prompt. Key table: Esc or `?` closes it. While the
+list, the entry, a prompt or the key table is open, other keys do nothing; pad input and the chord work.
 
 Keys are read with `get_wch`: characters (including non-ASCII letters) and key codes. The Escape delay is
 25 ms (`curses.set_escdelay`), so Esc acts at once and arrow keys stay one key.
@@ -583,26 +584,35 @@ characters take 2 cells, combining characters 0; characters that are not printab
 does not fit its place ends with `…` (spaces before `…` are removed). An overlay cell over one half of a wide
 character turns the other half into a space.
 
-`render(model, width, height)` returns `height` rows of `width` cells. Below 80 × 20 the screen is empty except
-`Terminal too small: <w> × <h>, needs 80 × 20` in the middle row, centered (`WARN`).
+`render(model, width, height)` returns `height` rows of `width` cells in one of two layouts:
 
-Main screen at 80 × 24:
+| Terminal | Layout |
+|---|---|
+| at least 80 × 20 | wide: panels in a left column, the key table in a right column |
+| at least 44 × 19, not wide | compact: panels in one column, one key line, `?` opens the key table |
+| smaller | empty except `Terminal too small: <w> × <h>, needs 44 × 19` in the middle row, centered (`WARN`) |
+
+Both layouts hold 9 swaps (the most a profile has), so loading a profile does not change the layout.
+
+Wide layout at 80 × 24:
 
 ```
  Controller Layout Swapper   ● 8BitDo Ultimate 2C Wireless…  /dev/input/event28
-╭─ Profile ────────────────────────────╮╭─ Stick speed ─────────────────── ON ─╮
-│ One-hand (right)           ★ default ││ Left    1.00  █████░░░░░             │
-│ one-hand-right.toml                  ││         dead zone 0.00               │
-│ Switch        ON   hold L3+R3 1.0 s  ││ Right   0.60  ███░░░░░░░             │
-│ On at load   ON            ● unsaved ││         dead zone 0.25               │
-╰──────────────────────────────────────╯╰──────────────────────────────────────╯
-╭─ Swaps ──────────────────────────────────────────────────────────────────────╮
-│ 1 ■ Sticks               2 ■ LT / RB              3 □ LB / RT                │
-╰──────────────────────────────────────────────────────────────────────────────╯
-
-
-
-
+╭─ Profile ────────────────────────────────────╮╭─ Controls ───────────────────╮
+│ One-hand (right)                   ★ default ││ space    switch on/off       │
+│ one-hand-right.toml                          ││ L3+R3    switch, hold 1.0 s  │
+│ Switch       █▀█ █▄ █                        ││ 1-9      swap on/off         │
+│              █▄█ █ ▀█                        ││ s        stick speed on/off  │
+│ On at load   ON                    ● unsaved ││ z x      left speed - +      │
+╰──────────────────────────────────────────────╯│ c v      right speed - +     │
+╭─ Stick speed ─────────────────────────── ON ─╮│ Z X      left dead zone - +  │
+│ Left   1.00  █████░░░░░  dead zone 0.00      ││ C V      right dead zone - + │
+│ Right  0.60  ███░░░░░░░  dead zone 0.25      ││ o        on at load on/off   │
+╰──────────────────────────────────────────────╯│ w        save profile        │
+╭─ Swaps ──────────────────────────────────────╮│ r        reload profile      │
+│ 1 ■ Sticks            2 ■ LT / RB            ││ p        profiles            │
+│ 3 □ LB / RT                                  ││ q        quit                │
+╰──────────────────────────────────────────────╯╰──────────────────────────────╯
 
 
 
@@ -611,11 +621,33 @@ Main screen at 80 × 24:
 
 
  ✔ Profile saved: /p/one-hand-right.toml
- space switch  1-9 swap  w save  r reload  o on at load  p profiles  q quit
- s speed  z/x left speed -/+  c/v right speed -/+  Z/X C/V dead zone -/+
 ```
 
-Profile list over it (rows 7–15):
+Compact layout at 44 × 19, master switch off:
+
+```
+ ● 8BitDo Ultimate 2C…  /dev/input/event28
+╭─ Profile ────────────────────────────────╮
+│ One-hand (right)               ★ default │
+│ one-hand-right.toml                      │
+│ Switch       █▀█ █▀▀ █▀▀                 │
+│              █▄█ █▀  █▀                  │
+│ On at load   ON                ● unsaved │
+╰──────────────────────────────────────────╯
+╭─ Stick speed ─────────────────────── ON ─╮
+│ Left   1.00  █████░░░░░  dead zone 0.00  │
+│ Right  0.60  ███░░░░░░░  dead zone 0.25  │
+╰──────────────────────────────────────────╯
+╭─ Swaps ──────────────────────────────────╮
+│ 1 ■ Sticks   2 ■ LT / RB  3 □ LB / RT    │
+╰──────────────────────────────────────────╯
+
+
+ ✔ Profile saved: /p/one-hand-right.toml
+ space switch  p profiles  ? keys  q quit
+```
+
+Profile list over the wide layout:
 
 ```
 ╭─ Swaps ──────────────────────────────────────────────────────────────────────╮
@@ -629,15 +661,34 @@ Profile list over it (rows 7–15):
 
 ```
 
-Main screen, rows from the top (L = `width // 2`, the left panel width; the right panel takes the rest):
+Wide layout, rows from the top (L = `width − 32`, the left column width):
 
 | Rows | Content |
 |---|---|
-| 0 | ` Controller Layout Swapper` (`TITLE`); on the right, ending one cell before the edge: `● <name>  <path>` (`●` `ON`, path `DIM`) or `○ waiting for controller` (`DIM`). The name is shortened first (down to 8 cells), then the path, which keeps its end (`…<end>`). The right part starts at column 28 or later. |
-| 1–6 | Panel `Profile` (columns 0 … L−1) and panel `Stick speed` (L … width−1), 4 content rows each |
-| 7 … | Panel `Swaps`, full width, one content row per 3 swaps (at least one row) |
-| height−3 | message line: ` ✔ <text>` (`SUCCESS`), ` ✖ <text>` (`ERROR`), ` <text>` (`INFO`, `NORMAL`) |
-| height−2, height−1 | key lines (below) |
+| 0 | header with the title (below) |
+| 1–7 | panel `Profile`, columns 0 … L−1, 5 content rows |
+| 8–11 | panel `Stick speed`, columns 0 … L−1, 2 content rows |
+| 12 … | panel `Swaps`, columns 0 … L−1, swaps in 2 columns |
+| 1–15 | panel `Controls`, columns L … width−1, the key table (13 rows) |
+| height−1 | message line |
+
+Compact layout, rows from the top:
+
+| Rows | Content |
+|---|---|
+| 0 | header without the title |
+| 1–7 | panel `Profile`, full width |
+| 8–11 | panel `Stick speed`, full width |
+| 12 … | panel `Swaps`, full width, swaps in 3 columns |
+| height−2 | message line |
+| height−1 | from column 1: `space switch  p profiles  ? keys  q quit` (keys `KEY`, descriptions `NORMAL`) |
+
+Header: with the title, ` Controller Layout Swapper` (`TITLE`) and on the right, ending one cell before the
+edge, `● <name>  <path>` (`●` `ON`, path `DIM`) or `○ waiting for controller` (`DIM`); the right part starts at
+column 28 or later. Without the title, the same right part starts at column 1 and ends one cell before the edge
+or earlier. The name is shortened first (down to 8 cells), then the path, which keeps its end (`…<end>`).
+
+Message line from column 1: ` ✔ <text>` (`SUCCESS`), ` ✖ <text>` (`ERROR`), ` <text>` (`INFO`, `NORMAL`).
 
 A panel: top border `╭─ <title> ─…─╮` (title `TITLE`), content rows `│ <content> │` (content width = panel width
 − 4), bottom border `╰─…─╯`; borders `BORDER`. A right title ends as `─ <right title> ─╮`.
@@ -648,24 +699,45 @@ Profile panel content (columns counted from the content start):
 |---|---|
 | 1 | profile name (`STRONG`); `★ default` right-aligned (`WARN`) for the default profile. Without a profile: `No profile` (`DIM`) |
 | 2 | file name (`DIM`). Without a profile: `Press p to load a profile` (`DIM`) |
-| 3 | `Switch`; at column 13 ` ON ` (`BADGE_ON`) or ` OFF ` (`BADGE_OFF`); then `  hold L3+R3 <s> s` (`DIM`, seconds with 1 decimal) |
-| 4 | `On at load`; at column 13 `ON` (`ON`) or `OFF` (`OFF`); `● unsaved` right-aligned (`WARN`) with unsaved changes |
+| 3, 4 | `Switch` in row 3; at column 13 the master switch state in block letters, 2 rows high: `ON` (`ON`) or `OFF` (`OFF`) |
+| 5 | `On at load`; at column 13 `ON` (`ON`) or `OFF` (`OFF`); `● unsaved` right-aligned (`WARN`) with unsaved changes |
 
-Stick speed panel: right title `ON` (`ON`) or `OFF` (`OFF`). Rows 1 and 3: `Left` / `Right`, at column 8 the
-factor with 2 decimals, at column 14 a bar of 10 cells: `int(factor × 5 + 0.5)` cells `█`, the rest `░`. Rows 2
-and 4: at column 8 `dead zone <d>` (2 decimals, `DIM`). With stick speed on, the factor is `NORMAL` and `█` is
-`ACCENT`; with stick speed off, both are `DIM`. `░` is `DIM`.
-
-Swaps panel: with the master switch off and at least one swap, right title `not applied` (`DIM`). Swaps in 3
-columns of `(width − 4) // 3` cells, row by row (1 2 3 / 4 5 6 / 7 8 9): `<n>` (`KEY`), ` `, `■` (`ON`) or `□`
-(`DIM`), ` `, label (`NORMAL` when on, `DIM` when off), the label shortened to the column width − 5. Without
-swaps: `(no swaps in profile)` (`DIM`).
-
-Key lines, from column 1, pairs `<key> <description>` (key `KEY`, description `NORMAL`) separated by 2 spaces:
+Block letters (`big_text`), one space between letters:
 
 ```
-space switch  1-9 swap  w save  r reload  o on at load  p profiles  q quit
-s speed  z/x left speed -/+  c/v right speed -/+  Z/X C/V dead zone -/+
+O    N     F
+█▀█  █▄ █  █▀▀
+█▄█  █ ▀█  █▀
+```
+
+Stick speed panel: right title `ON` (`ON`) or `OFF` (`OFF`). Row 1 `Left`, row 2 `Right`; at column 7 the factor
+with 2 decimals, at column 13 a bar of 10 cells: `int(factor × 5 + 0.5)` cells `█`, the rest `░`; at column 25
+`dead zone <d>` (2 decimals, `DIM`). With stick speed on, the factor is `NORMAL` and `█` is `ACCENT`; with
+stick speed off, both are `DIM`. `░` is `DIM`.
+
+Swaps panel: with the master switch off and at least one swap, right title `not applied` (`DIM`). Swaps in
+columns of `(panel width − 4) // <columns>` cells, row by row (wide, 2 columns: 1 2 / 3 4 / …; compact,
+3 columns: 1 2 3 / 4 5 6 / 7 8 9), one content row per row of swaps, at least one: `<n>` (`KEY`), ` `, `■`
+(`ON`) or `□` (`DIM`), ` `, label (`NORMAL` when on, `DIM` when off), the label shortened to the column width
+− 5. Without swaps: `(no swaps in profile)` (`DIM`).
+
+Key table (`controls(hold_ms)`), in the `Controls` panel and the `Keys` box: the key at column 0 (`KEY`), the
+description at column 9 (`NORMAL`), the hold time in seconds with 1 decimal:
+
+```
+space    switch on/off
+L3+R3    switch, hold 1.0 s
+1-9      swap on/off
+s        stick speed on/off
+z x      left speed - +
+c v      right speed - +
+Z X      left dead zone - +
+C V      right dead zone - +
+o        on at load on/off
+w        save profile
+r        reload profile
+p        profiles
+q        quit
 ```
 
 While an overlay is open, every cell of the main screen is `DIM` and the overlay is drawn over it in the
@@ -678,6 +750,7 @@ the inside cleared.
 | unsaved prompt | title `Unsaved changes` | `<name> has unsaved changes.`; `w  save, then load <target>`; `n  discard, then load <target>`; `Esc  back` |
 | name entry | title `New profile` or `Rename <file>`, width `min(width − 8, 56)` | `Name: <text>█` (`█` `KEY`; a text longer than the field shows its end after `…`); `File: <file name>` (`DIM`); `Enter create  Esc back` or `Enter rename  Esc back` |
 | delete prompt | title `Move to trash` | `<name> (<file>)`; `y  move to the trash`; `Esc  back` |
+| key table | title `Keys`, width 32 | the key table; a separator `├─…─┤`; `Esc close` |
 
 Prompt boxes are as wide as their longest row + 4, at least 40 and at most `width − 8` cells.
 
@@ -687,6 +760,11 @@ a space, each only when it applies. A broken entry: `! <file name>` at column 2 
 column 26 (`DIM`, up to the end of the row). The selected row has the `SELECTED` style in every cell. An empty
 list shows `(no profiles)` (`DIM`). At most `height − 6` entries are visible; the first visible entry is
 `max(0, selected − visible + 1)`.
+
+In a list box with less than 66 content cells, entry rows have no file name column: the name at column 2,
+then, right-aligned, `active` (`ACCENT`) and `★` (`WARN`) separated by a space, each only when it applies; the
+name is shortened to the room before them. A broken entry: `! <file name>` (`ERROR`), two spaces and the load
+error (`DIM`) from column 2, shortened to the row.
 
 Styles (`Style`) and their curses attributes:
 
@@ -700,8 +778,6 @@ Styles (`Style`) and their curses attributes:
 | `BORDER` | dim | dim |
 | `ON` | green, bold | bold |
 | `OFF` | dim | dim |
-| `BADGE_ON` | black on green, bold | reverse, bold |
-| `BADGE_OFF` | reverse, dim | dim |
 | `WARN` | yellow | bold |
 | `ERROR` | red, bold | bold |
 | `SUCCESS` | green | bold |
@@ -1390,6 +1466,34 @@ COLOR_PAIRS: Mapping[int, tuple[int, int]]
 def style_attributes(*, colors: bool) -> Mapping[Style, tuple[int, int]]: ...   # (color pair, attribute bits)
 ```
 
+### Stage 17 contracts
+
+```python
+# view.py
+class Style(Enum):
+    NORMAL, STRONG, DIM, TITLE, KEY, ACCENT, BORDER, ON, OFF, WARN, ERROR, SUCCESS, SELECTED   # no badges
+
+WIDE_MIN_WIDTH = 80
+WIDE_MIN_HEIGHT = 20
+MIN_WIDTH = 44
+MIN_HEIGHT = 19
+CONTROLS_WIDTH = 32
+COMPACT_KEYS: tuple[tuple[str, str], ...]          # space switch, p profiles, ? keys, q quit
+def big_text(text: str) -> tuple[str, str]: ...    # the 2 rows of text in block letters (O, N, F)
+def controls(hold_ms: int) -> tuple[tuple[str, str], ...]: ...   # the key table: (key, description)
+
+# app.py
+@dataclass(frozen=True, slots=True)
+class ShowKeys: ...       # MainAction: open the key table
+@dataclass(frozen=True, slots=True)
+class KeysHelp: ...       # Overlay: the key table is open
+# CloseOverlay closes it; other actions do nothing while it is open
+
+# tui.py
+# "?" → ShowKeys on the main screen; Esc, "?" → CloseOverlay in KeysHelp
+COLOR_PAIRS = {1: cyan, 2: green, 3: yellow, 4: red, 5: black on cyan}   # foreground on default unless given
+```
+
 ## 19. Acceptance criteria
 
 ### Stage 1: project skeleton
@@ -1610,6 +1714,25 @@ def style_attributes(*, colors: bool) -> Mapping[Style, tuple[int, int]]: ...   
 - **AC87** `style_attributes` has an entry for every style with and without colors. End to end in a
   pseudo-terminal read with `pyte`: the main screen at 80 × 24, the green switch badge, the profile list box,
   `NO_COLOR` without colors, and a redraw after a resize.
+
+### Stage 17: two layouts, block letters, key table
+
+- **AC88** The wide layout from 80 × 20, the compact layout from 44 × 19, the size message below
+  (`needs 44 × 19`); 9 swaps fit both layouts.
+- **AC89** Wide layout: `Profile`, `Stick speed` and `Swaps` (2 columns) in the left column, the `Controls`
+  panel (32 cells, the key table with the profile's hold time) in the right column, the message in the last
+  row.
+- **AC90** Compact layout: header without the title, the three panels at full width, swaps in 3 columns, the
+  message line and the key line `space switch  p profiles  ? keys  q quit` at the bottom.
+- **AC91** The master switch state in 2-row block letters: `ON` in `ON`, `OFF` in `OFF`; no badge styles.
+- **AC92** Stick speed: one row per stick with the factor, the bar and the dead zone.
+- **AC93** `?` opens the `Keys` box in both layouts; Esc or `?` closes it; other keys do nothing while it is
+  open.
+- **AC94** A profile list box with less than 66 content cells shows the name and the marks `active` and `★`
+  without the file name column; a broken entry shows `! <file>  <error>`.
+- **AC95** `COLOR_PAIRS` and `style_attributes` without the badge styles. End to end with `pyte`: the wide
+  screen at 80 × 24, green bold block letters, bold without colors under `NO_COLOR`, the key table box, and the
+  layouts after a resize to 100 × 30, 60 × 20 and 40 × 20.
 
 ## 20. Test list (stage 2)
 
@@ -1833,6 +1956,23 @@ nodes by polling with a deadline. They do not write `BTN_MODE`.
 | 149 | render profile line and overlays | unit | AC74 |
 | 150 | main: preparation, start profile, exit statuses | unit | AC75 |
 | 151 | end to end: default profile at start, switch, set default | e2e | AC76 |
+
+## 20k. Test list (stage 17)
+
+| # | Test | Kind | AC |
+|---|---|---|---|
+| 168 | layout choice: 80 × 20 wide; 79 × 24 and 80 × 19 compact; 44 × 19 compact; size message at 43 × 19 and 44 × 18 | unit | AC88 |
+| 169 | wide screen text at 80 × 24: connected, default, unsaved, three swaps, speed on | unit | AC89, AC91, AC92 |
+| 170 | wide: nine swaps in 5 rows at 80 × 20 above the message in the last row; hold time in the key table | unit | AC89 |
+| 171 | compact screen text at 44 × 19, master off; header without the title; long name and path | unit | AC90, AC91 |
+| 172 | compact: nine swaps in 3 rows at 44 × 19 above the message and the key line | unit | AC90 |
+| 173 | big_text of ON and OFF; switch styles ON and OFF | unit | AC91 |
+| 174 | session: ShowKeys opens KeysHelp, CloseOverlay closes it, other actions do nothing; ShowKeys with another overlay does nothing | unit | AC93 |
+| 175 | key_action: `?` → ShowKeys; in KeysHelp Esc and `?` → CloseOverlay, other keys None | unit | AC93 |
+| 176 | key table box in both layouts | unit | AC93 |
+| 177 | narrow profile list: name, marks, broken entry, selection; full columns from 66 content cells | unit | AC94 |
+| 178 | style_attributes and COLOR_PAIRS without the badge styles | unit | AC95 |
+| 179 | end to end with pyte: wide screen at 80 × 24, green bold block letters, NO_COLOR bold, key table box, resize to 100 × 30, 60 × 20, 40 × 20 | e2e | AC95 |
 
 ## 20j. Test list (stage 16)
 
