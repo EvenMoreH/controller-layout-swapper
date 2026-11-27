@@ -12,7 +12,8 @@ from controller_layout_swapper.profile import Profile, ProfileError, SpeedSettin
 class ProfileState:
     """The state of the tool that the profile file stores."""
 
-    master: bool
+    on_load: bool
+    """The on-load flag: the master switch state when the profile is loaded."""
     swaps: tuple[tuple[str, bool], ...]
     """(label, enabled) of each swap, in profile order."""
     speed: SpeedSettings
@@ -28,10 +29,20 @@ type EditError = ProfileError | SwapsDiffer
 
 def with_state(text: str, state: ProfileState) -> str | EditError:
     """Return ``text`` with the master switch, swap toggles and stick speed of ``state``."""
-    switched = with_switches(text, state.master, state.swaps)
+    switched = with_switches(text, state.on_load, state.swaps)
     if not isinstance(switched, str):
         return switched
     return with_speed(switched, state.speed)
+
+
+def with_name(text: str, name: str) -> str | ProfileError:
+    """Return ``text`` with ``name`` as its ``name`` key, or the error of ``text``."""
+    current = parse_profile(text)
+    if not isinstance(current, Profile):
+        return current
+    document = tomlkit.parse(text)
+    document["name"] = name
+    return _checked(tomlkit.dumps(document))
 
 
 def with_switches(text: str, master: bool, swaps: tuple[tuple[str, bool], ...]) -> str | EditError:

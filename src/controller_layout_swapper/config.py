@@ -84,10 +84,10 @@ def load_profile(path: Path, *, create_default: bool) -> Profile | LoadError:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(DEFAULT_PROFILE_TEXT, encoding="utf-8")
         except OSError as error:
-            return ProfileUnreadable(path, _reason(error))
+            return ProfileUnreadable(path, os_reason(error))
         text = DEFAULT_PROFILE_TEXT
     except OSError as error:
-        return ProfileUnreadable(path, _reason(error))
+        return ProfileUnreadable(path, os_reason(error))
     except UnicodeDecodeError:
         return ProfileUnreadable(path, "not UTF-8 text")
     result = parse_profile(text)
@@ -118,7 +118,7 @@ def save_state(path: Path, state: ProfileState) -> SaveError | None:
     except FileNotFoundError:
         return ProfileNotFound(path)
     except OSError as error:
-        return ProfileUnreadable(path, _reason(error))
+        return ProfileUnreadable(path, os_reason(error))
     except UnicodeDecodeError:
         return ProfileUnreadable(path, "not UTF-8 text")
     result = with_state(text, state)
@@ -127,9 +127,9 @@ def save_state(path: Path, state: ProfileState) -> SaveError | None:
     if not isinstance(result, str):
         return ProfileInvalid(path, result)
     try:
-        _replace(target, result)
+        replace_file(target, result)
     except OSError as error:
-        return ProfileUnreadable(path, _reason(error))
+        return ProfileUnreadable(path, os_reason(error))
     return None
 
 
@@ -140,7 +140,7 @@ def describe_save_error(error: SaveError) -> str:
     return describe_load_error(error)
 
 
-def _replace(target: Path, text: str) -> None:
+def replace_file(target: Path, text: str) -> None:
     """Write ``text`` to a temporary file next to ``target`` with its mode, then replace ``target``."""
     descriptor, name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
     temporary = Path(name)
@@ -220,5 +220,6 @@ def describe_load_error(error: LoadError) -> str:
             assert_never(error)
 
 
-def _reason(error: OSError) -> str:
+def os_reason(error: OSError) -> str:
+    """Return the OS error text of ``error``."""
     return error.strerror or str(error)

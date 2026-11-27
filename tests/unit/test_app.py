@@ -448,7 +448,7 @@ def test_save_key_passes_master_swaps_and_speed_to_the_saver() -> None:
     h.session.on_key(SaveProfile(), 0)
     speed = speed_settings(right=StickSpeed(0.25, 0.35), enabled=False)
     assert h.saver.calls == [
-        ProfileState(master=False, swaps=(("Bumpers", True), ("Face", True)), speed=speed)
+        ProfileState(on_load=False, swaps=(("Bumpers", True), ("Face", True)), speed=speed)
     ]
     assert h.session.screen.message == "Profile saved: /p/profile.toml"
     assert h.session.screen.master is False
@@ -463,7 +463,7 @@ def test_a_failed_save_shows_the_error_and_keeps_the_state() -> None:
     h.saver.results.append("/p/profile.toml: Permission denied")
     h.session.on_key(SaveProfile(), 0)
     assert h.saver.calls == [
-        ProfileState(master=True, swaps=(("Bumpers", True),), speed=speed_settings())
+        ProfileState(on_load=True, swaps=(("Bumpers", True),), speed=speed_settings())
     ]
     assert h.session.screen.message == "Save failed: /p/profile.toml: Permission denied"
     assert h.session.screen.swaps == (("Bumpers", True),)

@@ -82,7 +82,7 @@ class TestLoadProfile:
 
 
 SPEED = SpeedSettings(enabled=True, left=StickSpeed(0.35, 0.3), right=StickSpeed(0.25, 0.35))
-STATE = ProfileState(master=True, swaps=(), speed=SPEED)
+STATE = ProfileState(on_load=True, swaps=(), speed=SPEED)
 PROFILE_TEXT = 'name = "Mine"   # comment\nswaps = []\n\n[speed.left_stick]\nfactor = 1.0 # left\n'
 
 
@@ -142,7 +142,7 @@ class TestSaveState:
     def test_writes_master_and_swap_toggles(self, tmp_path: Path) -> None:
         text = 'name = "Mine"\nenabled = true # on\n\n[[swaps]]\nlabel = "Bumpers"\npair = ["lb", "rb"]\n'
         path = profile_file(tmp_path, text)
-        state = ProfileState(master=False, swaps=(("Bumpers", True),), speed=SPEED)
+        state = ProfileState(on_load=False, swaps=(("Bumpers", True),), speed=SPEED)
         assert save_state(path, state) is None
         profile = load_profile(path, create_default=False)
         assert isinstance(profile, Profile)

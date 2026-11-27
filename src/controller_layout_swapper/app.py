@@ -308,7 +308,7 @@ class Session:
 
     def _save_profile(self) -> None:
         state = ProfileState(
-            master=self._engine.state.master, swaps=self._swap_toggles(), speed=self._engine.speed
+            on_load=self._engine.state.master, swaps=self._swap_toggles(), speed=self._engine.speed
         )
         result = self._saver(state)
         match result:

@@ -374,7 +374,7 @@ Files in the configuration directory `$XDG_CONFIG_HOME/controller-layout-swapper
 | `settings.toml` | `default_profile = "<file name in profiles/>"`; other keys are kept and not read |
 
 A profile is identified by its file name. The profile list shows the `*.toml` files of `profiles/` sorted by
-file name, each with the `name` key of the file. A file with a load error is listed with the error and cannot
+file name, each with the `name` key of the file; names that start with `.` are not listed. A file with a load error is listed with the error and cannot
 be loaded.
 
 The top-level `enabled` key of a profile is its "on at load" flag: when the profile is loaded at start or by a
@@ -402,7 +402,8 @@ the active profile as last loaded or saved. Switching to another profile with un
 saves and switches, `n` discards and switches, Esc stays.
 
 New profile (`n` in the profile list): the name is typed in the TUI. The file is `profiles/<slug>.toml`: the
-name in lower case with accents removed (NFKD), ASCII letters and digits kept, every run of other characters
+name in lower case with accents removed (NFKD; `ł`, `đ`, `ø`, `ß`, `æ`, `œ`, `þ` become `l`, `d`, `o`, `ss`,
+`ae`, `oe`, `th`), ASCII letters and digits kept, every run of other characters
 replaced by `-`, `-` trimmed at both ends; `profile` when nothing is left; `-2`, `-3`, … added when the file
 exists. The content is the text of the active profile file with the new `name` and the current on-load flag,
 swap toggles and stick speed (comments kept); without an active profile, the default profile text with the

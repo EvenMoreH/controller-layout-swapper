@@ -16,7 +16,7 @@
 | 10 | `factor` step 0.05 for `z` / `x` / `c` / `v` (design.md AC49, section 20f) | done |
 | 11 | Key `w` writes the stick speed into the profile file, keeping comments (design.md section 10 "Saving stick speed", AC50–AC55, section 20g) | done |
 | 12 | Key `w` also writes the master switch and the swap toggles (design.md section 10 "Saving the profile state", AC56–AC60, section 20h) | done |
-| 13 | Profile directory `profiles/`, `settings.toml` with the default profile, move of the earlier `profile.toml` (design.md section 10a, AC61–AC65) | planned |
+| 13 | Profile directory `profiles/`, `settings.toml` with the default profile, move of the earlier `profile.toml` (design.md section 10a, AC61–AC65a) | done |
 | 14 | Profiles in the session: on-load flag, unsaved changes, profile list, switch, default, new profile (AC66–AC72) | planned |
 | 15 | Profile list in the TUI, start profile in `main`, end to end (AC73–AC76) | planned |
 | 16 | TUI look and usability | planned after stage 15 |
@@ -83,6 +83,11 @@
   `SwapsChanged`, `describe_save_error` (replace `save_speed`); `SaveProfile` (replaces `SaveSpeed`); TUI help
   `w: save`, message `Profile saved: <path>`. The stage 11 save tests changed with the renamed functions and
   the saver argument; the e2e save test checks the parsed file.
+
+- Stage 13: `profile_dir.py` (`ConfigDir`, `config_dir`, `trash_dir`, `prepare_profiles`, `list_profiles`,
+  `read_default`, `write_default`, `profile_slug`, `create_profile`, `rename_profile`, `trash_profile`,
+  `FileProfileStore`), `profile_edit.with_name`; `ProfileState.master` renamed to `on_load`;
+  `config.replace_file` and `config.os_reason` are public. Not used by `main` yet.
 
 ## Next
 

@@ -232,7 +232,7 @@ def test_with_switches_returns_the_error_of_an_invalid_profile() -> None:
 
 def test_with_state_writes_switches_and_speed_into_the_default_profile() -> None:
     swaps = (("Sticks", False), ("LT / RB", True), ("LB / RT", False))
-    state = ProfileState(master=False, swaps=swaps, speed=SPEED)
+    state = ProfileState(on_load=False, swaps=swaps, speed=SPEED)
     result = with_state(DEFAULT_PROFILE_TEXT, state)
     assert isinstance(result, str)
     profile = parsed(result)
@@ -244,5 +244,5 @@ def test_with_state_writes_switches_and_speed_into_the_default_profile() -> None
 
 
 def test_with_state_returns_swaps_differ() -> None:
-    state = ProfileState(master=True, swaps=(), speed=SPEED)
+    state = ProfileState(on_load=True, swaps=(), speed=SPEED)
     assert with_state(DEFAULT_PROFILE_TEXT, state) == SwapsDiffer()
