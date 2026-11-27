@@ -152,9 +152,9 @@ WIDE_LEFT = [
     left("Right  0.60  " + "█" * 3 + "░" * 7 + "  dead zone 0.25"),
     bottom(48),
     top("Swaps", 48),
-    left("1 ■ Sticks".ljust(22) + "2 ■ LT / RB"),
-    left("3 □ LB / RT"),
+    left("1 ■ Sticks   2 ■ LT / RB   3 □ LB / RT"),
     bottom(48),
+    " " * 48,
     " " * 48,
     " " * 48,
 ]
@@ -172,7 +172,7 @@ COMPACT_SCREEN = [
     full("Right  0.60  " + "█" * 3 + "░" * 7 + "  dead zone 0.25"),
     bottom(CW),
     top("Swaps", CW, "not applied"),
-    full("1 ■ Sticks".ljust(14) + "2 ■ LT / RB".ljust(14) + "3 □ LB / RT"),
+    full("1 ■ Sticks   2 ■ LT / RB   3 □ LB / RT"),
     bottom(CW),
     " " * CW,
     " " * CW,
@@ -183,6 +183,8 @@ NINE_SWAPS = (
     *((f"Swap {n}", n % 2 == 1) for n in range(1, 9)),
     ("A very long label for a swap", True),
 )
+THIRTY = tuple((f"{n}" + "z" * 29, True) for n in range(1, 10))
+FORTY = tuple((f"{n}" + "y" * 39, True) for n in range(1, 10))
 TWENTY = tuple(ListEntry(f"p{n:02}.toml", f"P{n:02}", False, False, True) for n in range(1, 21))
 
 
@@ -283,20 +285,59 @@ class TestWideLayout:
         ]
         assert lines[23] == " ✖ Default profile not set".ljust(W)
 
-    def test_nine_swaps_in_two_columns_fit_above_the_message_at_80_by_18(self) -> None:
+    def test_nine_swaps_wrap_into_lines_at_80_by_18(self) -> None:
         rows = render(replace(MAIN, swaps=NINE_SWAPS, master=False), W, 18)
         lines = texts(rows)
         assert [line[:48] for line in lines[10:18]] == [
             top("Swaps", 48, "not applied"),
-            left("1 ■ Swap 1".ljust(22) + "2 □ Swap 2"),
-            left("3 ■ Swap 3".ljust(22) + "4 □ Swap 4"),
-            left("5 ■ Swap 5".ljust(22) + "6 □ Swap 6"),
-            left("7 ■ Swap 7".ljust(22) + "8 □ Swap 8"),
-            left("9 ■ A very long labe…"),
+            left("1 ■ Swap 1   2 □ Swap 2   3 ■ Swap 3"),
+            left("4 □ Swap 4   5 ■ Swap 5   6 □ Swap 6"),
+            left("7 ■ Swap 7   8 □ Swap 8"),
+            left("9 ■ A very long label for a swap"),
             bottom(48),
+            " " * 48,
             " ✔ Profile saved: /p/one-hand-right.toml".ljust(48),
         ]
         assert style_of(rows, 10, "not applied") is Style.DIM
+        assert style_of(rows, 12, "4") is Style.KEY
+        assert style_of(rows, 12, "□") is Style.DIM
+        assert style_of(rows, 12, "Swap 4") is Style.DIM
+
+    def test_two_swaps_that_fill_the_line_exactly_stay_in_it(self) -> None:
+        swaps = (("a" * 16, True), ("b" * 17, True), ("c", True))
+        lines = [line[:48] for line in texts(render(replace(MAIN, swaps=swaps), W, H))]
+        assert lines[11:13] == [left("1 ■ " + "a" * 16 + "   2 ■ " + "b" * 17), left("3 ■ c")]
+
+    def test_a_label_longer_than_a_line_is_shortened(self) -> None:
+        line = texts(render(replace(MAIN, swaps=(("x" * 60, True),)), W, H))[11]
+        assert line[:48] == left("1 ■ " + "x" * 39 + "…")
+
+    def test_the_last_row_counts_the_swaps_that_do_not_fit(self) -> None:
+        rows = render(replace(MAIN, swaps=THIRTY), W, 18)
+        lines = [line[:48] for line in texts(rows)]
+        assert lines[11:17] == [
+            *[left(f"{n} ■ {n}" + "z" * 29) for n in range(1, 5)],
+            left("5 ■ 5" + "z" * 29 + "   +4 more"),
+            bottom(48),
+        ]
+        assert style_of(rows, 15, "+4 more") is Style.DIM
+
+    def test_only_the_count_when_no_swap_fits_beside_it(self) -> None:
+        lines = [line[:48] for line in texts(render(replace(MAIN, swaps=FORTY), W, 18))]
+        assert lines[11:17] == [
+            *[left(f"{n} ■ {n}" + "y" * 39) for n in range(1, 5)],
+            left("+5 more"),
+            bottom(48),
+        ]
+
+    def test_a_taller_terminal_shows_all_lines(self) -> None:
+        lines = [line[:48] for line in texts(render(replace(MAIN, swaps=THIRTY), W, H))]
+        assert lines[11:23] == [
+            *[left(f"{n} ■ {n}" + "z" * 29) for n in range(1, 10)],
+            bottom(48),
+            " " * 48,
+            " " * 48,
+        ]
 
     def test_the_key_table_shows_the_hold_time_with_one_decimal(self) -> None:
         line = texts(render(replace(MAIN, hold_ms=2500), W, H))[3]
@@ -312,16 +353,28 @@ class TestCompactLayout:
     def test_profile_with_the_master_switch_off(self) -> None:
         assert texts(render(replace(MAIN, master=False), CW, CH)) == COMPACT_SCREEN
 
-    def test_nine_swaps_in_three_columns_fit_above_the_message_at_48_by_17(self) -> None:
-        lines = texts(render(replace(MAIN, swaps=NINE_SWAPS), CW, CH))
-        assert lines[10:17] == [
+    def test_nine_swaps_on_three_rows_count_the_rest_at_48_by_17(self) -> None:
+        rows = render(replace(MAIN, swaps=NINE_SWAPS), CW, CH)
+        assert texts(rows)[10:17] == [
             top("Swaps", CW),
-            full("1 ■ Swap 1".ljust(14) + "2 □ Swap 2".ljust(14) + "3 ■ Swap 3"),
-            full("4 □ Swap 4".ljust(14) + "5 ■ Swap 5".ljust(14) + "6 □ Swap 6"),
-            full("7 ■ Swap 7".ljust(14) + "8 □ Swap 8".ljust(14) + "9 ■ A very l…"),
+            full("1 ■ Swap 1   2 □ Swap 2   3 ■ Swap 3"),
+            full("4 □ Swap 4   5 ■ Swap 5   6 □ Swap 6"),
+            full("7 ■ Swap 7   8 □ Swap 8   +1 more"),
             bottom(CW),
             " ✔ Profile saved: /p/one-hand-right.toml".ljust(CW),
             COMPACT_KEYS.ljust(CW),
+        ]
+        assert style_of(rows, 13, "+1 more") is Style.DIM
+
+    def test_nine_swaps_wrap_into_lines_at_48_by_24(self) -> None:
+        lines = texts(render(replace(MAIN, swaps=NINE_SWAPS), CW, 24))
+        assert lines[10:16] == [
+            top("Swaps", CW),
+            full("1 ■ Swap 1   2 □ Swap 2   3 ■ Swap 3"),
+            full("4 □ Swap 4   5 ■ Swap 5   6 □ Swap 6"),
+            full("7 ■ Swap 7   8 □ Swap 8"),
+            full("9 ■ A very long label for a swap"),
+            bottom(CW),
         ]
 
     @pytest.mark.parametrize(
@@ -411,8 +464,8 @@ class TestStyles:
         assert style_of(rows, 11, "1") is Style.KEY
         assert style_of(rows, 11, "■") is Style.ON
         assert style_of(rows, 11, "Sticks") is Style.NORMAL
-        assert style_of(rows, 12, "□") is Style.DIM
-        assert style_of(rows, 12, "LB / RT") is Style.DIM
+        assert style_of(rows, 11, "□") is Style.DIM
+        assert style_of(rows, 11, "LB / RT") is Style.DIM
         assert style_of(rows, 23, "✔ Profile saved") is Style.SUCCESS
 
     def test_off_styles(self) -> None:

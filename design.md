@@ -609,9 +609,9 @@ Wide layout at 80 × 24:
 │ Right  0.60  ███░░░░░░░  dead zone 0.25      ││ Z X      left dead zone - +  │
 ╰──────────────────────────────────────────────╯│ C V      right dead zone - + │
 ╭─ Swaps ──────────────────────────────────────╮│ o        on at load on/off   │
-│ 1 ■ Sticks            2 ■ LT / RB            ││ w        save profile        │
-│ 3 □ LB / RT                                  ││ r        reload profile      │
-╰──────────────────────────────────────────────╯│ p        profiles            │
+│ 1 ■ Sticks   2 ■ LT / RB   3 □ LB / RT       ││ w        save profile        │
+╰──────────────────────────────────────────────╯│ r        reload profile      │
+                                                │ p        profiles            │
                                                 │ q        quit                │
                                                 ╰──────────────────────────────╯
 
@@ -638,7 +638,7 @@ Compact layout at 48 × 17, master switch off:
 │ Right  0.60  ███░░░░░░░  dead zone 0.25      │
 ╰──────────────────────────────────────────────╯
 ╭─ Swaps ──────────────────────── not applied ─╮
-│ 1 ■ Sticks    2 ■ LT / RB   3 □ LB / RT      │
+│ 1 ■ Sticks   2 ■ LT / RB   3 □ LB / RT       │
 ╰──────────────────────────────────────────────╯
 
 
@@ -654,8 +654,8 @@ Profile list over the wide layout:
 ╰───│   B                       b.toml                  ★ default          │ + │
 ╭─ S│   ! broken.toml           /p/broken.toml: invalid TOML               │   │
 │ 1 │ ▶ One-hand (right)        one-hand-right.toml     active             │   │
-│ 3 ├──────────────────────────────────────────────────────────────────────┤   │
-╰───│ Enter load  d default  n new  r rename  x delete  Esc close          │   │
+╰───├──────────────────────────────────────────────────────────────────────┤   │
+    │ Enter load  d default  n new  r rename  x delete  Esc close          │   │
     ╰──────────────────────────────────────────────────────────────────────╯   │
                                                 ╰──────────────────────────────╯
 ```
@@ -740,6 +740,16 @@ one, at most the rows above the message line. When there are more lines than row
 swaps that fit beside `+<n> more` (`DIM`, 3 spaces after the last swap), where `<n>` is the number of swaps not
 shown; when none fits beside it, the row shows only `+<n> more`. Without swaps: `(no swaps in profile)`
 (`DIM`).
+
+Nine swaps in the compact layout at 48 × 17 (3 rows):
+
+```
+╭─ Swaps ──────────────────────────────────────╮
+│ 1 ■ Swap 1   2 □ Swap 2   3 ■ Swap 3         │
+│ 4 □ Swap 4   5 ■ Swap 5   6 □ Swap 6         │
+│ 7 ■ Swap 7   8 □ Swap 8   +1 more            │
+╰──────────────────────────────────────────────╯
+```
 
 Key table (`controls(hold_ms)`), in the `Controls` panel and the `Keys` box: the key at column 0 (`KEY`), the
 description at column 9 (`NORMAL`), the hold time in seconds with 1 decimal:

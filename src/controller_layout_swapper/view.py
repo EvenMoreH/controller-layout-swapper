@@ -41,8 +41,7 @@ FACTOR_COLUMN = 7
 BAR_COLUMN = 13
 DEADZONE_COLUMN = 25
 BAR_CELLS = 10
-WIDE_SWAP_COLUMNS = 2
-COMPACT_SWAP_COLUMNS = 3
+SWAP_GAP = 3
 DESCRIPTION_COLUMN = 9
 LIST_WIDTH = 72
 LIST_NAME_COLUMN = 2
@@ -302,7 +301,7 @@ def _right_title(canvas: _Canvas, row: int, end: int, part: Part) -> None:
 def _wide_screen(canvas: _Canvas, model: ScreenModel) -> None:
     left = canvas.width - CONTROLS_WIDTH
     _header(canvas, model.device, title=True)
-    _panels(canvas, model, left, WIDE_SWAP_COLUMNS)
+    _panels(canvas, model, left, canvas.height - 2)
     table = controls(model.hold_ms)
     _frame(canvas, 1, left, (CONTROLS_WIDTH, len(table) + 2), "Controls")
     _key_table(canvas, 2, left + 2, table)
@@ -311,13 +310,16 @@ def _wide_screen(canvas: _Canvas, model: ScreenModel) -> None:
 
 def _compact_screen(canvas: _Canvas, model: ScreenModel) -> None:
     _header(canvas, model.device, title=False)
-    _panels(canvas, model, canvas.width, COMPACT_SWAP_COLUMNS)
+    _panels(canvas, model, canvas.width, canvas.height - 3)
     _message(canvas, canvas.height - 2, model.message, model.tone)
     _keys(canvas, canvas.height - 1, 1, COMPACT_KEYS, canvas.width - 1)
 
 
-def _panels(canvas: _Canvas, model: ScreenModel, width: int, swap_columns: int) -> None:
-    """The Profile and Switch panels, then the Stick speed and Swaps panels, from row 1, ``width`` cells wide."""
+def _panels(canvas: _Canvas, model: ScreenModel, width: int, last_row: int) -> None:
+    """The Profile and Switch panels, then the Stick speed and Swaps panels, from row 1, ``width`` cells wide.
+
+    The Swaps panel ends at ``last_row`` or earlier.
+    """
     profile_width = width - SWITCH_WIDTH
     _frame(canvas, 1, 0, (profile_width, PROFILE_HEIGHT), "Profile")
     _profile_panel(canvas, 2, 2, profile_width - 4, model)
@@ -328,10 +330,13 @@ def _panels(canvas: _Canvas, model: ScreenModel, width: int, swap_columns: int) 
     _frame(canvas, speed_row, 0, (width, SPEED_HEIGHT), "Stick speed", speed)
     _speed_panel(canvas, speed_row + 1, 2, model.speed)
     swaps_row = speed_row + SPEED_HEIGHT
-    swap_rows = max(1, -(-len(model.swaps) // swap_columns))
+    lines = _swap_lines(model.swaps, width - 4, last_row - swaps_row - 1)
     not_applied = ("not applied", Style.DIM) if not model.master and model.swaps else None
-    _frame(canvas, swaps_row, 0, (width, swap_rows + 2), "Swaps", not_applied)
-    _swaps_panel(canvas, swaps_row + 1, 2, width - 4, model.swaps, swap_columns)
+    _frame(canvas, swaps_row, 0, (width, max(1, len(lines)) + 2), "Swaps", not_applied)
+    if not lines:
+        canvas.put(swaps_row + 1, 2, "(no swaps in profile)", Style.DIM)
+    for offset, parts in enumerate(lines):
+        canvas.put_parts(swaps_row + 1 + offset, 2, parts, width - 4)
 
 
 def _header(canvas: _Canvas, device: Connected | Waiting, *, title: bool) -> None:
@@ -398,32 +403,65 @@ def _speed_panel(canvas: _Canvas, row: int, col: int, speed: SpeedSettings) -> N
         canvas.put(line, col + DEADZONE_COLUMN, f"dead zone {stick.deadzone:.2f}", Style.DIM)
 
 
-def _swaps_panel(
-    canvas: _Canvas,
-    row: int,
-    col: int,
-    width: int,
-    swaps: tuple[tuple[str, bool], ...],
-    columns: int,
-) -> None:
-    if not swaps:
-        canvas.put(row, col, "(no swaps in profile)", Style.DIM)
-        return
-    column_cells = width // columns
-    for index, (label, enabled) in enumerate(swaps):
-        line = row + index // columns
-        start = col + (index % columns) * column_cells
-        mark = ("■", Style.ON) if enabled else ("□", Style.DIM)
-        label_style = Style.NORMAL if enabled else Style.DIM
-        parts: list[Part] = [
-            (str(index + 1), Style.KEY),
-            (" ", Style.NORMAL),
-            mark,
-            (" ", Style.NORMAL),
-            (_fit(label, column_cells - 5), label_style),
-        ]
-        for text, style in parts:
-            start = canvas.put(line, start, text, style)
+def _swap_lines(swaps: tuple[tuple[str, bool], ...], width: int, rows: int) -> list[list[Part]]:
+    """The swaps in at most ``rows`` lines of ``width`` cells; ``+<n> more`` ends the last when some do not fit."""
+    items = [
+        _swap_item(index, label, width, enabled=enabled)
+        for index, (label, enabled) in enumerate(swaps)
+    ]
+    lines: list[list[list[Part]]] = []
+    used = 0
+    for item in items:
+        cells = _parts_cells(item)
+        if lines and used + SWAP_GAP + cells <= width:
+            lines[-1].append(item)
+            used += SWAP_GAP + cells
+        else:
+            lines.append([item])
+            used = cells
+    if len(lines) > rows:
+        kept = lines[: rows - 1]
+        shown = sum(len(line) for line in kept)
+        last: list[list[Part]] = []
+        used = 0
+        for index in range(shown, len(items)):
+            cells = _parts_cells(items[index]) + (used + SWAP_GAP if last else 0)
+            more = f"+{len(items) - index - 1} more"
+            if cells + SWAP_GAP + cell_width(more) > width:
+                break
+            last.append(items[index])
+            used = cells
+        hidden = len(items) - shown - len(last)
+        lines = [*kept, [*last, [(f"+{hidden} more", Style.DIM)]]]
+    return [_joined(line) for line in lines]
+
+
+def _swap_item(index: int, label: str, width: int, *, enabled: bool) -> list[Part]:
+    """``<n> ■ <label>``, the label shortened when the swap is wider than ``width``."""
+    number = str(index + 1)
+    mark = ("■", Style.ON) if enabled else ("□", Style.DIM)
+    label_style = Style.NORMAL if enabled else Style.DIM
+    return [
+        (number, Style.KEY),
+        (" ", Style.NORMAL),
+        mark,
+        (" ", Style.NORMAL),
+        (_fit(label, width - cell_width(number) - 3), label_style),
+    ]
+
+
+def _parts_cells(parts: Sequence[Part]) -> int:
+    return sum(cell_width(text) for text, _ in parts)
+
+
+def _joined(items: Sequence[Sequence[Part]]) -> list[Part]:
+    """``items`` in one line, ``SWAP_GAP`` spaces apart."""
+    parts: list[Part] = []
+    for index, item in enumerate(items):
+        if index:
+            parts.append((" " * SWAP_GAP, Style.NORMAL))
+        parts.extend(item)
+    return parts
 
 
 def _key_table(canvas: _Canvas, row: int, col: int, table: Sequence[tuple[str, str]]) -> None:

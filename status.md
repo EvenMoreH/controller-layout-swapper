@@ -22,7 +22,7 @@
 | 16 | TUI look: panels, colors, overlays as boxes (design.md section 14b, AC77–AC87, section 20j) | done |
 | 17 | Two layouts (wide with the key table, compact for large fonts), block letters for the master switch, `?` key table (design.md section 14b, AC88–AC95, section 20k) | done |
 | 18 | `Switch` box between `Profile` and `Controls`, 3-row block letters (design.md section 14b, AC96–AC99, section 20l) | done |
-| 19 | Swaps in lines from left to right, `+N more` when the rows run out (design.md section 14b, AC100–AC102, section 20m) | in progress |
+| 19 | Swaps in lines from left to right, `+N more` when the rows run out (design.md section 14b, AC100–AC102, section 20m) | done |
 
 ## Done
 
@@ -122,9 +122,14 @@
   `Profile` and `Switch` side by side. Existing tests changed with the layout: screen texts, row numbers and
   sizes in `test_view.py` and in the end-to-end tests.
 
+- Stage 19: swaps in lines from left to right, 3 spaces apart, wrapping to the next line; the Swaps panel takes
+  the rows above the message line, and `+N more` on the last row counts the swaps that do not fit. Layout sizes
+  unchanged (80 × 18, 48 × 17). Existing tests changed with the layout: the swap rows in the screen texts and
+  the nine-swap tests in `test_view.py`.
+
 ## Next
 
-- Stage 19: swaps in lines. Then the test of the profile list and the new screen with the real pads.
+- Test of the profile list and the new screen with the real pads.
 
 ## Later
 
