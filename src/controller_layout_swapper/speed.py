@@ -12,9 +12,10 @@ RAMP = 0.05
 def shape(x: int, y: int, speed: StickSpeed) -> tuple[int, int]:
     """Return the game stick axes for the physical stick axes ``x`` and ``y``.
 
-    The deflection is scaled by ``speed.factor``. With ``speed.deadzone`` above 0, the output
-    skips the game's dead zone after the first ``RAMP`` of physical deflection. The direction is
-    kept; results are rounded and clamped to the stick range.
+    Without a dead zone the deflection is scaled by ``speed.factor``. With ``speed.deadzone``
+    above 0, the output rises to the dead zone over the first ``RAMP`` of physical deflection, and
+    the rest of the deflection covers ``speed.factor`` of the range above the dead zone. The
+    direction is kept; results are rounded and clamped to the stick range.
     """
     deflection = math.hypot(x, y) / STICK_RANGE.maximum
     if deflection == 0:
@@ -24,8 +25,8 @@ def shape(x: int, y: int, speed: StickSpeed) -> tuple[int, int]:
     elif deflection < RAMP:
         output = speed.deadzone * deflection / RAMP
     else:
-        slope = (speed.factor - speed.deadzone) / (1 - RAMP)
-        output = speed.deadzone + (deflection - RAMP) * slope
+        above = speed.factor * (1 - speed.deadzone)
+        output = speed.deadzone + (deflection - RAMP) / (1 - RAMP) * above
     scale = output / deflection
     return _clamp(round(x * scale)), _clamp(round(y * scale))
 

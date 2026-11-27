@@ -11,7 +11,8 @@
 | 5 | merged into stage 4 | — |
 | 6 | Test in SnowRunner (Proton) with both dongles; double input check; README usage and udev section | done with the BIGBIG WON dongle |
 | 7 | Device selection by name, `--list-devices`, `SYN_DROPPED` resync, pad state on open, terminal check (design.md "Stage 7" in sections 18–20c) | done |
-| 8 | Stick speed with dead zone compensation and its own toggle, TUI speed keys, profile reload (design.md section 6a, "Stage 8" in sections 18–20d) | done; values in games not tested |
+| 8 | Stick speed with dead zone compensation and its own toggle, TUI speed keys, profile reload (design.md section 6a, "Stage 8" in sections 18–20d) | done |
+| 9 | `factor` as share of the range above the dead zone; right stick keys `c` / `v`; dead zone keys with Shift (design.md section 6a, AC47–AC48, section 20e) | done; new values not tested in a game |
 
 ## Done
 
@@ -53,9 +54,17 @@
   speed line in the TUI; the help text is two lines. 310 tests pass. The TUI render tests and the e2e test
   changed with the screen layout and a shared start-up helper.
 
+- Stage 8 game test in SnowRunner with the 8BitDo dongle: with `deadzone = 0`, `factor = 0.3` gives no
+  response, `factor = 0.4` gives slowed response. Keys should sit under the left hand.
+
+- Stage 9: `shape` scales the range above the dead zone; `deadzone` no longer has to be below `factor`;
+  keys `c` / `v` (right factor), `Z` / `X` / `C` / `V` (dead zone, step 0.05); `n` and `m` have no action.
+  324 tests pass. Expected values of the stage 8 speed tests with a dead zone changed with the formula.
+
 ## Next
 
-- Stick speed values in the two games without a speed setting; game test with the 8BitDo dongle.
+- SnowRunner: find the game's dead zone with the dead zone keys and check `factor` as a share of speed.
+- Stick speed values in the second game without a speed setting.
 
 ## Later
 
@@ -73,8 +82,9 @@
 | Q6 | Stick speed on/off | its own toggle, initial state in the profile, independent of the master switch |
 | Q7 | Game dead zone | compensated (`deadzone` per game stick) |
 | Q8 | Tuning while the game runs | TUI keys step the factor (not saved) and `r` reloads the profile file |
+| Q9 | TUI keys | under the left hand: `z`/`x` left, `c`/`v` right, Shift for the dead zone |
+| Q10 | Meaning of `factor` | share of the range above the game's dead zone |
 
 ## Needs hardware
 
-- Game test with the 8BitDo dongle.
 - Stage 8: stick speed values in the two games without a speed setting.

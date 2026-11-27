@@ -178,25 +178,32 @@ The output is computed from the two physical axes that drive the game stick:
 - `m = hypot(x, y) / 32767`, the deflection of the physical stick (0 at the center, 1 at full deflection along
   one axis).
 - `deadzone = 0`: output deflection `g = factor × m`.
-- `deadzone > 0`: the output skips the game's dead zone. With `RAMP = 0.05`:
+- `deadzone > 0`: the output skips the game's dead zone, and `factor` applies to the range above it. With
+  `RAMP = 0.05`:
   - `m < RAMP`: `g = deadzone × m / RAMP` (stays inside the game's dead zone);
-  - `m ≥ RAMP`: `g = deadzone + (m − RAMP) × (factor − deadzone) / (1 − RAMP)`.
+  - `m ≥ RAMP`: `g = deadzone + (m − RAMP) / (1 − RAMP) × factor × (1 − deadzone)`.
+  Full deflection gives `deadzone + factor × (1 − deadzone)`. When `deadzone` equals the game's dead zone and
+  the game responds linearly above it, `factor` is the share of the game's full speed.
 - Output axes: `(x, y) × g / m`, rounded to the nearest integer and clamped to −32768 … 32767; `(0, 0)` when
   `m = 0`. The direction of the physical stick is kept.
 
 | Key | Range | Default |
 |---|---|---|
 | `factor` | 0.1 … 2.0 | 1.0 |
-| `deadzone` | 0 ≤ `deadzone` < `factor` and < 1 | 0.0 |
+| `deadzone` | 0 ≤ `deadzone` < 1 | 0.0 |
 
 A `factor` above 1.0 reaches full output before full deflection; output beyond the axis range is clamped.
 
-A muted physical axis (section 7) counts as 0 in the computation. Speed changes (toggle, factor change) are not
-state changes: no release, no muting; both game sticks are recomputed at once from the current physical
-position.
+A muted physical axis (section 7) counts as 0 in the computation. Speed changes (toggle, factor or dead zone
+change) are not state changes: no release, no muting; both game sticks are recomputed at once from the current
+physical position.
 
-TUI changes of `factor` move it in steps of 0.1 and are not saved to the profile file. A step that would leave
-the range, or make `factor` ≤ `deadzone`, does nothing.
+TUI changes move `factor` in steps of 0.1 and `deadzone` in steps of 0.05; they are not saved to the profile
+file. A step that would leave the range does nothing.
+
+Stage 8 game test (SnowRunner, 8BitDo dongle, `deadzone = 0`): `factor = 0.3` gave no response of the camera
+and the vehicle, `factor = 0.4` gave slowed response. The game's dead zone lies between 0.3 and 0.4 of the
+stick range.
 
 ## 7. State change transition
 
@@ -283,7 +290,7 @@ enabled = true            # speed toggle state on start
 
 [speed.left_stick]
 factor = 1.0              # 0.1 … 2.0
-deadzone = 0.0            # 0 ≤ deadzone < factor and < 1
+deadzone = 0.0            # 0 ≤ deadzone < 1
 
 [speed.right_stick]
 factor = 0.6
@@ -385,7 +392,9 @@ terminal width are cut; lines below the terminal height are not drawn.
 | `1` … `9` | flip the toggle of swap 1 … 9; keys without a swap do nothing |
 | `s` | flip the speed toggle |
 | `z` / `x` | left game stick `factor` − 0.1 / + 0.1 |
-| `n` / `m` | right game stick `factor` − 0.1 / + 0.1 |
+| `c` / `v` | right game stick `factor` − 0.1 / + 0.1 |
+| `Z` / `X` | left game stick `deadzone` − 0.05 / + 0.05 |
+| `C` / `V` | right game stick `deadzone` − 0.05 / + 0.05 |
 | `r` | reload the profile file |
 | `q` | quit |
 
@@ -436,7 +445,7 @@ Profile: One-hand (right)  Master: ON
 Speed:   ON  left 1.00  right 0.60 (dead zone 0.25)
 Hold L3 + R3 for 1.0 s to switch.
 space: master  1-9: toggle swap  s: speed  r: reload  q: quit
-z/x: left stick speed -/+  n/m: right stick speed -/+
+z/x: left speed -/+  c/v: right speed -/+  with Shift: dead zone -/+
 <message>
 ```
 
@@ -444,7 +453,8 @@ A profile without swaps shows `  (no swaps in profile)` in place of the swap lin
 `(dead zone <d>)` after a stick's factor only when its dead zone is above 0. Message line texts:
 `Controller connected: <name>`, `Controller disconnected`, `Controller disconnected: <error text>`,
 `Cannot open <path>: <error text>`, `Profile ON`, `Profile OFF`, `Swap <n> <label>: on|off`, `Speed: on|off`,
-`Left stick speed: <f>`, `Right stick speed: <f>` (with ` (limit)` when the step does nothing),
+`Left stick speed: <f>`, `Right stick speed: <f>`, `Left stick dead zone: <d>`, `Right stick dead zone: <d>`
+(each with ` (limit)` when the step does nothing),
 `Profile reloaded: <name>`, `Reload failed: <load error message>`.
 
 ## 15. Hardware probe results
@@ -495,7 +505,8 @@ SDL_GAMECONTROLLER_IGNORE_DEVICES=0x413d/0x2104,0x2dc8/0x310a %command%
 `SDL_JOYSTICK_HIDAPI=0` turns off SDL's hidraw access.
 
 Stage 6 result: SnowRunner (Proton, Steam Input disabled for the game) with the BIGBIG WON dongle used only the
-virtual pad, without launch options. The 8BitDo dongle was not tested in the game.
+virtual pad, without launch options. With the 8BitDo dongle, the game did not respond to the virtual pad at
+`factor = 0.3` (section 6a), so it did not read the physical pad either.
 
 ## 17. Module layout
 
@@ -896,9 +907,14 @@ class StepSpeed:
     up: bool
 
 @dataclass(frozen=True, slots=True)
+class StepDeadzone:
+    stick: Stick
+    up: bool
+
+@dataclass(frozen=True, slots=True)
 class Reload: ...
 
-type KeyAction = FlipMaster | FlipSwap | FlipSpeed | StepSpeed | Reload | Quit
+type KeyAction = FlipMaster | FlipSwap | FlipSpeed | StepSpeed | StepDeadzone | Reload | Quit
 type Reloader = Callable[[], Profile | str]        # new profile, or the load error message
 # ScreenModel gains: speed: SpeedSettings
 # Session.__init__ gains: reloader: Reloader
@@ -974,6 +990,13 @@ type Reloader = Callable[[], Profile | str]        # new profile, or the load er
 - **AC31** End to end: the tool started in a pseudo-terminal with `--device` set to a test source pad maps its
   input to the virtual pad through the profile; space and the chord flip the mapping; `q` exits with status 0
   and removes the virtual pad.
+
+### Stage 9: speed above the game's dead zone, left-hand keys
+
+- **AC47** With `deadzone > 0`, full deflection gives `deadzone + factor × (1 − deadzone)` and the curve
+  follows section 6a; `deadzone` may be larger than `factor`; `deadzone` must be at least 0 and below 1.
+- **AC48** Keys `c` / `v` step the right stick factor; `Z` / `X` and `C` / `V` step the left and right dead
+  zone by 0.05 with the section 14 messages and limits; `n` and `m` have no action.
 
 ### Stage 7: device selection and resync
 
@@ -1166,6 +1189,17 @@ nodes by polling with a deadline. They do not write `BTN_MODE`.
 | 108 | session: r reload success and failure | unit | AC44 |
 | 109 | render speed line with and without dead zone | unit | AC45 |
 | 110 | end to end: r reloads an edited profile | e2e | AC46 |
+
+## 20e. Test list (stage 9)
+
+| # | Test | Kind | AC |
+|---|---|---|---|
+| 111 | shape with dead zone: ramp, between, full deflection = deadzone + factor × (1 − deadzone), diagonal | unit | AC47 |
+| 112 | shape with deadzone larger than factor | unit | AC47 |
+| 113 | valid_stick_speed and parse errors for the new deadzone range | unit | AC47 |
+| 114 | key_action maps c, v, Z, X, C, V; n and m return None | unit | AC48 |
+| 115 | session dead zone steps with messages, limits and recomputed output | unit | AC48 |
+| 116 | render key help | unit | AC48 |
 
 ## 21. Tooling
 

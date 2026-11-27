@@ -68,7 +68,7 @@ class TriggerThresholds:
 
 @dataclass(frozen=True, slots=True)
 class StickSpeed:
-    """Output of one game stick: ``factor`` at full deflection, the game's ``deadzone`` skipped."""
+    """Output of one game stick: the game's ``deadzone`` skipped, ``factor`` of the range above it."""
 
     factor: float
     deadzone: float
@@ -90,8 +90,8 @@ DEFAULT_SPEED = SpeedSettings(enabled=False, left=NEUTRAL_SPEED, right=NEUTRAL_S
 
 
 def valid_stick_speed(speed: StickSpeed) -> bool:
-    """Return whether ``factor`` is 0.1 to 2.0 and ``deadzone`` is at least 0 and below factor and 1."""
-    return FACTOR_MIN <= speed.factor <= FACTOR_MAX and 0 <= speed.deadzone < min(speed.factor, 1)
+    """Return whether ``factor`` is 0.1 to 2.0 and ``deadzone`` is at least 0 and below 1."""
+    return FACTOR_MIN <= speed.factor <= FACTOR_MAX and 0 <= speed.deadzone < 1
 
 
 def stick_speed(settings: SpeedSettings, stick: Stick) -> StickSpeed:
@@ -243,7 +243,7 @@ enabled = false           # stick speed toggle state on start
 
 [speed.left_stick]
 factor = 1.0              # 0.1 to 2.0
-deadzone = 0.0            # game dead zone to skip: 0 <= deadzone < factor and < 1
+deadzone = 0.0            # game dead zone to skip: 0 <= deadzone < 1
 
 [speed.right_stick]
 factor = 1.0

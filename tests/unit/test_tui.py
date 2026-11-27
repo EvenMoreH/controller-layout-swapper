@@ -9,6 +9,7 @@ from controller_layout_swapper.app import (
     Quit,
     Reload,
     ScreenModel,
+    StepDeadzone,
     StepSpeed,
     Waiting,
 )
@@ -28,8 +29,12 @@ from controller_layout_swapper.tui import key_action, render
         (ord("s"), FlipSpeed()),
         (ord("z"), StepSpeed(Stick.LEFT, up=False)),
         (ord("x"), StepSpeed(Stick.LEFT, up=True)),
-        (ord("n"), StepSpeed(Stick.RIGHT, up=False)),
-        (ord("m"), StepSpeed(Stick.RIGHT, up=True)),
+        (ord("c"), StepSpeed(Stick.RIGHT, up=False)),
+        (ord("v"), StepSpeed(Stick.RIGHT, up=True)),
+        (ord("Z"), StepDeadzone(Stick.LEFT, up=False)),
+        (ord("X"), StepDeadzone(Stick.LEFT, up=True)),
+        (ord("C"), StepDeadzone(Stick.RIGHT, up=False)),
+        (ord("V"), StepDeadzone(Stick.RIGHT, up=True)),
         (ord("r"), Reload()),
     ],
 )
@@ -37,7 +42,7 @@ def test_key_action_maps_space_digits_and_letters(key: int, action: KeyAction) -
     assert key_action(key) == action
 
 
-@pytest.mark.parametrize("key", [ord("0"), ord("a"), ord("Q"), -1, 410])
+@pytest.mark.parametrize("key", [ord("0"), ord("a"), ord("Q"), ord("n"), ord("m"), -1, 410])
 def test_key_action_returns_none_for_other_keys(key: int) -> None:
     assert key_action(key) is None
 
@@ -61,7 +66,7 @@ def test_render_connected_screen() -> None:
         "Speed:   ON  left 1.00  right 0.60 (dead zone 0.25)",
         "Hold L3 + R3 for 1.0 s to switch.",
         "space: master  1-9: toggle swap  s: speed  r: reload  q: quit",
-        "z/x: left stick speed -/+  n/m: right stick speed -/+",
+        "z/x: left speed -/+  c/v: right speed -/+  with Shift: dead zone -/+",
         "Controller connected: 8BitDo Ultimate 2C Wireless Controller",
     ]
 
@@ -84,6 +89,6 @@ def test_render_waiting_screen_without_swaps() -> None:
         "Speed:   OFF  left 1.00  right 1.00",
         "Hold L3 + R3 for 1.5 s to switch.",
         "space: master  1-9: toggle swap  s: speed  r: reload  q: quit",
-        "z/x: left stick speed -/+  n/m: right stick speed -/+",
+        "z/x: left speed -/+  c/v: right speed -/+  with Shift: dead zone -/+",
         "",
     ]

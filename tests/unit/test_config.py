@@ -107,11 +107,11 @@ PROFILE_ERROR_MESSAGES: list[tuple[ProfileError, str]] = [
     (OutOfRange("speed.right_stick.factor"), "speed.right_stick.factor: must be 0.1 to 2"),
     (
         OutOfRange("speed.left_stick.deadzone"),
-        "speed.left_stick.deadzone: must be at least 0 and less than factor and 1",
+        "speed.left_stick.deadzone: must be at least 0 and less than 1",
     ),
     (
         OutOfRange("speed.right_stick.deadzone"),
-        "speed.right_stick.deadzone: must be at least 0 and less than factor and 1",
+        "speed.right_stick.deadzone: must be at least 0 and less than 1",
     ),
     (
         ActiveOverlap("swaps[2]", other="swaps[0]"),

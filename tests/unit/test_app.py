@@ -10,6 +10,7 @@ from controller_layout_swapper.app import (
     Quit,
     Reload,
     Session,
+    StepDeadzone,
     StepSpeed,
     Waiting,
 )
@@ -333,7 +334,6 @@ def test_speed_steps_move_the_factor_by_a_tenth_and_write_the_new_stick_output()
     [
         (StickSpeed(2.0, 0.0), True, "Right stick speed: 2.00 (limit)"),
         (StickSpeed(0.1, 0.0), False, "Right stick speed: 0.10 (limit)"),
-        (StickSpeed(0.3, 0.25), False, "Right stick speed: 0.30 (limit)"),
     ],
 )
 def test_a_speed_step_outside_the_range_does_nothing(
@@ -381,3 +381,41 @@ def test_a_failed_reload_keeps_the_profile_and_shows_the_error() -> None:
     assert h.session.screen.swaps == (("Bumpers", True),)
     assert h.session.screen.message == "Reload failed: /p/profile.toml: file not found"
     assert h.reloader.calls == 1
+
+
+def test_a_factor_step_may_go_below_the_dead_zone() -> None:
+    h = Harness(make_profile(speed=speed_settings(right=StickSpeed(0.3, 0.35))))
+    h.session.on_key(StepSpeed(Stick.RIGHT, up=False), 0)
+    assert speed_of(h).right == StickSpeed(0.2, 0.35)
+    assert h.session.screen.message == "Right stick speed: 0.20"
+
+
+def test_dead_zone_steps_move_by_005_and_write_the_new_stick_output() -> None:
+    h = Harness(make_profile(speed=speed_settings(left=StickSpeed(0.9, 0.0))))
+    h.session.on_tick(0)
+    h.pad.pending.append((StickEvent(StickAxis.LX, 20000),))
+    h.session.on_readable(10)
+    assert h.sink.writes[-1] == (StickEvent(StickAxis.LX, 18000),)
+    h.session.on_key(StepDeadzone(Stick.LEFT, up=True), 20)
+    assert speed_of(h).left == StickSpeed(0.9, 0.05)
+    assert h.session.screen.message == "Left stick dead zone: 0.05"
+    assert h.sink.writes[-1] == (StickEvent(StickAxis.LX, 18164),)
+    h.session.on_key(StepDeadzone(Stick.LEFT, up=False), 30)
+    assert speed_of(h).left == StickSpeed(0.9, 0.0)
+    assert h.session.screen.message == "Left stick dead zone: 0.00"
+
+
+@pytest.mark.parametrize(
+    ("stick", "speed", "up", "message"),
+    [
+        (Stick.RIGHT, StickSpeed(1.0, 0.95), True, "Right stick dead zone: 0.95 (limit)"),
+        (Stick.LEFT, StickSpeed(1.0, 0.0), False, "Left stick dead zone: 0.00 (limit)"),
+    ],
+)
+def test_a_dead_zone_step_outside_the_range_does_nothing(
+    stick: Stick, speed: StickSpeed, up: bool, message: str
+) -> None:
+    h = Harness(make_profile(speed=speed_settings(left=speed, right=speed)))
+    h.session.on_key(StepDeadzone(stick, up=up), 0)
+    assert speed_of(h) == speed_settings(left=speed, right=speed)
+    assert h.session.screen.message == message

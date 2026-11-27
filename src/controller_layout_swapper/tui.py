@@ -18,6 +18,7 @@ from controller_layout_swapper.app import (
     Reload,
     ScreenModel,
     Session,
+    StepDeadzone,
     StepSpeed,
     Waiting,
 )
@@ -27,7 +28,7 @@ from controller_layout_swapper.profile import StickSpeed
 TITLE = "Controller Layout Swapper"
 KEYS_HELP = (
     "space: master  1-9: toggle swap  s: speed  r: reload  q: quit",
-    "z/x: left stick speed -/+  n/m: right stick speed -/+",
+    "z/x: left speed -/+  c/v: right speed -/+  with Shift: dead zone -/+",
 )
 _LETTER_ACTIONS: Mapping[str, KeyAction] = {
     " ": FlipMaster(),
@@ -35,8 +36,12 @@ _LETTER_ACTIONS: Mapping[str, KeyAction] = {
     "s": FlipSpeed(),
     "z": StepSpeed(Stick.LEFT, up=False),
     "x": StepSpeed(Stick.LEFT, up=True),
-    "n": StepSpeed(Stick.RIGHT, up=False),
-    "m": StepSpeed(Stick.RIGHT, up=True),
+    "c": StepSpeed(Stick.RIGHT, up=False),
+    "v": StepSpeed(Stick.RIGHT, up=True),
+    "Z": StepDeadzone(Stick.LEFT, up=False),
+    "X": StepDeadzone(Stick.LEFT, up=True),
+    "C": StepDeadzone(Stick.RIGHT, up=False),
+    "V": StepDeadzone(Stick.RIGHT, up=True),
     "r": Reload(),
 }
 TICK_S = 0.05

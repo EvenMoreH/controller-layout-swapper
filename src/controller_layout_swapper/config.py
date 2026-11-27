@@ -104,7 +104,7 @@ _RANGES = {
         for stick in ("left_stick", "right_stick")
         for key, message in (
             ("factor", f"must be {FACTOR_MIN:g} to {FACTOR_MAX:g}"),
-            ("deadzone", "must be at least 0 and less than factor and 1"),
+            ("deadzone", "must be at least 0 and less than 1"),
         )
     },
 }

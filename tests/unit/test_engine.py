@@ -410,8 +410,8 @@ class TestStickSpeed:
         engine = Engine(speed_profile(right=SKIP))
         assert outputs(engine, StickEvent(StickAxis.RY, 819)) == (StickEvent(StickAxis.RY, 3276),)
         assert outputs(engine, StickEvent(StickAxis.RX, 32767)) == (
-            StickEvent(StickAxis.RX, 19658),
-            StickEvent(StickAxis.RY, 491),
+            StickEvent(StickAxis.RX, 22280),
+            StickEvent(StickAxis.RY, 557),
         )
 
     def test_a_muted_axis_counts_as_zero_for_the_other_axis(self) -> None:
@@ -419,7 +419,7 @@ class TestStickSpeed:
         assert outputs(engine, StickEvent(StickAxis.LY, 20000)) != ()
         assert engine.set_master(False).outputs == (StickEvent(StickAxis.LY, 0),)
         assert outputs(engine, StickEvent(StickAxis.LX, 32767)) == (
-            StickEvent(StickAxis.LX, 19660),
+            StickEvent(StickAxis.LX, 22282),
         )
 
     def test_set_speed_enabled_recomputes_sticks_without_a_release(self) -> None:
@@ -451,7 +451,8 @@ class TestStickSpeed:
         assert engine.speed.right == HALF
 
     @pytest.mark.parametrize(
-        "speed", [StickSpeed(0.05, 0.0), StickSpeed(2.5, 0.0), StickSpeed(0.5, 0.5)]
+        "speed",
+        [StickSpeed(0.05, 0.0), StickSpeed(2.5, 0.0), StickSpeed(0.5, 1.0), StickSpeed(0.5, -0.1)],
     )
     def test_set_stick_speed_rejects_invalid_values(self, speed: StickSpeed) -> None:
         engine = Engine(speed_profile())

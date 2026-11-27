@@ -36,21 +36,31 @@ def test_without_dead_zone_the_factor_scales_linearly(
     [
         ((819, 0), (3276, 0)),
         ((0, 819), (0, 3276)),
-        ((2000, 0), (6706, 0)),
-        ((16384, 0), (12762, 0)),
-        ((32767, 0), (19660, 0)),
-        ((-32767, 0), (-19660, 0)),
+        ((2000, 0), (6736, 0)),
+        ((16384, 0), (14004, 0)),
+        ((32767, 0), (22282, 0)),
+        ((-32767, 0), (-22282, 0)),
     ],
 )
-def test_with_dead_zone_the_output_ramps_then_skips_the_dead_zone(
+def test_with_dead_zone_the_output_ramps_then_scales_the_range_above_it(
     point: tuple[int, int], expected: tuple[int, int]
 ) -> None:
     assert shape(*point, SKIP) == expected
 
 
 def test_with_dead_zone_a_diagonal_keeps_its_direction() -> None:
-    assert shape(12000, 16000, SKIP) == (8571, 11428)
-    assert shape(32767, 32767, SKIP) == (17943, 17943)
+    assert shape(12000, 16000, SKIP) == (9499, 12665)
+    assert shape(32767, 32767, SKIP) == (20605, 20605)
+
+
+def test_a_dead_zone_larger_than_the_factor_scales_the_range_above_it() -> None:
+    speed = StickSpeed(factor=0.3, deadzone=0.35)
+    assert shape(32767, 0, speed) == (17858, 0)
+    assert shape(16384, 0, speed) == (14495, 0)
+
+
+def test_factor_1_with_dead_zone_reaches_full_deflection() -> None:
+    assert shape(32767, 0, StickSpeed(factor=1.0, deadzone=0.35)) == (32767, 0)
 
 
 @pytest.mark.parametrize("speed", [NEUTRAL, HALF, SKIP])

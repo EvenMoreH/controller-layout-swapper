@@ -49,8 +49,10 @@ command line, or no terminal.
 | space | switch the profile on or off |
 | `1` … `9` | switch one swap on or off |
 | `s` | switch stick speed on or off |
-| `z` / `x` | left stick speed − 0.1 / + 0.1 |
-| `n` / `m` | right stick speed − 0.1 / + 0.1 |
+| `z` / `x` | left stick `factor` − 0.1 / + 0.1 |
+| `c` / `v` | right stick `factor` − 0.1 / + 0.1 |
+| `Z` / `X` (Shift) | left stick `deadzone` − 0.05 / + 0.05 |
+| `C` / `V` (Shift) | right stick `deadzone` − 0.05 / + 0.05 |
 | `r` | reload the profile file |
 | `q`, Ctrl+C | quit |
 
@@ -90,11 +92,11 @@ enabled = true            # stick speed on start
 
 [speed.left_stick]
 factor = 1.0              # 0.1 to 2.0
-deadzone = 0.0            # 0 or more, less than factor and less than 1
+deadzone = 0.0            # 0 or more, less than 1
 
 [speed.right_stick]
-factor = 0.6
-deadzone = 0.25
+factor = 0.3
+deadzone = 0.35
 ```
 
 Controls: `a`, `b`, `x`, `y`, `lb`, `rb`, `back`, `start`, `guide`, `l3`, `r3`, `lt`, `rt`, `left_stick`,
@@ -117,14 +119,24 @@ Stick speed scales the sticks the game receives, for games without a camera or c
 its own on/off switch (`speed.enabled`, key `s`), independent of the profile switch. Without a `[speed]`
 section, stick speed is off and both sticks use `factor = 1.0`, `deadzone = 0.0` (no change).
 
-- `factor`: output at full deflection. `0.6` gives at most 60 % of the stick range, so a game whose speed
-  follows the stick deflection turns at most at 60 % speed. Above `1.0` the full output is reached before full
-  deflection; the game's own maximum stays the same.
 - `deadzone`: the dead zone of the game, as a fraction of the stick range (XInput recommends about 0.24 for
-  the left and 0.27 for the right stick). With a value above 0, the first 5 % of physical deflection rises up
-  to the dead zone and the rest of the deflection maps from the dead zone to `factor`, so the game reacts to
-  small movements even with a low `factor`. With `deadzone = 0.0`, a low `factor` keeps more of the stick
-  movement inside the game's dead zone.
+  the left and 0.27 for the right stick; games can use more). With a value above 0, the first 5 % of physical
+  deflection rises up to the dead zone, so the game reacts to small movements.
+- `factor`: the share of the stick range above `deadzone` that full deflection reaches. Full deflection gives
+  `deadzone + factor × (1 − deadzone)` of the stick range. When `deadzone` matches the game's dead zone and the
+  game's speed follows the deflection above it, `factor = 0.3` gives about 30 % of the game's full speed.
+  Above `1.0` the full output is reached before full deflection; the game's own maximum stays the same.
+- With `deadzone = 0.0`, full deflection gives `factor` of the stick range. A `factor` at or below the game's
+  dead zone gives no response in the game.
+
+Finding the game's dead zone while the game runs:
+
+1. Switch stick speed on (`s`) with `factor = 1.0` and `deadzone = 0.0`.
+2. Raise the dead zone of the stick (`X` for the left, `V` for the right stick) step by step, each time
+   touching the stick lightly. The smallest value at which a light touch moves the game is the game's dead
+   zone. One step higher makes a light touch start at a noticeable speed.
+3. Lower `factor` (`z` or `c`) to the wanted speed.
+4. Write both values into the profile file; key changes are not saved.
 
 The values belong to the game's sticks: with the `left_stick` / `right_stick` swap active, the physical left
 stick moves the game's right stick with the `right_stick` values. The direction of the stick is kept.
@@ -142,8 +154,9 @@ KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinpu
 
 ### Games
 
-SnowRunner (Proton, Steam Input disabled for the game) with the BIGBIG WON 2.4 GHz dongle uses only the
-virtual pad, without launch options.
+SnowRunner (Proton, Steam Input disabled for the game) with the BIGBIG WON and the 8BitDo 2.4 GHz dongle uses
+only the virtual pad, without launch options. With `deadzone = 0.0` the game does not respond to `factor = 0.3`
+and responds to `factor = 0.4` (8BitDo dongle): its dead zone lies between 0.3 and 0.4 of the stick range.
 
 A game that also reads the physical pad sees two pads. For SDL-based games, this launch option hides the
 physical pads by their USB IDs (BIGBIG WON `413d:2104`, 8BitDo Ultimate 2C `2dc8:310a`) and keeps the virtual

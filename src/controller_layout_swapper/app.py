@@ -19,6 +19,7 @@ from controller_layout_swapper.profile import (
 
 RECONNECT_MS = 1000
 SPEED_STEP = 0.1
+DEADZONE_STEP = 0.05
 
 
 class PadSource(Protocol):
@@ -77,6 +78,14 @@ class StepSpeed:
 
 
 @dataclass(frozen=True, slots=True)
+class StepDeadzone:
+    """Move the dead zone of game stick ``stick`` one step up or down."""
+
+    stick: Stick
+    up: bool
+
+
+@dataclass(frozen=True, slots=True)
 class Reload:
     """Read the profile file again."""
 
@@ -86,7 +95,7 @@ class Quit:
     """End the session."""
 
 
-type KeyAction = FlipMaster | FlipSwap | FlipSpeed | StepSpeed | Reload | Quit
+type KeyAction = FlipMaster | FlipSwap | FlipSpeed | StepSpeed | StepDeadzone | Reload | Quit
 
 
 @dataclass(frozen=True, slots=True)
@@ -178,6 +187,8 @@ class Session:
                 self._message = f"Speed: {'on' if enabled else 'off'}"
             case StepSpeed(stick=stick, up=up):
                 self._step_speed(stick, up=up)
+            case StepDeadzone(stick=stick, up=up):
+                self._step_deadzone(stick, up=up)
             case Reload():
                 self._reload()
             case Quit():
@@ -253,6 +264,17 @@ class Session:
             return
         self._apply(self._engine.set_stick_speed(stick, candidate))
         self._message = f"{label} stick speed: {factor:.2f}"
+
+    def _step_deadzone(self, stick: Stick, *, up: bool) -> None:
+        current = stick_speed(self._engine.speed, stick)
+        deadzone = round(current.deadzone + (DEADZONE_STEP if up else -DEADZONE_STEP), 2)
+        candidate = StickSpeed(factor=current.factor, deadzone=deadzone)
+        label = "Left" if stick is Stick.LEFT else "Right"
+        if not valid_stick_speed(candidate):
+            self._message = f"{label} stick dead zone: {current.deadzone:.2f} (limit)"
+            return
+        self._apply(self._engine.set_stick_speed(stick, candidate))
+        self._message = f"{label} stick dead zone: {deadzone:.2f}"
 
     def _reload(self) -> None:
         result = self._reloader()

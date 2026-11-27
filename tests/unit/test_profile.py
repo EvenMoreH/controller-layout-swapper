@@ -334,6 +334,11 @@ deadzone = 0.25
             enabled=False, left=StickSpeed(2.0, 0.0), right=StickSpeed(0.1, 0.0)
         )
 
+    def test_accepts_a_dead_zone_larger_than_the_factor(self) -> None:
+        assert speed_of("[speed.left_stick]\nfactor = 0.3\ndeadzone = 0.35\n").left == (
+            StickSpeed(0.3, 0.35)
+        )
+
     def test_default_profile_text_has_the_speed_section_off(self) -> None:
         assert tomllib.loads(DEFAULT_PROFILE_TEXT)["speed"] == {
             "enabled": False,
@@ -359,10 +364,7 @@ deadzone = 0.25
         ("[speed.left_stick]\nfactor = 0.05\n", OutOfRange("speed.left_stick.factor")),
         ("[speed.right_stick]\nfactor = 2.5\n", OutOfRange("speed.right_stick.factor")),
         ("[speed.right_stick]\ndeadzone = -0.1\n", OutOfRange("speed.right_stick.deadzone")),
-        (
-            "[speed.right_stick]\nfactor = 0.3\ndeadzone = 0.3\n",
-            OutOfRange("speed.right_stick.deadzone"),
-        ),
+        ("[speed.right_stick]\ndeadzone = 1.0\n", OutOfRange("speed.right_stick.deadzone")),
         (
             "[speed.left_stick]\nfactor = 1.5\ndeadzone = 1.0\n",
             OutOfRange("speed.left_stick.deadzone"),
@@ -379,9 +381,10 @@ def test_reports_speed_errors_with_their_key_path(text: str, expected: ProfileEr
         (StickSpeed(0.1, 0.0), True),
         (StickSpeed(2.0, 0.99), True),
         (StickSpeed(0.6, 0.59), True),
+        (StickSpeed(0.6, 0.6), True),
+        (StickSpeed(0.3, 0.9), True),
         (StickSpeed(0.09, 0.0), False),
         (StickSpeed(2.01, 0.0), False),
-        (StickSpeed(0.6, 0.6), False),
         (StickSpeed(1.5, 1.0), False),
         (StickSpeed(1.0, -0.01), False),
     ],
