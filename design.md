@@ -141,14 +141,16 @@ Trigger ↔ button:
   and released when it falls below `release × 255`. Output is emitted only when the button state changes.
 - Physical button → output trigger: press emits 255, release emits 0.
 
-Controls not covered by an active swap pass through unchanged. A stick can only be swapped with the other stick.
+Controls not covered by an active swap pass through unchanged. The engine emits an output event only when the
+value of that virtual pad output changes. A stick can only be swapped with the other stick.
 A control cannot be swapped with itself.
 
 ### Shared controls
 
 Two swaps share a control when the same control appears in both, for example `lb ↔ rb` and `rt ↔ rb`. At most
-one swap per control is active at a time. The rule applied when a swap is turned on while another active swap
-shares a control is listed in `status.md` (open question Q1).
+one swap per control is enabled at a time. Turning a swap on turns off every enabled swap that shares a control
+with it. Both changes form one state change. In the profile file, two enabled swaps that share a control are a
+parse error (`ActiveOverlap`).
 
 ### Master switch
 
@@ -157,10 +159,11 @@ When it is on, the active swaps are the enabled ones.
 
 ## 7. State change transition
 
-A state change is a master switch change or a swap toggle change. On every state change the engine:
+A state change is a master switch change, or a swap toggle change while the master switch is on. A swap toggle
+change while the master switch is off only updates the toggles. On every state change the engine:
 
-1. Emits a rest value for every virtual pad output that is not at rest: button release, stick axis 0, trigger 0,
-   D-pad 0.
+1. Emits a rest value for every virtual pad output whose value differs from its rest value: button release,
+   stick axis 0, trigger 0, D-pad 0.
 2. Rebuilds the mapping table.
 3. Mutes every physical control that is not at rest at that moment. A muted control produces no output. The
    first event that brings it to rest unmutes it, and that event is processed with the new mapping.
@@ -475,14 +478,17 @@ class Engine:
   threshold and the release once below the release threshold, with no output between; the button outputs 255
   on press and 0 on release.
 - **AC7** A swap with `enabled = false` has no effect.
-- **AC8** On a state change, every output not at rest gets a rest value, and physical controls held at that
-  moment produce no output until they reach rest.
+- **AC8** On a state change, every output that differs from its rest value gets the rest value, and physical
+  controls not at rest at that moment produce no output until they reach rest. A swap toggle change with the
+  master switch off emits nothing.
 - **AC9** Chord behavior as in section 8, with time from `now_ms`.
 - **AC10** `parse_profile` returns a `Profile` for a valid file and the specific error with its key path for
   each case in section 10.
 - **AC11** The default profile text parses to the expected `Profile`.
-- **AC12** Turning on a swap that shares a control with an active swap follows the rule for Q1.
-- **AC13** `release_all` returns rest values for every output not at rest and nothing for outputs at rest.
+- **AC12** Turning on a swap turns off every enabled swap that shares a control with it, in one state change.
+  `set_swap` with an index outside the profile raises `IndexError`.
+- **AC13** `release_all` returns rest values for every output that differs from its rest value and nothing for
+  the others.
 
 ## 20. Test list (stage 2)
 
@@ -494,6 +500,7 @@ All unit tests.
 | 2 | normalize maps a midpoint linearly (0 … 1023 → 0 … 255) | AC1 |
 | 3 | normalize clamps values below and above the source range | AC1 |
 | 4 | normalize returns the input when ranges are equal | AC1 |
+| 4a | AxisRange rejects maximum ≤ minimum | AC1 |
 | 5 | master off passes every event kind unchanged | AC2 |
 | 6 | button swap outputs A as B and B as A | AC3 |
 | 7 | button swap leaves other buttons unchanged | AC3 |
@@ -510,6 +517,7 @@ All unit tests.
 | 18 | stick axis held across a change produces no output until within rest, then follows the new mapping | AC8 |
 | 19 | trigger held across a change produces no output until at rest | AC8 |
 | 20 | swap toggle change applies the same transition | AC8 |
+| 20a | swap toggle change with the master switch off emits nothing | AC8 |
 | 21 | L3 alone and R3 alone are forwarded | AC9 |
 | 22 | second chord button press is not forwarded and releases the first one's output | AC9 |
 | 23 | chord held for hold_ms flips the master switch via tick | AC9 |
@@ -522,7 +530,8 @@ All unit tests.
 | 30 | parse_profile applies defaults for optional keys | AC10 |
 | 31 | parse_profile errors: one test per error in section 10, asserting error type and key path | AC10 |
 | 32 | default profile text parses to the expected Profile | AC11 |
-| 33 | shared-control rule (Q1) | AC12 |
+| 33 | turning on a swap turns off enabled swaps that share a control, with one transition | AC12 |
+| 33a | set_swap with an unknown index raises IndexError | AC12 |
 | 34 | release_all outputs rest values only for outputs not at rest | AC13 |
 
 ## 21. Tooling

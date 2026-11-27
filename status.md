@@ -22,13 +22,13 @@
 - Plan approval (design.md sections 18–21).
 - Stage 1.
 
-## Open questions
+## Resolved questions
 
-| # | Question | State |
+| # | Question | Answer |
 |---|---|---|
-| Q1 | Turning on a swap that shares a control with an active swap: (a) refused, the TUI shows a message; (b) the other swap is turned off; (c) the profile parser rejects any shared control between swaps | open |
-| Q2 | "No rumble" also covers the rumble pulse on master switch change (feedback = notification + TUI only) | open |
-| Q3 | Physical controls held across a state change stay muted until they reach rest (design.md section 7) | open |
+| Q1 | Turning on a swap that shares a control with an enabled swap | the other swap is turned off |
+| Q2 | Rumble pulse on master switch change | none; feedback is notification and TUI |
+| Q3 | Physical controls held across a state change | muted until they reach rest |
 
 ## Needs hardware
 
