@@ -18,6 +18,9 @@ layout and a player who uses the default layout.
 5. Every state change releases all outputs of the virtual pad.
 6. Desktop notification and TUI status line on master switch change.
 7. Controller disconnect and reconnect without restarting the tool.
+8. Device selection by event node or by name; list of connected pads.
+9. Stick speed per game stick, with game dead zone compensation and its own toggle.
+10. Profile reload from the TUI without removing the virtual pad.
 
 ### Out of scope
 
@@ -26,7 +29,7 @@ layout and a player who uses the default layout.
 - Gyro, per-game auto-switching, cloud sync.
 - Force feedback of any kind: no rumble passthrough from the game, no rumble on the physical pad.
 - D-pad swaps (the D-pad is passed through unchanged).
-- Saving toggle changes back to the profile file.
+- Saving toggle and speed changes back to the profile file.
 - Multiple controllers, multiple profiles, GUI, tray icon, systemd user service.
 
 ## 3. Target hardware and environment
@@ -160,10 +163,46 @@ parse error (`ActiveOverlap`).
 When the master switch is off, every event passes through unchanged and the swap toggles keep their values.
 When it is on, the active swaps are the enabled ones.
 
+## 6a. Stick speed
+
+Stick speed scales the output of each game stick (the left and right stick of the virtual pad). The values
+belong to the game stick, so they follow a stick swap: with the stick swap active, the physical left stick
+drives the game's right stick with the `right_stick` values.
+
+Each game stick has a `factor` and a `deadzone`. The speed toggle turns stick speed on and off for both sticks.
+It is independent of the master switch. With the toggle off, or with `factor = 1.0` and `deadzone = 0.0`, stick
+values pass through unchanged.
+
+The output is computed from the two physical axes that drive the game stick:
+
+- `m = hypot(x, y) / 32767`, the deflection of the physical stick (0 at the center, 1 at full deflection along
+  one axis).
+- `deadzone = 0`: output deflection `g = factor × m`.
+- `deadzone > 0`: the output skips the game's dead zone. With `RAMP = 0.05`:
+  - `m < RAMP`: `g = deadzone × m / RAMP` (stays inside the game's dead zone);
+  - `m ≥ RAMP`: `g = deadzone + (m − RAMP) × (factor − deadzone) / (1 − RAMP)`.
+- Output axes: `(x, y) × g / m`, rounded to the nearest integer and clamped to −32768 … 32767; `(0, 0)` when
+  `m = 0`. The direction of the physical stick is kept.
+
+| Key | Range | Default |
+|---|---|---|
+| `factor` | 0.1 … 2.0 | 1.0 |
+| `deadzone` | 0 ≤ `deadzone` < `factor` and < 1 | 0.0 |
+
+A `factor` above 1.0 reaches full output before full deflection; output beyond the axis range is clamped.
+
+A muted physical axis (section 7) counts as 0 in the computation. Speed changes (toggle, factor change) are not
+state changes: no release, no muting; both game sticks are recomputed at once from the current physical
+position.
+
+TUI changes of `factor` move it in steps of 0.1 and are not saved to the profile file. A step that would leave
+the range, or make `factor` ≤ `deadzone`, does nothing.
+
 ## 7. State change transition
 
-A state change is a master switch change, or a swap toggle change while the master switch is on. A swap toggle
-change while the master switch is off only updates the toggles. On every state change the engine:
+A state change is a master switch change, a swap toggle change while the master switch is on, or a profile
+reload. A swap toggle change while the master switch is off only updates the toggles. On every state change
+the engine:
 
 1. Emits a rest value for every virtual pad output whose value differs from its rest value: button release,
    stick axis 0, trigger 0, D-pad 0.
@@ -236,12 +275,28 @@ pair = ["lb", "rt"]
 enabled = true
 ```
 
+Stick speed (section 6a):
+
+```toml
+[speed]
+enabled = true            # speed toggle state on start
+
+[speed.left_stick]
+factor = 1.0              # 0.1 … 2.0
+deadzone = 0.0            # 0 ≤ deadzone < factor and < 1
+
+[speed.right_stick]
+factor = 0.6
+deadzone = 0.25
+```
+
 Control names: `a`, `b`, `x`, `y`, `lb`, `rb`, `back`, `start`, `guide`, `l3`, `r3`, `lt`, `rt`, `left_stick`,
 `right_stick`.
 
 Optional keys and defaults: `enabled` (top level) = `false`, `chord.hold_ms` = 1000, `trigger.press` = 0.5,
-`trigger.release` = 0.4, `swaps[].enabled` = `false`. Required keys: `name`, `swaps`, `swaps[].label`,
-`swaps[].pair`. At most 9 swaps.
+`trigger.release` = 0.4, `swaps[].enabled` = `false`, `speed.enabled` = `false`, `speed.<stick>.factor` = 1.0,
+`speed.<stick>.deadzone` = 0.0. Required keys: `name`, `swaps`, `swaps[].label`, `swaps[].pair`. At most 9
+swaps. The default profile text contains the `[speed]` section with the toggle off and default values.
 
 Parse errors. Each one names the key path, for example `swaps[2].pair`:
 
@@ -255,7 +310,7 @@ Parse errors. Each one names the key path, for example `swaps[2].pair`:
 | `InvalidPair` | pair kinds not in the table in section 6, or not exactly two items |
 | `SelfSwap` | both items are the same control |
 | `DuplicateLabel` | two swaps with the same label |
-| `OutOfRange` | `hold_ms`, `press`, `release` outside their ranges, or more than 9 swaps |
+| `OutOfRange` | `hold_ms`, `press`, `release`, `factor`, `deadzone` outside their ranges, or more than 9 swaps |
 | `ActiveOverlap` | two enabled swaps share a control |
 
 ### Load errors
@@ -288,15 +343,26 @@ reconnects, so the game keeps the same pad.
 - Candidates: evdev devices that report `BTN_A`, `BTN_THUMBL`, `BTN_THUMBR`, `ABS_X`, `ABS_Y`, `ABS_RX`, `ABS_RY`,
   `ABS_Z`, `ABS_RZ`, and whose sysfs path is not under `/sys/devices/virtual/`. This excludes the tool's own
   virtual pad and other uinput pads.
-- `--device PATH` selects a device. Otherwise the first candidate in event number order is used.
+- `--device PATH` selects a device by event node. `--name TEXT` selects the first candidate whose name
+  contains `TEXT`, ignoring case. Otherwise the first candidate in event number order is used.
+- `--list-devices` prints one line per candidate, `<path>  <vendor>:<product>  <name>` (IDs as 4 hex digits),
+  in event number order, limited to `--name` matches when given, and exits 0. With no candidate it prints
+  `No controllers found`.
 - The device is grabbed with `EVIOCGRAB`. While grabbed, the kernel delivers its events only to the tool: other
   evdev readers and the joydev interface (`/dev/input/js*`) receive nothing.
 - Disconnect: `PhysicalPad.read` returns `Disconnected`, or raises `OSError`. The engine release (section 7) is
   written to the virtual pad, the device is closed, and the TUI shows `Controller disconnected` (with the error
   text for `OSError`).
 - While no pad is open, the tool tries to open one every 1000 ms: the `--device` path when given, otherwise
-  `find_pad()`. A failed open shows `Cannot open <path>: <error text>` and is retried on the next attempt. A
-  successful open shows `Controller connected: <name>`.
+  `find_pad(name)` with the `--name` text or `None`. A failed open shows `Cannot open <path>: <error text>` and
+  is retried on the next attempt. A successful open shows `Controller connected: <name>`.
+- On open, the tool reads the current state of the pad (pressed keys with `EVIOCGKEY`, axis values with
+  `EVIOCGABS`) and passes it to the engine as events. Buttons held and axes moved at that moment reach the
+  game at once.
+- `SYN_DROPPED` (the kernel buffer of the tool's reader overflowed): the events of the current packet and all
+  events up to and including the next `SYN_REPORT` are discarded; then the current state of the pad is read and
+  passed to the engine as on open. Events reach the engine only in complete packets (ending with
+  `SYN_REPORT`).
 
 ## 13. Permissions
 
@@ -317,7 +383,17 @@ terminal width are cut; lines below the terminal height are not drawn.
 |---|---|
 | space | flip the master switch |
 | `1` … `9` | flip the toggle of swap 1 … 9; keys without a swap do nothing |
+| `s` | flip the speed toggle |
+| `z` / `x` | left game stick `factor` − 0.1 / + 0.1 |
+| `n` / `m` | right game stick `factor` − 0.1 / + 0.1 |
+| `r` | reload the profile file |
 | `q` | quit |
+
+Reload reads the profile file again (the `--profile` path or the default path; a missing file is not
+created). On success the new profile replaces the old one: name, swaps and their toggles, trigger thresholds,
+chord hold time, speed toggle and values come from the file; the master switch keeps its current state. The
+reload is a state change (section 7). On a load error the old profile stays and the message line shows the
+error.
 
 On quit, SIGINT or SIGTERM the tool writes the engine release to the virtual pad, closes the physical pad and
 removes the virtual pad. Exit status 0.
@@ -325,7 +401,8 @@ removes the virtual pad. Exit status 0.
 ## 14a. Command line
 
 ```
-controller-layout-swapper [--profile PATH] [--device PATH] [--no-notify]
+controller-layout-swapper [--profile PATH] [--device PATH | --name TEXT] [--no-notify]
+controller-layout-swapper --list-devices [--name TEXT]
 python -m controller_layout_swapper [same options]
 ```
 
@@ -333,13 +410,21 @@ python -m controller_layout_swapper [same options]
 |---|---|
 | `--profile PATH` | profile file; default `$XDG_CONFIG_HOME/controller-layout-swapper/profile.toml` |
 | `--device PATH` | event node of the physical pad; default: first candidate from `find_pad()` |
+| `--name TEXT` | first candidate whose name contains `TEXT`, ignoring case; searched again on every reconnect |
+| `--list-devices` | print the candidates (section 12) and exit |
 | `--no-notify` | no desktop notifications |
+
+`--device` with `--name`, `--device` with `--list-devices`, and an empty `--name` are command line errors.
 
 | Exit status | Cause |
 |---|---|
-| 0 | quit by key or signal |
+| 0 | quit by key or signal; `--list-devices` |
 | 1 | the virtual pad cannot be created (message on stderr, for example missing access to `/dev/uinput`) |
-| 2 | profile load error, or invalid command line |
+| 2 | profile load error, invalid command line, or standard input or output is not a terminal |
+
+Without a terminal on standard input and output, the tool prints
+`controller-layout-swapper: standard input and output must be a terminal` to stderr and exits 2, before
+creating the virtual pad. The check runs after the profile is loaded.
 
 ```
 Controller Layout Swapper
@@ -348,14 +433,18 @@ Profile: One-hand (right)  Master: ON
   1 [x] Sticks
   2 [x] LT / RB
   3 [x] LB / RT
+Speed:   ON  left 1.00  right 0.60 (dead zone 0.25)
 Hold L3 + R3 for 1.0 s to switch.
-space: master  1-9: toggle swap  q: quit
+space: master  1-9: toggle swap  s: speed  z/x: left speed  n/m: right speed  r: reload  q: quit
 <message>
 ```
 
-A profile without swaps shows `  (no swaps in profile)` in place of the swap lines. Message line texts:
+A profile without swaps shows `  (no swaps in profile)` in place of the swap lines. The speed line shows
+`(dead zone <d>)` after a stick's factor only when its dead zone is above 0. Message line texts:
 `Controller connected: <name>`, `Controller disconnected`, `Controller disconnected: <error text>`,
-`Cannot open <path>: <error text>`, `Profile ON`, `Profile OFF`, `Swap <n> <label>: on|off`.
+`Cannot open <path>: <error text>`, `Profile ON`, `Profile OFF`, `Swap <n> <label>: on|off`, `Speed: on|off`,
+`Left stick speed: <f>`, `Right stick speed: <f>` (with ` (limit)` when the step does nothing),
+`Profile reloaded: <name>`, `Reload failed: <load error message>`.
 
 ## 15. Hardware probe results
 
@@ -398,8 +487,10 @@ without hiding the virtual pad:
 SDL_GAMECONTROLLER_IGNORE_DEVICES=0x413d/0x2104,0x2dc8/0x310a %command%
 ```
 
-`SDL_JOYSTICK_HIDAPI=0` turns off SDL's hidraw access. Whether the game reads the 8BitDo vendor hidraw node is
-checked in stage 6.
+`SDL_JOYSTICK_HIDAPI=0` turns off SDL's hidraw access.
+
+Stage 6 result: SnowRunner (Proton, Steam Input disabled for the game) with the BIGBIG WON dongle used only the
+virtual pad, without launch options. The 8BitDo dongle was not tested in the game.
 
 ## 17. Module layout
 
@@ -411,7 +502,8 @@ src/controller_layout_swapper/
   events.py          PadEvent types
   normalize.py       raw → virtual pad range
   profile.py         TOML → Profile or ProfileError; default profile text
-  engine.py          mapping, swaps, master switch, transition, chord
+  engine.py          mapping, swaps, master switch, transition, chord, stick speed routing
+  speed.py           stick speed curve (section 6a)
   evdev_codes.py     Control ↔ evdev code
   device.py          discovery, grab, read, disconnect (evdev)
   virtual_pad.py     uinput device (evdev)
@@ -422,6 +514,7 @@ tests/
   unit/              pure modules
   integration/       uinput: a test source pad created with uinput, grabbed by the tool, read back from
                      the virtual pad
+  e2e/               the tool as a process: in a pseudo-terminal, and without a terminal
 ```
 
 ## 18. Engine contracts
@@ -710,6 +803,100 @@ def parse_args(argv: Sequence[str]) -> Options: ...
 def main(argv: Sequence[str] | None = None) -> int: ...
 ```
 
+### Stage 7 contracts
+
+```python
+# device.py
+type RawEvent = tuple[int, int, int]                # (type, code, value)
+
+@dataclass(frozen=True, slots=True)
+class PadInfo:
+    path: str
+    name: str
+    vendor: int
+    product: int
+
+def find_pads() -> list[PadInfo]: ...               # all candidates, event number order
+def matching_pads(pads: Sequence[PadInfo], name: str | None) -> list[PadInfo]: ...  # substring, case ignored
+def find_pad(name: str | None = None) -> str | None: ...   # path of the first match
+def describe_pad(pad: PadInfo) -> str: ...          # "<path>  <vendor>:<product>  <name>"
+
+@dataclass(frozen=True, slots=True)
+class Batch:
+    events: tuple[RawEvent, ...]                    # events of complete packets, SYN_REPORT removed
+    resync: bool                                    # a dropped packet ended: read the device state
+
+class PacketFilter:
+    def feed(self, events: Iterable[RawEvent]) -> Batch: ...
+
+class PhysicalPad:
+    def state(self) -> tuple[PadEvent, ...]: ...    # current keys and axes as events; raises OSError
+
+# app.py
+class PadSource(Protocol):
+    def state(self) -> tuple[PadEvent, ...]: ...    # added
+
+# __main__.py
+@dataclass(frozen=True, slots=True)
+class Options:
+    profile: Path | None
+    device: str | None
+    name: str | None
+    notify: bool
+    list_devices: bool
+```
+
+### Stage 8 contracts
+
+```python
+# profile.py
+@dataclass(frozen=True, slots=True)
+class StickSpeed:
+    factor: float
+    deadzone: float
+
+@dataclass(frozen=True, slots=True)
+class SpeedSettings:
+    enabled: bool
+    left: StickSpeed
+    right: StickSpeed
+
+DEFAULT_SPEED: SpeedSettings                        # off, factor 1.0, deadzone 0.0 for both
+FACTOR_MIN = 0.1
+FACTOR_MAX = 2.0
+def valid_stick_speed(speed: StickSpeed) -> bool: ...
+def stick_speed(settings: SpeedSettings, stick: Stick) -> StickSpeed: ...
+# Profile gains: speed: SpeedSettings = DEFAULT_SPEED
+
+# speed.py
+RAMP = 0.05
+def shape(x: int, y: int, speed: StickSpeed) -> tuple[int, int]: ...
+
+# engine.py
+# EngineState gains: speed: SpeedSettings
+class Engine:
+    def set_speed_enabled(self, enabled: bool) -> Step: ...
+    def set_stick_speed(self, stick: Stick, speed: StickSpeed) -> Step: ...   # ValueError when invalid
+    def set_profile(self, profile: Profile) -> Step: ...                       # reload; keeps master
+
+# app.py
+@dataclass(frozen=True, slots=True)
+class FlipSpeed: ...
+
+@dataclass(frozen=True, slots=True)
+class StepSpeed:
+    stick: Stick
+    up: bool
+
+@dataclass(frozen=True, slots=True)
+class Reload: ...
+
+type KeyAction = FlipMaster | FlipSwap | FlipSpeed | StepSpeed | Reload | Quit
+type Reloader = Callable[[], Profile | str]        # new profile, or the load error message
+# ScreenModel gains: speed: SpeedSettings
+# Session.__init__ gains: reloader: Reloader
+```
+
 ## 19. Acceptance criteria
 
 ### Stage 1: project skeleton
@@ -780,6 +967,45 @@ def main(argv: Sequence[str] | None = None) -> int: ...
 - **AC31** End to end: the tool started in a pseudo-terminal with `--device` set to a test source pad maps its
   input to the virtual pad through the profile; space and the chord flip the mapping; `q` exits with status 0
   and removes the virtual pad.
+
+### Stage 7: device selection and resync
+
+- **AC32** `find_pads` returns `PadInfo` (path, name, vendor, product) of the candidates; `matching_pads`
+  keeps the pads whose name contains the text, ignoring case, in order; `None` keeps all; `find_pad(name)`
+  returns the path of the first match or `None`; `describe_pad` formats a section 12 line.
+- **AC33** `--name` and `--list-devices` are parsed; `--device` with `--name`, `--device` with
+  `--list-devices`, and an empty `--name` exit 2. `--list-devices` prints the matching pads, or
+  `No controllers found`, and exits 0. With `--name` the session finder is `find_pad(name)`.
+- **AC34** `PacketFilter` passes events of complete packets without `SYN_REPORT`, keeps an incomplete packet
+  until its `SYN_REPORT` arrives in a later feed, and on `SYN_DROPPED` discards the current packet and the
+  events up to and including the next `SYN_REPORT`, then reports `resync`.
+- **AC35** `PhysicalPad.state` returns a `ButtonEvent` for every section 5 button the device has (pressed
+  from `EVIOCGKEY`) and an axis event for every section 5 axis it has, normalized like `read`. `read` appends
+  the state after a resync.
+- **AC36** On open, the session passes the pad state through the engine and writes the outputs in one write;
+  `OSError` from `state` is handled as a failed open.
+- **AC37** Started without a terminal on standard input, the tool exits 2 with the section 14a message.
+
+### Stage 8: stick speed and reload
+
+- **AC38** `shape` follows section 6a: identity for factor 1.0 and deadzone 0; linear scaling with deadzone 0;
+  the ramp and the dead zone skip with deadzone > 0; direction kept; clamping; `(0, 0)` stays `(0, 0)`.
+- **AC39** `parse_profile` reads `[speed]` with defaults; `factor` and `deadzone` outside section 6a ranges are
+  `OutOfRange` with their key path; wrong types are `WrongType`; unknown keys are `UnknownKey`. The default
+  profile text parses with `DEFAULT_SPEED`.
+- **AC40** With the speed toggle on, the engine shapes each game stick with its own values, also with the master
+  switch off; the values follow a stick swap (game stick, not physical stick); with the toggle off sticks pass
+  unchanged.
+- **AC41** With deadzone > 0, an event on one axis updates both axes of the game stick; a muted physical axis
+  counts as 0.
+- **AC42** `set_speed_enabled` and `set_stick_speed` recompute both game sticks at once without releasing
+  other outputs or muting; `set_stick_speed` with invalid values raises `ValueError`.
+- **AC43** `set_profile` keeps the master switch, takes swaps, toggles and speed from the new profile, and is a
+  state change (section 7).
+- **AC44** Keys `s`, `z`, `x`, `n`, `m`, `r` map to their actions; the session applies them with the section 14
+  messages; steps that would leave the range do nothing and show `(limit)`; a failed reload keeps the profile.
+- **AC45** `render` shows the speed line; the screen model carries the speed settings.
+- **AC46** End to end: `r` reloads an edited profile file while the virtual pad stays.
 
 ## 20. Test list (stage 2)
 
@@ -889,6 +1115,50 @@ its events with deadlines.
 Integration tests create uinput devices: a test source pad with the section 15 capabilities and the virtual
 pad. They need read/write access to `/dev/uinput` and run as part of `scripts/check.sh`. They wait for device
 nodes by polling with a deadline. They do not write `BTN_MODE`.
+
+## 20c. Test list (stage 7)
+
+| # | Test | Kind | AC |
+|---|---|---|---|
+| 77 | matching_pads: substring ignoring case, order kept, None keeps all, no match is empty | unit | AC32 |
+| 78 | describe_pad line format | unit | AC32 |
+| 79 | find_pads returns PadInfo; find_pad() is the first path or None; the test source pad is not listed | integration | AC32 |
+| 80 | parse_args reads --name and --list-devices | unit | AC33 |
+| 81 | parse_args exits 2 for --device with --name, --device with --list-devices, empty --name | unit | AC33 |
+| 82 | main --list-devices with a name that matches nothing prints No controllers found and returns 0 | unit | AC33 |
+| 83 | PacketFilter passes complete packets without SYN_REPORT | unit | AC34 |
+| 84 | PacketFilter keeps an incomplete packet until a later SYN_REPORT | unit | AC34 |
+| 85 | PacketFilter on SYN_DROPPED discards the packet and events up to the next SYN_REPORT, then resync | unit | AC34 |
+| 86 | PhysicalPad.state reports held buttons, released buttons and normalized axis values | integration | AC35 |
+| 87 | PhysicalPad.read after a kernel buffer overflow reports the current state | integration | AC35 |
+| 88 | Session on open writes the engine outputs of the pad state in one write | unit | AC36 |
+| 89 | Session: OSError from state is a failed open, the pad is closed and retried | unit | AC36 |
+| 90 | the tool without a terminal exits 2 with the message | e2e | AC37 |
+
+## 20d. Test list (stage 8)
+
+| # | Test | Kind | AC |
+|---|---|---|---|
+| 91 | shape identity for factor 1.0, deadzone 0, at several points including corners and −32768 | unit | AC38 |
+| 92 | shape scales linearly with deadzone 0 | unit | AC38 |
+| 93 | shape with deadzone: inside the ramp, at full deflection, between | unit | AC38 |
+| 94 | shape keeps direction on a diagonal; (0, 0) stays (0, 0) | unit | AC38 |
+| 95 | shape clamps output for factor above 1 | unit | AC38 |
+| 96 | parse_profile reads [speed] and applies defaults | unit | AC39 |
+| 97 | parse_profile speed errors: factor and deadzone ranges, types, unknown keys | unit | AC39 |
+| 98 | describe_profile_error messages for speed OutOfRange paths | unit | AC39 |
+| 99 | engine shapes each game stick with its own values; master off too; toggle off passes | unit | AC40 |
+| 100 | engine speed follows a stick swap | unit | AC40 |
+| 101 | engine with deadzone updates both axes from one axis event | unit | AC41 |
+| 102 | engine: muted axis counts as 0 for the other axis | unit | AC41 |
+| 103 | set_speed_enabled recomputes sticks, keeps pressed buttons, no muting | unit | AC42 |
+| 104 | set_stick_speed recomputes; invalid values raise ValueError | unit | AC42 |
+| 105 | set_profile keeps master, applies new swaps and speed, releases and mutes | unit | AC43 |
+| 106 | key_action maps s, z, x, n, m, r | unit | AC44 |
+| 107 | session: s flips speed; z/x/n/m step factors with messages and limits | unit | AC44 |
+| 108 | session: r reload success and failure | unit | AC44 |
+| 109 | render speed line with and without dead zone | unit | AC45 |
+| 110 | end to end: r reloads an edited profile | e2e | AC46 |
 
 ## 21. Tooling
 

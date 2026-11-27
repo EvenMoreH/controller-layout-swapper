@@ -9,7 +9,9 @@
 | 3 | Hardware probe of both dongles (design.md section 15); device and virtual pad adapters; integration tests with a uinput test source pad | done |
 | 4 | TUI, chord wiring, notifications, main loop, profile file, command line (stages 4 and 5 of the first plan) | done |
 | 5 | merged into stage 4 | — |
-| 6 | Test in SnowRunner (Proton) with both dongles; double input check; README usage and udev section | not started |
+| 6 | Test in SnowRunner (Proton) with both dongles; double input check; README usage and udev section | done with the BIGBIG WON dongle |
+| 7 | Device selection by name, `--list-devices`, `SYN_DROPPED` resync, pad state on open, terminal check (design.md "Stage 7" in sections 18–20c) | in progress |
+| 8 | Stick speed with dead zone compensation and its own toggle, TUI speed keys, profile reload (design.md section 6a, "Stage 8" in sections 18–20d) | not started |
 
 ## Done
 
@@ -38,15 +40,16 @@
   integration, one end-to-end test in a pseudo-terminal with a uinput test source pad). The stage 1 placeholder
   test `test_entry_point.py` is removed; `tests/devices.py` holds the test source pad and read helpers.
 
+- Stage 6: SnowRunner with the BIGBIG WON dongle works; the game uses only the virtual pad without launch
+  options. The BIGBIG WON pad is now `/dev/input/event28` (event numbers change between connections).
+
 ## Next
 
-- Review of stages 4 and 5 with the user; next steps decided then.
-- Stage 6: run with both dongles; SnowRunner test; double input check; README game setup section.
+- Stage 7, then stage 8.
 
 ## Later
 
-- `SYN_DROPPED` from the physical pad is not handled: events lost in the kernel buffer are not resynced.
-- State of the physical pad at open (held buttons, trigger values) is not read; the engine starts at rest.
+- Multiple profiles, tray icon, systemd user service.
 
 ## Resolved questions
 
@@ -55,7 +58,13 @@
 | Q1 | Turning on a swap that shares a control with an enabled swap | the other swap is turned off |
 | Q2 | Rumble pulse on master switch change | none; feedback is notification and TUI |
 | Q3 | Physical controls held across a state change | muted until they reach rest |
+| Q4 | Device selection | `--name` substring ignoring case, `--list-devices` |
+| Q5 | Stick speed belongs to | the game stick: it follows a stick swap |
+| Q6 | Stick speed on/off | its own toggle, initial state in the profile, independent of the master switch |
+| Q7 | Game dead zone | compensated (`deadzone` per game stick) |
+| Q8 | Tuning while the game runs | TUI keys step the factor (not saved) and `r` reloads the profile file |
 
 ## Needs hardware
 
-- Stage 6: game test in SnowRunner with each dongle.
+- Game test with the 8BitDo dongle.
+- Stage 8: stick speed values in the two games without a speed setting.
