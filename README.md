@@ -12,6 +12,86 @@ using the default layout.
 - [uv](https://docs.astral.sh/uv/)
 - Read access to the controller's `/dev/input/event*` node and read/write access to `/dev/uinput`
 
+## Usage
+
+```sh
+uv run controller-layout-swapper [--profile PATH] [--device PATH] [--no-notify]
+```
+
+| Option | Effect |
+|---|---|
+| `--profile PATH` | profile file; default `$XDG_CONFIG_HOME/controller-layout-swapper/profile.toml` (`~/.config/...`) |
+| `--device PATH` | event node of the physical pad, for example `/dev/input/event26`; default: the first connected pad with an Xbox 360 layout |
+| `--no-notify` | no desktop notifications |
+
+On the first start without `--profile`, the default profile is written to the default location.
+
+The tool grabs the physical pad, so only the tool receives its input, and creates a virtual Xbox 360 pad
+(`045e:028e`, name `Microsoft X-Box 360 pad`) for the game. When the controller disconnects, the virtual pad
+stays and the tool reconnects when the controller is back.
+
+### Keys
+
+| Input | Action |
+|---|---|
+| L3 + R3 held for `hold_ms` (default 1 s) | switch the profile on or off |
+| space | switch the profile on or off |
+| `1` … `9` | switch one swap on or off |
+| `q`, Ctrl+C | quit |
+
+Each profile switch shows a desktop notification (`notify-send`). Every switch releases all buttons and
+centers all axes of the virtual pad. A button or axis held during a switch has no effect until it is released
+or returns to the center.
+
+### Profile file
+
+```toml
+name = "One-hand (right)"
+enabled = true            # profile state on start
+
+[chord]
+hold_ms = 1000            # 200 to 5000
+
+[trigger]
+press = 0.5               # trigger as a button: pressed at 50 % or more
+release = 0.4             # released below 40 %
+
+[[swaps]]
+label = "Sticks"
+pair = ["left_stick", "right_stick"]
+enabled = true
+
+[[swaps]]
+label = "LT / RB"
+pair = ["lt", "rb"]
+enabled = true
+```
+
+Controls: `a`, `b`, `x`, `y`, `lb`, `rb`, `back`, `start`, `guide`, `l3`, `r3`, `lt`, `rt`, `left_stick`,
+`right_stick`.
+
+| Pair | Effect |
+|---|---|
+| two buttons | each button acts as the other |
+| `lt` and `rt` | the triggers exchange values |
+| `left_stick` and `right_stick` | the sticks exchange axes and clicks (`l3` ↔ `r3`) |
+| a trigger and a button | the trigger acts as the button (by the `press` / `release` thresholds); the button acts as the trigger fully pressed |
+
+A profile holds at most 9 swaps. Only one enabled swap may use a given control; switching a swap on in the
+tool switches off the swaps that share a control with it. The L3 + R3 combination always reads the physical
+buttons and is not sent to the game.
+
+### Permissions
+
+The tool needs read access to the controller's `/dev/input/event*` node and read/write access to
+`/dev/uinput`. On systemd systems the logged-in user gets access to gamepad event nodes through
+`70-uaccess.rules`. Steam's udev rules give the same access to `/dev/uinput`. Without them, a rule such as
+this one in `/etc/udev/rules.d/60-uinput.rules` gives it:
+
+```
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"
+```
+
 ## Development
 
 Install the environment:
