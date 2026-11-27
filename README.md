@@ -15,20 +15,31 @@ using the default layout.
 ## Usage
 
 ```sh
-uv run controller-layout-swapper [--profile PATH] [--device PATH] [--no-notify]
+uv run controller-layout-swapper [--profile PATH] [--device PATH | --name TEXT] [--no-notify]
+uv run controller-layout-swapper --list-devices [--name TEXT]
 ```
 
 | Option | Effect |
 |---|---|
 | `--profile PATH` | profile file; default `$XDG_CONFIG_HOME/controller-layout-swapper/profile.toml` (`~/.config/...`) |
 | `--device PATH` | event node of the physical pad, for example `/dev/input/event26`; default: the first connected pad with an Xbox 360 layout |
+| `--name TEXT` | the first connected pad whose name contains `TEXT`, ignoring case, for example `--name 8bitdo` |
+| `--list-devices` | print the connected pads (`<path>  <vendor>:<product>  <name>`) and exit; with `--name`, only the matching ones |
 | `--no-notify` | no desktop notifications |
 
-On the first start without `--profile`, the default profile is written to the default location.
+On the first start without `--profile`, the default profile is written to the default location. The tool
+needs a terminal: without one on standard input and output it exits with status 2.
+
+Event node numbers can change when a controller reconnects. `--name` finds the pad by name on every
+reconnect.
 
 The tool grabs the physical pad, so only the tool receives its input, and creates a virtual Xbox 360 pad
 (`045e:028e`, name `Microsoft X-Box 360 pad`) for the game. When the controller disconnects, the virtual pad
-stays and the tool reconnects when the controller is back.
+stays and the tool reconnects when the controller is back. Buttons and sticks held at the moment the
+controller connects reach the game at once.
+
+Exit status: 0 after quitting; 1 when the virtual pad cannot be created; 2 for a profile error, an invalid
+command line, or no terminal.
 
 ### Keys
 
@@ -90,6 +101,19 @@ this one in `/etc/udev/rules.d/60-uinput.rules` gives it:
 
 ```
 KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"
+```
+
+### Games
+
+SnowRunner (Proton, Steam Input disabled for the game) with the BIGBIG WON 2.4 GHz dongle uses only the
+virtual pad, without launch options.
+
+A game that also reads the physical pad sees two pads. For SDL-based games, this launch option hides the
+physical pads by their USB IDs (BIGBIG WON `413d:2104`, 8BitDo Ultimate 2C `2dc8:310a`) and keeps the virtual
+pad:
+
+```
+SDL_GAMECONTROLLER_IGNORE_DEVICES=0x413d/0x2104,0x2dc8/0x310a %command%
 ```
 
 ## Development

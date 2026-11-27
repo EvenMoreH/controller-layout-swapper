@@ -241,3 +241,25 @@ def test_shutdown_releases_outputs_and_closes_the_pad() -> None:
 def test_screen_shows_profile_name_and_hold_time() -> None:
     h = Harness()
     assert (h.session.screen.profile_name, h.session.screen.hold_ms) == ("One-hand", 1000)
+
+
+def test_on_open_the_pad_state_goes_through_the_engine_in_one_write() -> None:
+    pad = FakePad(
+        name="Pad", path=PAD_PATH, initial=(press(Button.LB), release(Button.A), press(Button.X))
+    )
+    h = Harness(opens=[pad])
+    h.session.on_tick(0)
+    assert h.sink.writes == [(press(Button.RB), press(Button.X))]
+    assert device_of(h) == Connected("Pad", PAD_PATH)
+
+
+def test_an_os_error_from_the_pad_state_is_a_failed_open() -> None:
+    broken = FakePad(name="Pad", path=PAD_PATH, initial=OSError(errno.EIO, "Input/output error"))
+    pad = FakePad(name="Pad", path=PAD_PATH)
+    h = Harness(opens=[broken, pad])
+    h.session.on_tick(0)
+    assert broken.closed
+    assert device_of(h) == Waiting()
+    assert h.session.screen.message == f"Cannot open {PAD_PATH}: Input/output error"
+    h.session.on_tick(1000)
+    assert device_of(h) == Connected("Pad", PAD_PATH)

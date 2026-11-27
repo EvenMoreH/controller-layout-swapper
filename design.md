@@ -469,6 +469,10 @@ Both pads report the same key codes and axis ranges as the virtual pad, so norma
 unchanged for them. Gamepad input arrives only through the `xpad` interface; the hidraw nodes belong to the
 keyboard and vendor interfaces.
 
+With the pad switched off, the dongles enumerate with other IDs and have no event node with the pad layout:
+BIGBIG WON `413d:2106` (`Zikway HID zk`), 8BitDo `2dc8:301c` (`8BitDo IDLE`). Event node numbers change between
+connections (the BIGBIG WON pad was `event26` and later `event28`).
+
 ## 16. Double input
 
 The game may read the physical controller through a path that the grab does not block:

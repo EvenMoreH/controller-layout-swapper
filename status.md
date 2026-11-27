@@ -10,7 +10,7 @@
 | 4 | TUI, chord wiring, notifications, main loop, profile file, command line (stages 4 and 5 of the first plan) | done |
 | 5 | merged into stage 4 | — |
 | 6 | Test in SnowRunner (Proton) with both dongles; double input check; README usage and udev section | done with the BIGBIG WON dongle |
-| 7 | Device selection by name, `--list-devices`, `SYN_DROPPED` resync, pad state on open, terminal check (design.md "Stage 7" in sections 18–20c) | in progress |
+| 7 | Device selection by name, `--list-devices`, `SYN_DROPPED` resync, pad state on open, terminal check (design.md "Stage 7" in sections 18–20c) | done |
 | 8 | Stick speed with dead zone compensation and its own toggle, TUI speed keys, profile reload (design.md section 6a, "Stage 8" in sections 18–20d) | not started |
 
 ## Done
@@ -43,9 +43,14 @@
 - Stage 6: SnowRunner with the BIGBIG WON dongle works; the game uses only the virtual pad without launch
   options. The BIGBIG WON pad is now `/dev/input/event28` (event numbers change between connections).
 
+- Stage 7: `PadInfo`, `matching_pads`, `describe_pad`, `PacketFilter`, `PhysicalPad.state`; `--name`,
+  `--list-devices`; pad state passed to the engine on open; exit 2 without a terminal. 225 tests pass. The
+  `find_pads` integration tests compare paths of `PadInfo` entries. `--list-devices --name` with the real pads
+  is not run yet: both pads were off (dongles in idle mode).
+
 ## Next
 
-- Stage 7, then stage 8.
+- Stage 8.
 
 ## Later
 

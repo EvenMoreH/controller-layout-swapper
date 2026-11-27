@@ -26,6 +26,8 @@ class PadSource(Protocol):
 
     def read(self) -> tuple[PadEvent, ...] | Disconnected: ...
 
+    def state(self) -> tuple[PadEvent, ...]: ...
+
     def close(self) -> None: ...
 
 
@@ -124,13 +126,7 @@ class Session:
         if isinstance(result, Disconnected):
             self._disconnect(now_ms, "Controller disconnected")
             return
-        outputs: list[PadEvent] = []
-        for event in result:
-            step = self._engine.handle(event, now_ms)
-            outputs.extend(step.outputs)
-            if step.master_changed is not None:
-                self._report(step.master_changed)
-        self._write(outputs)
+        self._handle(result, now_ms)
 
     def on_key(self, action: KeyAction, now_ms: int) -> None:
         """Apply a TUI key action."""
@@ -197,8 +193,25 @@ class Session:
         except OSError as error:
             self._message = f"Cannot open {path}: {error.strerror or error}"
             return
+        try:
+            initial = pad.state()
+        except OSError as error:
+            pad.close()
+            self._message = f"Cannot open {path}: {error.strerror or error}"
+            return
         self._pad = pad
         self._message = f"Controller connected: {pad.name}"
+        self._handle(initial, now_ms)
+
+    def _handle(self, events: Sequence[PadEvent], now_ms: int) -> None:
+        """Pass physical events through the engine and write the outputs in one write."""
+        outputs: list[PadEvent] = []
+        for event in events:
+            step = self._engine.handle(event, now_ms)
+            outputs.extend(step.outputs)
+            if step.master_changed is not None:
+                self._report(step.master_changed)
+        self._write(outputs)
 
     def _disconnect(self, now_ms: int, message: str) -> None:
         self._write(self._engine.release_all())

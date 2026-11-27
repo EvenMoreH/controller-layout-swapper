@@ -11,9 +11,15 @@ type ReadResult = tuple[PadEvent, ...] | Disconnected | OSError
 class FakePad:
     """A physical pad whose reads return queued results."""
 
-    def __init__(self, name: str = "Pad", path: str = "/dev/input/event26") -> None:
+    def __init__(
+        self,
+        name: str = "Pad",
+        path: str = "/dev/input/event26",
+        initial: tuple[PadEvent, ...] | OSError = (),
+    ) -> None:
         self._name = name
         self._path = path
+        self._initial = initial
         self.pending: list[ReadResult] = []
         self.closed = False
 
@@ -35,6 +41,11 @@ class FakePad:
         if isinstance(result, OSError):
             raise result
         return result
+
+    def state(self) -> tuple[PadEvent, ...]:
+        if isinstance(self._initial, OSError):
+            raise self._initial
+        return self._initial
 
     def close(self) -> None:
         self.closed = True
