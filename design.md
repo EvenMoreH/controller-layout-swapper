@@ -924,7 +924,8 @@ quit (engine release, physical pad closed, virtual pad removed, notifier closed)
 
 1. `Updating with uv tool upgrade controller-layout-swapper`, then the output of
    `<uv> tool upgrade controller-layout-swapper`, run in the terminal.
-2. `uv tool upgrade ended with status <n>` when its exit status is not 0 (130 after Ctrl+C);
+2. `uv tool upgrade ended with status <n>` when its exit status is not 0: 127 when it cannot start, 130 after
+   Ctrl+C (Ctrl+C reaches uv too; the tool waits up to 10 s for it to end, then kills it);
    `uv not found in PATH, $XDG_BIN_HOME, ~/.local/bin or ~/.cargo/bin` when no `uv` is found.
 3. `Press Enter to start the tool again.` Enter or the end of input replaces the process with
    `<sys.executable> -m controller_layout_swapper <the same arguments>` (`os.execv`); Ctrl+C ends the tool
@@ -1627,6 +1628,7 @@ def style_attributes(*, colors: bool) -> Mapping[Style, tuple[int, int]]: ...   
 # update.py
 RECEIPT_FILE = "uv-receipt.toml"
 def is_uv_tool(prefix: Path) -> bool: ...
+def update_version(prefix: Path) -> str | None: ...        # installed_label() when is_uv_tool(prefix), else None
 def find_uv(env: Mapping[str, str]) -> Path | None: ...
 def upgrade_command(uv: Path) -> list[str]: ...                          # [uv, "tool", "upgrade", DIST_NAME]
 def restart_command(python: str, argv: Sequence[str]) -> list[str]: ...  # [python, "-m", MODULE, *argv]
@@ -1638,7 +1640,7 @@ class UpdateIO(Protocol):
     def replace(self, command: Sequence[str]) -> OSError: ...   # os.execv; returns only its error
 
 def update_and_restart(env: Mapping[str, str], python: str, argv: Sequence[str], io: UpdateIO) -> int: ...
-class TerminalIO: ...                                       # UpdateIO on the terminal
+class TerminalIO: ...                                       # UpdateIO on the terminal; run: 127 when not started
 
 # version.py
 def version_label(version: str, direct_url: str | None) -> str: ...   # "0.2.0 (dbd838a)"
@@ -1651,7 +1653,10 @@ class ConfirmUpdate: ...      # OverlayAction (y in the update prompt)
 @dataclass(frozen=True, slots=True)
 class UpdatePrompt:           # Overlay
     version: str
-# Session(..., update_version: str | None)   None: not an installation made with uv tool install
+# Session(..., *, update_version: str | None = None)   None: not an installation made with uv tool install
+# NOT_UV_TOOL = "Update works only for an installation made with uv tool install"
+# __main__.main: Session(..., update_version=update_version(Path(sys.prefix))); after the clean-up, with
+# session.update_requested: return update_and_restart(os.environ, sys.executable, <arguments>, TerminalIO())
 # Session.update_requested: bool
 
 # view.py: controls() rows "w r  save/reload profile" and "U  update the tool" replace "w" and "r"
@@ -2352,10 +2357,10 @@ nodes by polling with a deadline. They do not write `BTN_MODE`.
 
 | # | Test | Kind | AC |
 |---|---|---|---|
-| 210 | is_uv_tool with and without uv-receipt.toml | unit (tmp_path) | AC117 |
+| 210 | is_uv_tool and update_version with and without uv-receipt.toml | unit (tmp_path) | AC117 |
 | 211 | find_uv: PATH, XDG_BIN_HOME, ~/.local/bin, ~/.cargo/bin, a file that is not executable, none | unit (tmp_path) | AC120 |
 | 212 | upgrade_command and restart_command | unit | AC119 |
-| 213 | update_and_restart: status 0, status 1, no uv, end of input, Ctrl+C, failed replacement | unit (fake UpdateIO) | AC119, AC121 |
+| 213 | update_and_restart: status 0, status 2, no uv, Ctrl+C, failed replacement; TerminalIO: status, 127, 130, Enter, end of input, Ctrl+C, failed exec | unit (fake UpdateIO, real processes) | AC119, AC121 |
 | 214 | version_label and version_text | unit | AC123 |
 | 215 | session: U opens the prompt with the version; y requests the update and quits; n and Esc close | unit | AC117, AC118 |
 | 216 | session: U without an update version shows the message; the prompt blocks other keys; pad input works | unit | AC117, AC118 |

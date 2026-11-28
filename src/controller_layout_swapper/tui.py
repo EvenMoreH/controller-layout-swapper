@@ -13,6 +13,7 @@ from controller_layout_swapper.app import (
     CloseOverlay,
     ConfirmDelete,
     ConfirmName,
+    ConfirmUpdate,
     DeletePrompt,
     DeleteSelected,
     DeleteText,
@@ -33,6 +34,7 @@ from controller_layout_swapper.app import (
     Quit,
     Reload,
     RenameSelected,
+    RequestUpdate,
     SaveAndSwitch,
     SaveProfile,
     ScreenModel,
@@ -43,6 +45,7 @@ from controller_layout_swapper.app import (
     StepSpeed,
     TypeText,
     UnsavedPrompt,
+    UpdatePrompt,
 )
 from controller_layout_swapper.controls import Stick
 from controller_layout_swapper.view import Style, cell_width, render
@@ -73,6 +76,11 @@ _DELETE_ACTIONS: Mapping[int | str, KeyAction] = {
     "n": CloseOverlay(),
     ESCAPE: CloseOverlay(),
 }
+_UPDATE_ACTIONS: Mapping[int | str, KeyAction] = {
+    "y": ConfirmUpdate(),
+    "n": CloseOverlay(),
+    ESCAPE: CloseOverlay(),
+}
 _KEYS_ACTIONS: Mapping[int | str, KeyAction] = {
     ESCAPE: CloseOverlay(),
     "?": CloseOverlay(),
@@ -94,6 +102,7 @@ _LETTER_ACTIONS: Mapping[str, KeyAction] = {
     "o": FlipOnLoad(),
     "p": OpenProfiles(),
     "?": ShowKeys(),
+    "U": RequestUpdate(),
 }
 TICK_S = 0.05
 
@@ -242,6 +251,8 @@ def key_action(key: int | str, overlay: Overlay | None) -> KeyAction | None:
             return _DELETE_ACTIONS.get(key)
         case KeysHelp():
             return _KEYS_ACTIONS.get(key)
+        case UpdatePrompt():
+            return _UPDATE_ACTIONS.get(key)
         case _:
             assert_never(overlay)
 

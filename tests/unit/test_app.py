@@ -10,6 +10,7 @@ from controller_layout_swapper.app import (
     CloseOverlay,
     ConfirmDelete,
     ConfirmName,
+    ConfirmUpdate,
     Connected,
     DeletePrompt,
     DeleteSelected,
@@ -34,6 +35,7 @@ from controller_layout_swapper.app import (
     Quit,
     Reload,
     RenameSelected,
+    RequestUpdate,
     SaveAndSwitch,
     SaveProfile,
     Session,
@@ -45,6 +47,7 @@ from controller_layout_swapper.app import (
     Tone,
     TypeText,
     UnsavedPrompt,
+    UpdatePrompt,
     Waiting,
 )
 from controller_layout_swapper.controls import Button, Stick, StickAxis
@@ -106,6 +109,7 @@ class Harness:
         others: dict[Path, Profile | str] | None = None,
         start: StartProfile | None = None,
         default: Path | None = None,
+        update_version: str | None = None,
     ) -> None:
         self.profile = profile or make_profile(BUMPERS)
         self.store = FakeStore({PROFILE_PATH: self.profile} if start is None else {})
@@ -126,6 +130,7 @@ class Harness:
             self.finder,
             device_path,
             self.store,
+            update_version=update_version,
         )
 
 
@@ -949,6 +954,62 @@ class TestDelete:
         h.session.on_key(CloseOverlay(), 0)
         assert h.store.deletes == []
         assert isinstance(overlay_of(h), ProfileList)
+
+
+VERSION = "0.2.0 (dbd838a)"
+NOT_UV_TOOL = "Update works only for an installation made with uv tool install"
+
+
+class TestUpdate:
+    def test_u_opens_the_prompt_with_the_version(self) -> None:
+        h = Harness(update_version=VERSION)
+        h.session.on_key(RequestUpdate(), 0)
+        assert overlay_of(h) == UpdatePrompt(version=VERSION)
+        assert h.session.update_requested is False
+        assert h.session.quit_requested is False
+
+    def test_y_requests_the_update_and_quits(self) -> None:
+        h = Harness(update_version=VERSION)
+        h.session.on_key(RequestUpdate(), 0)
+        h.session.on_key(ConfirmUpdate(), 0)
+        assert h.session.update_requested is True
+        assert h.session.quit_requested is True
+
+    def test_close_keeps_the_tool_running(self) -> None:
+        h = Harness(update_version=VERSION)
+        h.session.on_key(RequestUpdate(), 0)
+        h.session.on_key(CloseOverlay(), 0)
+        assert overlay_of(h) is None
+        assert h.session.update_requested is False
+        assert h.session.quit_requested is False
+
+    def test_without_an_update_version_the_message_is_shown(self) -> None:
+        h = Harness()
+        h.session.on_key(RequestUpdate(), 0)
+        assert overlay_of(h) is None
+        assert (h.session.screen.message, h.session.screen.tone) == (NOT_UV_TOOL, Tone.ERROR)
+
+    def test_the_prompt_blocks_other_keys_and_pad_input_works(self) -> None:
+        h = Harness(update_version=VERSION)
+        h.session.on_tick(0)
+        h.session.on_key(RequestUpdate(), 0)
+        for action in (FlipMaster(), Quit(), OpenProfiles(), ConfirmDelete(), LoadSelected()):
+            h.session.on_key(action, 0)
+        assert overlay_of(h) == UpdatePrompt(version=VERSION)
+        assert master_of(h) is True
+        assert h.session.quit_requested is False
+        h.pad.pending.append((press(Button.LB),))
+        h.session.on_readable(10)
+        assert h.sink.writes == [(press(Button.RB),)]
+
+    def test_confirm_update_outside_the_prompt_does_nothing(self) -> None:
+        h = Harness(update_version=VERSION)
+        h.session.on_key(ConfirmUpdate(), 0)
+        h.session.on_key(OpenProfiles(), 0)
+        h.session.on_key(ConfirmUpdate(), 0)
+        assert isinstance(overlay_of(h), ProfileList)
+        assert h.session.update_requested is False
+        assert h.session.quit_requested is False
 
 
 class TestKeyTable:

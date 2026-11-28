@@ -6,6 +6,7 @@ from controller_layout_swapper.app import (
     CloseOverlay,
     ConfirmDelete,
     ConfirmName,
+    ConfirmUpdate,
     DeletePrompt,
     DeleteSelected,
     DeleteText,
@@ -26,6 +27,7 @@ from controller_layout_swapper.app import (
     Quit,
     Reload,
     RenameSelected,
+    RequestUpdate,
     SaveAndSwitch,
     SaveProfile,
     SetDefaultSelected,
@@ -34,6 +36,7 @@ from controller_layout_swapper.app import (
     StepSpeed,
     TypeText,
     UnsavedPrompt,
+    UpdatePrompt,
 )
 from controller_layout_swapper.controls import Stick
 from controller_layout_swapper.tui import COLOR_PAIRS, colors_enabled, key_action, style_attributes
@@ -62,13 +65,16 @@ from controller_layout_swapper.view import Style
         ("o", FlipOnLoad()),
         ("p", OpenProfiles()),
         ("?", ShowKeys()),
+        ("U", RequestUpdate()),
     ],
 )
 def test_key_action_maps_main_screen_keys(key: str, action: KeyAction) -> None:
     assert key_action(key, None) == action
 
 
-@pytest.mark.parametrize("key", ["0", "a", "Q", "n", "m", "W", "\n", "\x1b", curses.KEY_UP, 410])
+@pytest.mark.parametrize(
+    "key", ["0", "a", "Q", "n", "m", "W", "u", "\n", "\x1b", curses.KEY_UP, 410]
+)
 def test_key_action_returns_none_for_other_main_screen_keys(key: int | str) -> None:
     assert key_action(key, None) is None
 
@@ -78,6 +84,7 @@ PROMPT = UnsavedPrompt(profile_name="A", target_name="B")
 ENTRY = NameEntry(text="", renaming=None, file="")
 DELETE = DeletePrompt(file="b.toml", name="B")
 KEYS = KeysHelp()
+UPDATE = UpdatePrompt(version="0.2.0 (dbd838a)")
 
 
 @pytest.mark.parametrize(
@@ -112,6 +119,9 @@ KEYS = KeysHelp()
         (DELETE, "\x1b", CloseOverlay()),
         (KEYS, "\x1b", CloseOverlay()),
         (KEYS, "?", CloseOverlay()),
+        (UPDATE, "y", ConfirmUpdate()),
+        (UPDATE, "n", CloseOverlay()),
+        (UPDATE, "\x1b", CloseOverlay()),
     ],
 )
 def test_key_action_maps_overlay_keys(overlay: Overlay, key: int | str, action: KeyAction) -> None:
@@ -135,6 +145,11 @@ def test_key_action_maps_overlay_keys(overlay: Overlay, key: int | str, action: 
         (KEYS, " "),
         (KEYS, "p"),
         (KEYS, "\n"),
+        (UPDATE, "U"),
+        (UPDATE, "Y"),
+        (UPDATE, "q"),
+        (UPDATE, "\n"),
+        (UPDATE, " "),
     ],
 )
 def test_key_action_returns_none_for_other_overlay_keys(overlay: Overlay, key: int | str) -> None:

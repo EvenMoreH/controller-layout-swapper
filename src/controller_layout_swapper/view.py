@@ -18,6 +18,7 @@ from controller_layout_swapper.app import (
     ScreenModel,
     Tone,
     UnsavedPrompt,
+    UpdatePrompt,
     Waiting,
 )
 from controller_layout_swapper.profile import SpeedSettings
@@ -126,9 +127,9 @@ def controls(hold_ms: int) -> tuple[tuple[str, str], ...]:
         ("Z X", "left dead zone - +"),
         ("C V", "right dead zone - +"),
         ("o", "on at load on/off"),
-        ("w", "save profile"),
-        ("r", "reload profile"),
+        ("w r", "save/reload profile"),
         ("p", "profiles"),
+        ("U", "update the tool"),
         ("q", "quit"),
     )
 
@@ -514,6 +515,19 @@ def _overlay(canvas: _Canvas, overlay: Overlay, hold_ms: int) -> None:
             )
         case KeysHelp():
             _keys_box(canvas, controls(hold_ms))
+        case UpdatePrompt(version=version):
+            _prompt(
+                canvas,
+                "Update",
+                [
+                    [(f"Installed: {version}", Style.NORMAL)],
+                    [("Closes the tool, installs the latest", Style.NORMAL)],
+                    [("version and starts the tool again.", Style.NORMAL)],
+                    [("The game loses the pad until then.", Style.NORMAL)],
+                    [("y", Style.KEY), ("  update", Style.NORMAL)],
+                    [("Esc", Style.KEY), ("  back", Style.NORMAL)],
+                ],
+            )
         case _:
             assert_never(overlay)
 

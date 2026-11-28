@@ -12,6 +12,7 @@ from controller_layout_swapper.app import (
     ScreenModel,
     Tone,
     UnsavedPrompt,
+    UpdatePrompt,
     Waiting,
 )
 from controller_layout_swapper.profile import DEFAULT_SPEED, SpeedSettings, StickSpeed
@@ -32,9 +33,9 @@ CONTROLS = [
     "Z X      left dead zone - +",
     "C V      right dead zone - +",
     "o        on at load on/off",
-    "w        save profile",
-    "r        reload profile",
+    "w r      save/reload profile",
     "p        profiles",
+    "U        update the tool",
     "q        quit",
 ]
 BIG_ON = ("▄▀▀▄ █▄ █", "█  █ █▀▄█", "▀▄▄▀ █ ▀█")
@@ -521,6 +522,10 @@ class TestKeyTable:
         assert lines[2][8:40] == boxed("L3+R3    switch, hold 0.5 s", 28)
         assert lines[16][8:40] == bottom(32)
 
+    def test_the_compact_box_lists_every_key(self) -> None:
+        lines = texts(render(replace(MAIN, overlay=KeysHelp()), CW, CH))
+        assert [line[8:40] for line in lines[1:14]] == [boxed(text, 28) for text in CONTROLS]
+
 
 ENTRIES = (
     ListEntry("b.toml", "B", active=False, default=True, loadable=True),
@@ -699,6 +704,37 @@ class TestPrompts:
             "╰" + "─" * 38 + "╯",
         ]
         assert style_of(rows, 11, "y") is Style.KEY
+
+    UPDATE_LINES = (
+        "Installed: 0.2.0 (dbd838a)",
+        "Closes the tool, installs the latest",
+        "version and starts the tool again.",
+        "The game loses the pad until then.",
+        "y  update",
+        "Esc  back",
+    )
+
+    def test_update_prompt(self) -> None:
+        rows = render(replace(MAIN, overlay=UpdatePrompt(version="0.2.0 (dbd838a)")), W, H)
+        assert [line[20:60] for line in texts(rows)[8:16]] == [
+            top("Update", 40),
+            *[boxed(text, 36) for text in self.UPDATE_LINES],
+            bottom(40),
+        ]
+        assert style_of(rows, 8, "Update") is Style.TITLE
+        assert style_of(rows, 9, "Installed: 0.2.0 (dbd838a)") is Style.NORMAL
+        assert [span.style for span in rows[13] if span.text == "y"] == [Style.KEY]
+        assert style_of(rows, 13, "  update ") is Style.NORMAL
+        assert [span.style for span in rows[14] if span.text == "Esc"] == [Style.KEY]
+
+    def test_update_prompt_in_the_compact_layout(self) -> None:
+        lines = texts(render(replace(MAIN, overlay=UpdatePrompt(version="0.2.0")), CW, CH))
+        assert [line[4:44] for line in lines[4:12]] == [
+            top("Update", 40),
+            boxed("Installed: 0.2.0", 36),
+            *[boxed(text, 36) for text in self.UPDATE_LINES[1:]],
+            bottom(40),
+        ]
 
 
 class TestCharacters:

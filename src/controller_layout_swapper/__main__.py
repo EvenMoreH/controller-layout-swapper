@@ -49,6 +49,7 @@ from controller_layout_swapper.profile_dir import (
     trash_dir,
 )
 from controller_layout_swapper.tui import run
+from controller_layout_swapper.update import TerminalIO, update_and_restart, update_version
 from controller_layout_swapper.version import installed_version
 from controller_layout_swapper.virtual_pad import UinputAccess, VirtualPad, uinput_access
 
@@ -141,7 +142,8 @@ def parse_args(argv: Sequence[str]) -> Options:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the tool and return the process exit status."""
-    options = parse_args(sys.argv[1:] if argv is None else argv)
+    arguments = sys.argv[1:] if argv is None else list(argv)
+    options = parse_args(arguments)
     if options.remove_launcher:
         return _remove_launcher(config_dir(os.environ), applications_dir(os.environ))
     if options.list_devices:
@@ -172,6 +174,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         finder,
         options.device,
         store,
+        update_version=update_version(Path(sys.prefix)),
     )
     previous = signal.signal(signal.SIGTERM, _raise_terminated)
     try:
@@ -183,6 +186,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         session.shutdown()
         virtual_pad.close()
         notifier.close()
+    if session.update_requested:
+        return update_and_restart(os.environ, sys.executable, arguments, TerminalIO())
     return EXIT_OK
 
 

@@ -2,6 +2,7 @@ import errno
 import fcntl
 import os
 import pty
+import shutil
 import signal
 import struct
 import subprocess
@@ -11,6 +12,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
+from importlib.metadata import version
 from pathlib import Path
 
 import pyte
@@ -25,6 +27,8 @@ from controller_layout_swapper.profile import (
     StickSpeed,
     parse_profile,
 )
+from controller_layout_swapper.update import RECEIPT_FILE
+from controller_layout_swapper.version import DIST_NAME
 from controller_layout_swapper.virtual_pad import VIRTUAL_NAME, VIRTUAL_PHYS, create_uinput
 from tests.devices import SOURCE_SPEC, read_raw
 from tests.unit.test_view import (
@@ -69,11 +73,14 @@ swaps = []
 class ScreenReader:
     """The screen of a terminal, read by the pyte terminal emulator from the output so far."""
 
-    def __init__(self, terminal: "Terminal", columns: int = 80, lines: int = 24) -> None:
+    def __init__(
+        self, terminal: "Terminal", columns: int = 80, lines: int = 24, start: int = 0
+    ) -> None:
+        """``start`` is the offset in the output where reading begins."""
         self._terminal = terminal
         self.screen = pyte.Screen(columns, lines)
         self._stream = pyte.ByteStream(self.screen)
-        self._fed = 0
+        self._fed = start
 
     def update(self) -> list[str]:
         output = bytes(self._terminal.output)
@@ -124,6 +131,14 @@ class Terminal:
         os.close(self.slave)
         os.close(self.master)
         self._reader.join(timeout=2)
+
+    def wait_for_output(self, text: str, deadline: float, start: int = 0) -> None:
+        """Wait until the output after ``start`` contains ``text``."""
+        while time.monotonic() < deadline:
+            if text.encode() in bytes(self.output[start:]):
+                return
+            time.sleep(0.05)
+        pytest.fail(f"the output did not show {text!r}:\n{bytes(self.output[start:])!r}")
 
 
 def virtual_pad_paths() -> list[str]:
@@ -198,6 +213,7 @@ def running_tool(
     source_path: str,
     profile: Path | None = None,
     extra_env: Mapping[str, str] | None = None,
+    python: str = sys.executable,
 ) -> Iterator[Tool]:
     """Run the tool in a pseudo-terminal until it has created the virtual pad and grabbed the source.
 
@@ -213,7 +229,7 @@ def running_tool(
         "XDG_DATA_HOME": str(home / "data"),
         **(extra_env or {}),
     }
-    command = [sys.executable, "-m", "controller_layout_swapper"]
+    command = [python, "-m", "controller_layout_swapper"]
     if profile is not None:
         command += ["--profile", str(profile)]
     process = subprocess.Popen(
@@ -515,5 +531,91 @@ def test_the_menu_entry_is_written_at_start(tmp_path: Path, source_pad: UInput) 
     entry = tmp_path / "data" / "applications" / LAUNCHER_FILE
     with running_tool(tmp_path, source_path) as (process, terminal, _, _):
         assert entry.read_text(encoding="utf-8") == desktop_entry(Path(sys.executable))
+        terminal.type("q")
+        assert process.wait(timeout=STARTUP_S) == 0
+
+
+NOT_UV_TOOL = "Update works only for an installation made with uv tool install"
+FAKE_UV = """#!/bin/sh
+echo "fake uv: $*"
+"""
+
+
+def test_the_update_key_outside_a_uv_tool_install_shows_the_message(
+    tmp_path: Path, source_pad: UInput
+) -> None:
+    profile_home(tmp_path)
+    source_path = os.fsdecode(source_pad.device.path)
+    with running_tool(tmp_path, source_path) as (process, terminal, _, _):
+        reader = ScreenReader(terminal)
+        reader.wait_for(connected, time.monotonic() + STARTUP_S)
+        terminal.type("U")
+        lines = reader.wait_for(
+            lambda lines: NOT_UV_TOOL in lines[23], time.monotonic() + STARTUP_S
+        )
+        assert "Update" not in "".join(lines[:23])
+        terminal.type("q")
+        assert process.wait(timeout=STARTUP_S) == 0
+
+
+def install_copy(home: Path) -> str:
+    """Install the repository with ``uv tool install`` into ``home``; return the Python of the copy."""
+    uv = os.environ.get("UV") or shutil.which("uv")
+    if uv is None:
+        pytest.fail("uv is needed to install a copy of the tool")
+    env = {**os.environ, "UV_TOOL_DIR": str(home / "tools"), "UV_TOOL_BIN_DIR": str(home / "bin")}
+    subprocess.run(
+        [uv, "tool", "install", "--offline", "--quiet", "--reinstall-package", DIST_NAME, "."],
+        cwd=Path(__file__).parents[2],
+        env=env,
+        check=True,
+        capture_output=True,
+    )
+    environment = home / "tools" / DIST_NAME
+    assert (environment / RECEIPT_FILE).is_file()
+    return str(environment / "bin" / "python")
+
+
+def test_the_update_key_runs_uv_and_starts_the_installed_copy_again(
+    tmp_path: Path, source_pad: UInput
+) -> None:
+    profile_home(tmp_path)
+    python = install_copy(tmp_path)
+    fake_bin = tmp_path / "fake-bin"
+    fake_bin.mkdir()
+    (fake_bin / "uv").write_text(FAKE_UV, encoding="utf-8")
+    (fake_bin / "uv").chmod(0o755)
+    source_path = os.fsdecode(source_pad.device.path)
+    path = f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}"
+    with running_tool(tmp_path, source_path, extra_env={"PATH": path}, python=python) as (
+        process,
+        terminal,
+        virtual_path,
+        existing,
+    ):
+        reader = ScreenReader(terminal)
+        reader.wait_for(connected, time.monotonic() + STARTUP_S)
+        terminal.type("U")
+        lines = reader.wait_for(lambda lines: "Update" in lines[8], time.monotonic() + STARTUP_S)
+        assert lines[9][20:60] == boxed(f"Installed: {version(DIST_NAME)}", 36)
+        terminal.type("y")
+        deadline = time.monotonic() + STARTUP_S
+        for text in (
+            "Updating with uv tool upgrade controller-layout-swapper",
+            f"fake uv: tool upgrade {DIST_NAME}",
+            "Press Enter to start the tool again.",
+        ):
+            terminal.wait_for_output(text, deadline)
+        while virtual_path in virtual_pad_paths():
+            if time.monotonic() > deadline:
+                pytest.fail("the virtual pad stayed during the update")
+            time.sleep(0.05)
+        restart = len(terminal.output)
+        terminal.type("\n")
+        deadline = time.monotonic() + STARTUP_S
+        find_virtual_pad(deadline, existing)
+        wait_until_grabbed(source_path, deadline)
+        ScreenReader(terminal, start=restart).wait_for(connected, deadline)
+        assert process.poll() is None
         terminal.type("q")
         assert process.wait(timeout=STARTUP_S) == 0

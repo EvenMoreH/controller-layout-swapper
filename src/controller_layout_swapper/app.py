@@ -32,6 +32,7 @@ from controller_layout_swapper.profile_edit import ProfileState
 RECONNECT_MS = 1000
 SPEED_STEP = 0.05
 DEADZONE_STEP = 0.05
+NOT_UV_TOOL = "Update works only for an installation made with uv tool install"
 
 
 class PadSource(Protocol):
@@ -239,6 +240,16 @@ class ConfirmDelete:
 
 
 @dataclass(frozen=True, slots=True)
+class RequestUpdate:
+    """Open the update prompt."""
+
+
+@dataclass(frozen=True, slots=True)
+class ConfirmUpdate:
+    """End the TUI with an update request."""
+
+
+@dataclass(frozen=True, slots=True)
 class CloseOverlay:
     """Close the open list, entry, prompt or key table."""
 
@@ -254,6 +265,7 @@ type MainAction = (
     | FlipOnLoad
     | OpenProfiles
     | ShowKeys
+    | RequestUpdate
     | Quit
 )
 type OverlayAction = (
@@ -269,6 +281,7 @@ type OverlayAction = (
     | SaveAndSwitch
     | DiscardAndSwitch
     | ConfirmDelete
+    | ConfirmUpdate
     | CloseOverlay
 )
 type KeyAction = MainAction | OverlayAction
@@ -339,7 +352,14 @@ class KeysHelp:
     """The key table is open."""
 
 
-type Overlay = ProfileList | UnsavedPrompt | NameEntry | DeletePrompt | KeysHelp
+@dataclass(frozen=True, slots=True)
+class UpdatePrompt:
+    """Updating the tool waits for confirmation."""
+
+    version: str
+
+
+type Overlay = ProfileList | UnsavedPrompt | NameEntry | DeletePrompt | KeysHelp | UpdatePrompt
 
 
 class Tone(Enum):
@@ -399,7 +419,12 @@ class _Keys:
     pass
 
 
-type _Mode = _Picking | _Confirming | _Naming | _Deleting | _Keys
+@dataclass(frozen=True, slots=True)
+class _Updating:
+    version: str
+
+
+type _Mode = _Picking | _Confirming | _Naming | _Deleting | _Keys | _Updating
 
 
 class Session:
@@ -414,7 +439,10 @@ class Session:
         finder: Finder,
         device_path: str | None,
         store: ProfileStore,
+        *,
+        update_version: str | None = None,
     ) -> None:
+        """``update_version`` is the installed version label; ``None`` outside a ``uv tool`` installation."""
         self._store = store
         self._sink = sink
         self._notifier = notifier
@@ -424,6 +452,8 @@ class Session:
         self._pad: PadSource | None = None
         self._next_attempt_ms: int | None = None
         self._quit = False
+        self._update_version = update_version
+        self._update = False
         self._mode: _Mode | None = None
         match start:
             case Loaded(path=path, profile=profile):
@@ -475,6 +505,7 @@ class Session:
                 | SaveAndSwitch()
                 | DiscardAndSwitch()
                 | ConfirmDelete()
+                | ConfirmUpdate()
                 | CloseOverlay()
             ):
                 if self._mode is not None:
@@ -500,6 +531,11 @@ class Session:
     def quit_requested(self) -> bool:
         """Whether a quit key was pressed."""
         return self._quit
+
+    @property
+    def update_requested(self) -> bool:
+        """Whether the update was confirmed."""
+        return self._update
 
     @property
     def screen(self) -> ScreenModel:
@@ -553,6 +589,11 @@ class Session:
                 self._mode = self._picking()
             case ShowKeys():
                 self._mode = _Keys()
+            case RequestUpdate():
+                if self._update_version is None:
+                    self._say(NOT_UV_TOOL, Tone.ERROR)
+                else:
+                    self._mode = _Updating(self._update_version)
             case Quit():
                 self._quit = True
             case _:
@@ -581,7 +622,7 @@ class Session:
                     self._say("The active profile cannot be deleted", Tone.ERROR)
                 elif selected is not None:
                     self._mode = _Deleting(mode, selected)
-            case _Picking() | _Keys(), CloseOverlay():
+            case _Picking() | _Keys() | _Updating(), CloseOverlay():
                 self._mode = None
             case _Naming(), TypeText(text=text):
                 self._mode = replace(mode, text=(mode.text + text)[:NAME_LIMIT])
@@ -598,6 +639,9 @@ class Session:
                 self._switch(mode.picking, mode.target)
             case _Deleting(), ConfirmDelete():
                 self._delete(mode)
+            case _Updating(), ConfirmUpdate():
+                self._update = True
+                self._quit = True
             case _Naming() | _Confirming() | _Deleting(), CloseOverlay():
                 self._mode = mode.picking
             case _:
@@ -735,6 +779,8 @@ class Session:
                 return DeletePrompt(file=target.path.name, name=name)
             case _Keys():
                 return KeysHelp()
+            case _Updating(version=version):
+                return UpdatePrompt(version)
             case _:
                 assert_never(self._mode)
 

@@ -43,7 +43,7 @@ From then on the tool also starts from the menu.
 
 | Task | Command |
 |---|---|
-| update | `uv tool upgrade controller-layout-swapper` (see [Update](#update)) |
+| update | `U` in the tool, or `uv tool upgrade controller-layout-swapper` (see [Update](#update)) |
 | installed version | `controller-layout-swapper --version` |
 | uninstall | `controller-layout-swapper --remove-launcher`, then `uv tool uninstall controller-layout-swapper` |
 
@@ -51,7 +51,14 @@ In a copy of the repository, `uv run controller-layout-swapper` starts the tool 
 
 ### Update
 
-Quit the tool (`q`), then run:
+In the tool, press `U` (Shift + u). A prompt shows the installed version; `y` closes the tool and runs
+`uv tool upgrade controller-layout-swapper` in the same terminal, `n` or Esc goes back. The game loses the
+virtual pad until the tool runs again. After the output of uv, `Press Enter to start the tool again.` appears:
+Enter starts the tool with the same options; Ctrl+C ends it. When uv fails or is not found, the message stays
+above that line and Enter starts the version that is installed. `U` works in an installation made with
+`uv tool install`; in a copy of the repository it shows a message instead.
+
+Without the tool running, the same update is:
 
 ```sh
 uv tool upgrade controller-layout-swapper
@@ -59,7 +66,8 @@ uv tool upgrade controller-layout-swapper
 
 It installs the latest version from the repository, or prints `Nothing to upgrade` when the installed one is
 the latest. Profiles, `settings.toml` and the menu entry stay. A tool that runs during the update keeps the
-version it started with until it is started again.
+version it started with until it is started again. An installed version without the `U` key is updated with
+this command.
 
 `controller-layout-swapper --version` prints the version and the commit it was installed from, for example
 `controller-layout-swapper 0.2.0 (d3473b8)`. Each version has a release with its changes on
@@ -131,6 +139,7 @@ of colors.
 | `o` | switch the on-load flag of the profile on or off |
 | `p` | open the profile list |
 | `?` | show all keys in a box; Esc or `?` closes it |
+| `U` (Shift) | update the tool (see [Update](#update)) |
 | `q`, Ctrl+C | quit |
 
 `w` writes the current state of the tool into the profile file, so the next load begins with it: the on-load

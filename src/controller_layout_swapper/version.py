@@ -8,22 +8,31 @@ UNKNOWN = "unknown"
 
 
 def version_text(version: str, direct_url: str | None) -> str:
-    """Return ``controller-layout-swapper <version>`` with the commit or ``(editable)`` when known.
+    """Return ``controller-layout-swapper <version label>``.
 
     ``direct_url`` is the text of the package's ``direct_url.json`` (PEP 610), or ``None`` without it.
     """
-    text = f"{DIST_NAME} {version}"
+    return f"{DIST_NAME} {version_label(version, direct_url)}"
+
+
+def version_label(version: str, direct_url: str | None) -> str:
+    """Return ``<version>`` with `` (<commit>)`` or `` (editable)`` when known."""
     suffix = _suffix(direct_url)
-    return text if suffix is None else f"{text} ({suffix})"
+    return version if suffix is None else f"{version} ({suffix})"
+
+
+def installed_label(name: str = DIST_NAME) -> str:
+    """Return ``version_label`` for the installed package ``name``; ``unknown`` when it is not installed."""
+    try:
+        package = distribution(name)
+    except PackageNotFoundError:
+        return UNKNOWN
+    return version_label(package.version, package.read_text("direct_url.json"))
 
 
 def installed_version(name: str = DIST_NAME) -> str:
     """Return ``version_text`` for the installed package ``name``; ``unknown`` when it is not installed."""
-    try:
-        package = distribution(name)
-    except PackageNotFoundError:
-        return version_text(UNKNOWN, None)
-    return version_text(package.version, package.read_text("direct_url.json"))
+    return f"{DIST_NAME} {installed_label(name)}"
 
 
 def _suffix(direct_url: str | None) -> str | None:

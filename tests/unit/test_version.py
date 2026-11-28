@@ -3,7 +3,13 @@ from importlib.metadata import version
 
 import pytest
 
-from controller_layout_swapper.version import DIST_NAME, installed_version, version_text
+from controller_layout_swapper.version import (
+    DIST_NAME,
+    installed_label,
+    installed_version,
+    version_label,
+    version_text,
+)
 
 COMMIT = "ff23b7cd7ab5e72cd5928c179260975a59f26cd2"
 
@@ -50,3 +56,14 @@ def test_installed_version_of_a_missing_package_is_unknown() -> None:
     assert installed_version("controller-layout-swapper-missing-7f3c") == (
         "controller-layout-swapper unknown"
     )
+
+
+def test_version_label_is_the_version_with_the_suffix() -> None:
+    direct_url = json.dumps({"vcs_info": {"vcs": "git", "commit_id": COMMIT}})
+    assert version_label("0.2.0", direct_url) == "0.2.0 (ff23b7c)"
+    assert version_label("0.2.0", None) == "0.2.0"
+
+
+def test_installed_label_reads_the_development_install() -> None:
+    assert installed_label() == f"{version(DIST_NAME)} (editable)"
+    assert installed_label("controller-layout-swapper-missing-7f3c") == "unknown"
