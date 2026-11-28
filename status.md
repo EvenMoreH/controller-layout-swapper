@@ -24,6 +24,8 @@
 | 18 | `Switch` box between `Profile` and `Controls`, 3-row block letters (design.md section 14b, AC96–AC99, section 20l) | done |
 | 19 | Swaps in lines from left to right, `+N more` when the rows run out (design.md section 14b, AC100–AC102, section 20m) | done |
 | 20 | Test of stages 14–19 with the real pads | done; no fixes needed |
+| 21 | Installation: `evdev-binary` on x86_64, menu entry that adds itself, `--remove-launcher`, help for `/dev/uinput` errors, README "Installation" (design.md section 14c, AC103–AC112, section 20n) | in progress |
+| 22 | Swap editor in the TUI: `e` opens the swap list; new swap, label, delete with a prompt | planned |
 
 ## Handoff (2026-11-28)
 
@@ -34,14 +36,15 @@ State:
   test source pad, end to end in a pseudo-terminal read with `pyte`).
 - Stages 14–19 work with the real pads (stage 20).
 
-Open topics for the next stage (not decided):
+Facts for stages 21 and 22:
 
-- Use without programming knowledge: installation, start without typing a command, adding and removing swaps
-  (the TUI switches swaps on and off; the swap list is edited in the profile file), Steam Input per game.
-- Other Linux distributions. `evdev` 2.0.0 is a source package on PyPI: it builds with a C compiler and the
-  kernel headers (`linux/input.h`). `evdev-binary` 2.0.0 on PyPI has x86_64 wheels (manylinux_2_34 and
-  musllinux_1_2, CPython 3.11–3.13 and later). Event node access by `uaccess` needs systemd-logind;
-  `/dev/uinput` access needs Steam's udev rules or the rule in README "Permissions".
+- `evdev` 2.0.0 is a source package on PyPI: it builds with a C compiler and the kernel headers
+  (`linux/input.h`). `evdev-binary` 2.0.0 has x86_64 wheels only (manylinux_2_34 and musllinux_1_2, CPython
+  3.11–3.15), ships `py.typed` and the same `evdev` module.
+- `uv tool install .` into a separate directory gives a working `controller-layout-swapper` command (Python
+  3.12.15). The test suite passes on Python 3.14.10 (650 tests).
+- `https://github.com/EvenMoreH/controller-layout-swapper.git` exists, is public and empty.
+- `/dev/uinput` on this machine has the udev property `DEVNAME=/dev/uinput` and the tags `seat`, `uaccess`.
 - Windows: `evdev`, uinput, `select` on standard input, `curses`, `notify-send` and the XDG paths are Linux or
   Unix only. `controls`, `engine`, `events`, `normalize`, `profile`, `profile_edit` and `speed` hold no Linux
   calls; `app` imports `device.Disconnected` (`device` imports `evdev`) and `profile_dir` (XDG paths), and
@@ -164,7 +167,12 @@ test lists in design.md section 20 and its stage sections.
 
 ## Next
 
-- Choice of the next stage from the open topics in "Handoff".
+- Stage 21: build test-first (design.md section 20n), then `desktop-file-validate` on the entry and the menu
+  entry in KDE Plasma (user).
+- After stage 21: remote `github` (`https://github.com/EvenMoreH/controller-layout-swapper.git`), push of
+  `main` with the full history, `uv tool install` from GitHub into a separate directory.
+- Stage 22: plan of the swap editor (Q26).
+- Steam Input test in SnowRunner with Steam Input on (user); README "Steam" section from its result.
 
 ## Later
 
@@ -195,6 +203,11 @@ test lists in design.md section 20 and its stage sections.
 | Q19 | Rename and delete | in the TUI; rename changes `name` and the file name; delete moves the file to the XDG trash; the active profile cannot be deleted |
 | Q20 | TUI look | curses; panels in boxes; profile list and prompts as boxes in the middle; all keys on screen |
 | Q21 | Screen check in tests | `pyte` as a dev dependency |
+| Q22 | Public repository | `https://github.com/EvenMoreH/controller-layout-swapper.git`; full history pushed after stage 21 |
+| Q23 | Menu entry | added by the tool at start; written again when its text differs |
+| Q24 | Menu entry feedback | desktop notification when added and when writing fails |
+| Q25 | Turning the menu entry off | `--remove-launcher` deletes it and sets `launcher = false` in `settings.toml` |
+| Q26 | Swap editor | key `e`; delete asks first; its own stage (22) |
 
 ## Needs hardware
 

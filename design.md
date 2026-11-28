@@ -252,6 +252,12 @@ On every master switch change:
 - TUI message line: `Profile ON` or `Profile OFF`. When `notify-send` is not installed:
   `Profile ON; notify-send not found`.
 
+Once per menu entry (section 14c), unless `--no-notify` is given:
+`notify-send --app-name="Controller Layout Swapper" "<summary>"` (default expiry, kept in the notification
+history) with summary `Added to the application menu: Controller Layout Swapper` when the entry was added, or
+`Menu entry not written: <reason>` when writing it failed. An updated entry shows no notification. When
+`notify-send` is not installed, nothing is shown.
+
 ## 10. Profile file
 
 Location: `profiles/*.toml` in the configuration directory (section 10a), or the path given with
@@ -478,6 +484,23 @@ No root.
 - Steam installs `60-steam-input.rules`, which gives `/dev/uinput` a `uaccess` ACL.
 - Without these, a udev rule is needed (documented in README).
 
+When the virtual pad cannot be created, the tool opens `/dev/uinput` for reading and writing to find the cause
+(`UinputAccess`) and prints, after `Cannot create the virtual pad: <error>`:
+
+| `UinputAccess` | Cause | Lines |
+|---|---|---|
+| `MISSING` | `/dev/uinput` does not exist | `/dev/uinput is missing. This command loads the uinput kernel module:`, then `  sudo modprobe uinput` |
+| `NO_ACCESS` | `EACCES` or `EPERM` | `No write access to /dev/uinput. These commands add a udev rule that gives the logged-in user access:`, then the three commands below, then `When the error stays after a new start, log out and log in again.` |
+| `OK` | opens; the error has another cause | none |
+
+```
+  echo 'KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"' | sudo tee /etc/udev/rules.d/60-uinput.rules
+  sudo udevadm control --reload-rules
+  sudo udevadm trigger --property-match=DEVNAME=/dev/uinput
+```
+
+The commands are printed with two spaces of indent; the tool does not run them. The exit status stays 1.
+
 ## 14. TUI
 
 curses, standard library. The screen is redrawn after every input batch, key and tick. The layout is in
@@ -532,6 +555,7 @@ removes the virtual pad. Exit status 0.
 ```
 controller-layout-swapper [--profile PATH] [--device PATH | --name TEXT] [--no-notify]
 controller-layout-swapper --list-devices [--name TEXT]
+controller-layout-swapper --remove-launcher
 python -m controller_layout_swapper [same options]
 ```
 
@@ -542,14 +566,16 @@ python -m controller_layout_swapper [same options]
 | `--name TEXT` | first candidate whose name contains `TEXT`, ignoring case; searched again on every reconnect |
 | `--list-devices` | print the candidates (section 12) and exit |
 | `--no-notify` | no desktop notifications |
+| `--remove-launcher` | remove the menu entry, set `launcher = false` (section 14c) and exit |
 
-`--device` with `--name`, `--device` with `--list-devices`, and an empty `--name` are command line errors.
+`--device` with `--name`, `--device` with `--list-devices`, `--remove-launcher` with `--list-devices`, and an empty `--name` are
+command line errors. Other options have no effect with `--remove-launcher`.
 
 | Exit status | Cause |
 |---|---|
-| 0 | quit by key or signal; `--list-devices` |
+| 0 | quit by key or signal; `--list-devices`; `--remove-launcher` |
 | 1 | the virtual pad cannot be created (message on stderr, for example missing access to `/dev/uinput`) |
-| 2 | `--profile` load error, the profile directory cannot be prepared, invalid command line, or standard input or output is not a terminal |
+| 2 | `--profile` load error, the profile directory cannot be prepared, invalid command line, standard input or output is not a terminal, or a `--remove-launcher` error |
 
 Without a terminal on standard input and output, the tool prints
 `controller-layout-swapper: standard input and output must be a terminal` to stderr and exits 2, before
@@ -817,6 +843,53 @@ Styles (`Style`) and their curses attributes:
 
 A terminal resize (`KEY_RESIZE`) is followed by a redraw at the new size.
 
+## 14c. Installation and menu entry
+
+Installation with uv: `uv tool install git+https://github.com/EvenMoreH/controller-layout-swapper.git` creates
+an environment for the tool and the command `controller-layout-swapper` in `~/.local/bin`. On x86_64 the
+`evdev-binary` wheels are used, so no C compiler is needed; they need glibc 2.34 or newer, or musl 1.2 or
+newer. Other processors build `evdev` from source (C compiler and kernel headers).
+
+Menu entry: the file `$XDG_DATA_HOME/applications/controller-layout-swapper.desktop`
+(`$HOME/.local/share/applications/...` when `XDG_DATA_HOME` is unset or empty):
+
+```
+[Desktop Entry]
+Type=Application
+Name=Controller Layout Swapper
+Comment=Swap gamepad inputs through a virtual Xbox 360 pad
+Icon=input-gaming
+TryExec=<python>
+Exec="<python>" -m controller_layout_swapper
+Terminal=true
+Categories=Game;
+```
+
+`<python>` is `sys.executable` of the running tool; with an empty `sys.executable` no entry is written. In
+`Exec` the path is quoted: `"`, `` ` ``, `$` and `\` get a `\` before them, then every `\` is doubled (string
+escape) and `%` becomes `%%`. In `TryExec` every `\` is doubled. A path with a line break (`\n` or `\r`)
+cannot be written: the result is `LauncherFailed` with reason `Python path contains a line break`.
+`TryExec` hides the entry in menus when the Python of the tool no longer exists.
+
+At start (not with `--list-devices` or `--remove-launcher`), after the terminal check and before the virtual
+pad is created, the tool reads `launcher` from `settings.toml`:
+
+| `launcher` | Action |
+|---|---|
+| missing, or no `settings.toml` | on |
+| `true` | on |
+| `false` | nothing is written (`LauncherOff`) |
+| another value, or invalid TOML | `LauncherFailed` with the settings error |
+
+On: the file is written when it is missing (`Added`) or its text differs (`Updated`); the same text leaves the
+file as it is (`Unchanged`). Missing directories are created. A write error gives `LauncherFailed(path,
+reason)`. The entry follows the installation started last. Notifications: section 9.
+
+`--remove-launcher` sets `launcher = false` in `settings.toml` (tomlkit; other content kept; the file and the
+configuration directory are created when missing), then deletes the menu entry. Output on stdout:
+`Menu entry removed: <path>`, or `No menu entry: <path>` when the file is missing; exit 0. An error prints
+`<path>: <reason>` on stderr; exit 2. Setting `launcher = true` or removing the key turns the entry on again.
+
 ## 15. Hardware probe results
 
 Probed on 2026-11-27 with both dongles connected over USB, pads in X-input mode.
@@ -889,6 +962,7 @@ src/controller_layout_swapper/
   device.py          discovery, grab, read, disconnect (evdev)
   virtual_pad.py     uinput device (evdev)
   notify.py          notify-send
+  launcher.py        menu entry: .desktop file, settings key `launcher`
   view.py            screen layout: cells and styles (section 14b)
   tui.py             curses loop, keys, colors
   app.py             main loop
@@ -1498,6 +1572,83 @@ COLOR_PAIRS: Mapping[int, tuple[int, int]]
 def style_attributes(*, colors: bool) -> Mapping[Style, tuple[int, int]]: ...   # (color pair, attribute bits)
 ```
 
+### Stage 21 contracts
+
+```python
+# launcher.py
+LAUNCHER_FILE = "controller-layout-swapper.desktop"
+MODULE = "controller_layout_swapper"
+
+def applications_dir(env: Mapping[str, str]) -> Path: ...      # $XDG_DATA_HOME/applications
+
+@dataclass(frozen=True, slots=True)
+class LineBreakInPath:
+    path: Path
+
+def desktop_entry(python: Path) -> str | LineBreakInPath: ...
+
+@dataclass(frozen=True, slots=True)
+class Added:
+    path: Path
+
+@dataclass(frozen=True, slots=True)
+class Updated:
+    path: Path
+
+@dataclass(frozen=True, slots=True)
+class Unchanged:
+    path: Path
+
+@dataclass(frozen=True, slots=True)
+class LauncherOff:
+    pass
+
+@dataclass(frozen=True, slots=True)
+class LauncherFailed:
+    path: Path
+    reason: str
+
+type LauncherResult = Added | Updated | Unchanged | LauncherOff | LauncherFailed
+
+def ensure_launcher(directory: ConfigDir, applications: Path, python: Path) -> LauncherResult: ...
+
+@dataclass(frozen=True, slots=True)
+class Removed:
+    path: Path
+
+@dataclass(frozen=True, slots=True)
+class NotPresent:
+    path: Path
+
+type RemoveResult = Removed | NotPresent | LauncherFailed
+
+def remove_launcher(directory: ConfigDir, applications: Path) -> RemoveResult: ...
+
+# profile_dir.py
+LAUNCHER_KEY = "launcher"
+def read_launcher(directory: ConfigDir) -> bool | SettingsInvalid: ...   # True when missing
+def write_launcher(directory: ConfigDir, enabled: bool) -> SaveError | SettingsInvalid | None: ...
+
+# notify.py
+def message_command(text: str, program: str = NOTIFY_PROGRAM) -> list[str]: ...
+# Notifier gains: def show(self, text: str) -> str | None   (message when it fails)
+
+# virtual_pad.py
+UINPUT_PATH = Path("/dev/uinput")
+
+class UinputAccess(Enum):
+    OK = auto()
+    MISSING = auto()
+    NO_ACCESS = auto()
+
+def uinput_access(path: Path = UINPUT_PATH) -> UinputAccess: ...
+
+# __main__.py
+# Options gains: remove_launcher: bool
+def launcher_notice(result: LauncherResult) -> str | None: ...       # notification summary
+def virtual_pad_error(error: str, access: UinputAccess) -> str: ...  # stderr text without the final newline
+```
+
 ### Stage 19 contracts
 
 ```python
@@ -1807,6 +1958,36 @@ COLOR_PAIRS = {1: cyan, 2: green, 3: yellow, 4: red, 5: black on cyan}   # foreg
 - **AC102** With more lines than rows, the last row shows the swaps that fit and `+<n> more` (`DIM`) for the
   swaps not shown; only `+<n> more` when no swap fits beside it.
 
+### Stage 21: installation and menu entry
+
+- **AC103** The runtime dependency is `evdev-binary>=2.0.0` on x86_64 and `evdev>=2.0.0` on other processors
+  (`platform_machine` markers); `uv.lock` holds both; `scripts/check.sh` passes with `evdev-binary`.
+- **AC104** `desktop_entry` gives the text of section 14c; `Exec` and `TryExec` escape `"`, `` ` ``, `$`, `\`,
+  `%` and spaces as section 14c says; a path with `\n` or `\r` gives `LineBreakInPath`.
+- **AC105** `applications_dir` gives `$XDG_DATA_HOME/applications`, and `$HOME/.local/share/applications`
+  when `XDG_DATA_HOME` is unset or empty.
+- **AC106** `ensure_launcher` gives `Added`, `Updated`, `Unchanged` or `LauncherOff` as section 14c says and
+  creates missing directories; invalid settings, a line break in the path and write errors give
+  `LauncherFailed` and write nothing.
+- **AC107** `read_launcher` gives `True` without the key or without `settings.toml`, the value for a boolean,
+  and `SettingsInvalid` for another type or invalid TOML; `write_launcher` sets the key, keeps other content
+  and comments, and creates the file and its directory.
+- **AC108** `launcher_notice` gives `Added to the application menu: Controller Layout Swapper` for `Added`,
+  `Menu entry not written: <reason>` for `LauncherFailed`, and `None` otherwise; `message_command` and
+  `DesktopNotifier.show` start `notify-send` without `--transient` and the expiry option; `show` returns
+  `<program> not found` when the program is missing.
+- **AC109** `--remove-launcher` sets `launcher = false`, deletes the entry, prints `Menu entry removed:
+  <path>` or `No menu entry: <path>` and exits 0; an error prints `<path>: <reason>` on stderr and exits 2;
+  with `--list-devices` it is a command line error (exit 2).
+- **AC110** `uinput_access` gives `MISSING` for a missing path, `NO_ACCESS` for a path that cannot be opened
+  for reading and writing because of permissions, and `OK` otherwise; `virtual_pad_error` gives the lines of
+  section 13.
+- **AC111** README has an "Installation" section (uv, `uv tool install` from GitHub, `uv tool update-shell`,
+  `uv tool upgrade`, `--remove-launcher` before `uv tool uninstall`), the menu entry and `launcher` setting,
+  the help printed for `/dev/uinput`, and requirements without a C compiler on x86_64.
+- **AC112** The tool started in a pseudo-terminal writes the menu entry of section 14c with its Python into
+  `$XDG_DATA_HOME/applications`.
+
 ## 20. Test list (stage 2)
 
 All unit tests.
@@ -2030,6 +2211,29 @@ nodes by polling with a deadline. They do not write `BTN_MODE`.
 | 150 | main: preparation, start profile, exit statuses | unit | AC75 |
 | 151 | end to end: default profile at start, switch, set default | e2e | AC76 |
 
+## 20n. Test list (stage 21)
+
+| # | Test | Kind | AC |
+|---|---|---|---|
+| 192 | desktop_entry text for a plain path | unit | AC104 |
+| 193 | desktop_entry escapes in Exec and TryExec | unit | AC104 |
+| 194 | desktop_entry with a line break gives LineBreakInPath | unit | AC104 |
+| 195 | applications_dir with XDG_DATA_HOME set, unset, empty | unit | AC105 |
+| 196 | ensure_launcher: Added with new directories, Updated, Unchanged, LauncherOff | unit (tmp_path) | AC106 |
+| 197 | ensure_launcher: invalid settings, line break, write error | unit (tmp_path) | AC106 |
+| 198 | read_launcher and write_launcher | unit (tmp_path) | AC107 |
+| 199 | remove_launcher: Removed, NotPresent, other settings kept, errors | unit (tmp_path) | AC109 |
+| 200 | message_command; DesktopNotifier.show with a missing program | unit | AC108 |
+| 201 | launcher_notice for each result | unit | AC108 |
+| 202 | parse_args --remove-launcher and its conflict; main --remove-launcher exit 0 and 2 | unit | AC109 |
+| 203 | uinput_access: missing path, file without access, file with access | unit (tmp_path) | AC110 |
+| 204 | virtual_pad_error texts for MISSING, NO_ACCESS, OK | unit | AC110 |
+| 205 | end to end: the menu entry is written at start | e2e | AC112 |
+
+Checked outside the tests: the entry passes `desktop-file-validate`; `uv tool install` from GitHub into a
+separate directory gives a working command; the entry in the KDE Plasma menu starts the tool in a terminal
+(by the user).
+
 ## 20m. Test list (stage 19)
 
 | # | Test | Kind | AC |
@@ -2095,7 +2299,7 @@ nodes by polling with a deadline. They do not write `BTN_MODE`.
 | Tool | Use |
 |---|---|
 | `uv` | environment, dependencies, running commands |
-| `evdev` ≥ 2.0 | runtime dependency (ships `py.typed`) |
+| `evdev-binary` ≥ 2.0 on x86_64, `evdev` ≥ 2.0 on other processors | runtime dependency: the same `evdev` module; `evdev-binary` has wheels only (both ship `py.typed`) |
 | `tomlkit` | runtime dependency: profile text edits that keep comments (ships `py.typed`) |
 | `mypy` | strict type check of `src` and `tests` |
 | `ruff` | format and lint |
