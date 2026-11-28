@@ -86,7 +86,7 @@ COMPACT_KEYS = (
     ("space", "switch"),
     ("p", "profiles"),
     ("?", "keys"),
-    ("q", "quit"),
+    ("Q", "quit"),
 )
 EDITOR_KEYS = (
     ("n", "new"),
@@ -172,12 +172,12 @@ def controls(hold_ms: int) -> tuple[ControlRow, ...]:
         KeyRow("o", "on at load on/off"),
         KeyRow("w r", "save/reload profile"),
         KeyRow("p", "profiles"),
-        KeyRow("q", "quit"),
         SectionRow(SHIFT_SECTION),
         KeyRow("z x", "left dead zone - +"),
         KeyRow("c v", "right dead zone - +"),
         KeyRow("w", "save window"),
         KeyRow("u", "update the tool"),
+        KeyRow("q", "quit"),
     )
 
 

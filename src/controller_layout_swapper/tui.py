@@ -121,7 +121,7 @@ _KEYS_ACTIONS: Mapping[int | str, KeyAction] = {
 }
 _LETTER_ACTIONS: Mapping[str, KeyAction] = {
     " ": FlipMaster(),
-    "q": Quit(),
+    "Q": Quit(),
     "s": FlipSpeed(),
     "z": StepSpeed(Stick.LEFT, up=False),
     "x": StepSpeed(Stick.LEFT, up=True),

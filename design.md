@@ -532,7 +532,7 @@ section 14b.
 | `?` | open the key table (box `Keys`) |
 | `U` | open the update prompt (section 14c, "Update from the TUI"); in an installation not made with `uv tool install` the message line shows `Update works only for an installation made with uv tool install` |
 | `W` | open the box `Save window` (section 14d); in a window not opened by `--open-window` the message line shows `Open the tool from the menu to save its window` |
-| `q` | quit |
+| `Q` | quit; `q` does nothing |
 
 Profile list (section 10a), open over the main screen:
 
@@ -693,12 +693,12 @@ Wide layout at 80 × 24:
 ╰──────────────────────────────────────────────╯│ o        on at load on/off   │
 ╭─ Swaps ──────────────────────────────────────╮│ w r      save/reload profile │
 │ 1 ■ Sticks   2 ■ LT / RB   3 □ LB / RT       ││ p        profiles            │
-╰──────────────────────────────────────────────╯│ q        quit                │
-                                                │ ── with Shift ────────────── │
+╰──────────────────────────────────────────────╯│ ── with Shift ────────────── │
                                                 │ z x      left dead zone - +  │
                                                 │ c v      right dead zone - + │
                                                 │ w        save window         │
                                                 │ u        update the tool     │
+                                                │ q        quit                │
                                                 ╰──────────────────────────────╯
 
 
@@ -729,7 +729,7 @@ Compact layout at 48 × 20, master switch off:
 
 
  ✔ Profile saved: /p/one-hand-right.toml
- space switch  p profiles  ? keys  q quit
+ space switch  p profiles  ? keys  Q quit
 ```
 
 Profile list over the wide layout:
@@ -781,7 +781,7 @@ Compact layout, rows from the top:
 | 6–9 | panel `Stick speed`, full width |
 | 10 … | panel `Swaps`, full width, at most `height − 14` content rows |
 | height−2 | message line |
-| height−1 | from column 1: `space switch  p profiles  ? keys  q quit` (keys `KEY`, descriptions `NORMAL`) |
+| height−1 | from column 1: `space switch  p profiles  ? keys  Q quit` (keys `KEY`, descriptions `NORMAL`); `Q` is Shift+q |
 
 Header: with the title, ` Controller Layout Swapper` (`TITLE`) and on the right, ending one cell before the
 edge, `● <name>  <path>` (`●` `ON`, path `DIM`) or `○ waiting for controller` (`DIM`); the right part starts at
@@ -854,12 +854,12 @@ c v      right speed - +
 o        on at load on/off
 w r      save/reload profile
 p        profiles
-q        quit
 ── with Shift ──────────────
 z x      left dead zone - +
 c v      right dead zone - +
 w        save window
 u        update the tool
+q        quit
 ```
 
 While an overlay is open, every cell of the main screen is `DIM` and the overlay is drawn over it in the
@@ -1848,6 +1848,13 @@ COLOR_PAIRS: Mapping[int, tuple[int, int]]
 def style_attributes(*, colors: bool) -> Mapping[Style, tuple[int, int]]: ...   # (color pair, attribute bits)
 ```
 
+### Stage 27 contracts
+
+```python
+# tui.py: "Q" → Quit() on the main screen; "q" maps to nothing
+# view.py: KeyRow("q", "quit") is the last row, below SectionRow("with Shift"); COMPACT_KEYS ends with ("Q", "quit")
+```
+
 ### Stage 26 contracts
 
 ```python
@@ -2671,6 +2678,14 @@ COLOR_PAIRS = {1: cyan, 2: green, 3: yellow, 4: red, 5: black on cyan}   # foreg
 - **AC139** End to end: `e`, `n`, LB, RT, Esc, `w` writes the new swap into the file, and LB on the source pad
   comes out as RT on the virtual pad.
 
+### Stage 27: quit with Shift+q
+
+- **AC150** `Q` (Shift+q) on the main screen quits; `q` does nothing; in overlays `Q` does what other letters
+  do (nothing, or typed into a name).
+- **AC151** The key table has `q  quit` as its last row, below `with Shift`; the compact key line ends with
+  `Q quit`; the size of the key table and the layouts stay (16 rows, 80 × 20, 48 × 20); README lists Shift +
+  `q`.
+
 ### Stage 26: window presets
 
 - **AC140** `read_windows` gives the presets of section 14d in file order with `default_window`, and every
@@ -2926,6 +2941,16 @@ nodes by polling with a deadline. They do not write `BTN_MODE`.
 | 149 | render profile line and overlays | unit | AC74 |
 | 150 | main: preparation, start profile, exit statuses | unit | AC75 |
 | 151 | end to end: default profile at start, switch, set default | e2e | AC76 |
+
+## 20t. Test list (stage 27)
+
+| # | Test | Kind | AC |
+|---|---|---|---|
+| 265 | key_action: `Q` gives Quit on the main screen, `q` gives nothing; `Q` in overlays as other letters | unit | AC150 |
+| 266 | controls() and render: `q  quit` below `with Shift`; the compact key line `Q quit` | unit | AC151 |
+
+Existing tests change with the key: the `CONTROLS` list, the row of the section row in the style tests, the
+compact key line, and the e2e tests quit with `Q`.
 
 ## 20s. Test list (stage 26)
 

@@ -147,7 +147,7 @@ of colors.
 | `?` | show all keys in a box; Esc or `?` closes it |
 | Shift + `w` | save the window as a window preset (see [Window presets](#window-presets)) |
 | Shift + `u` | update the tool (see [Update](#update)) |
-| `q`, Ctrl+C | quit |
+| Shift + `q`, Ctrl+C | quit |
 
 The `Controls` panel and the `?` box list the keys pressed with Shift below the line `with Shift`.
 

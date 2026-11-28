@@ -61,7 +61,7 @@ from controller_layout_swapper.view import Style
         ("1", FlipSwap(0)),
         ("5", FlipSwap(4)),
         ("9", FlipSwap(8)),
-        ("q", Quit()),
+        ("Q", Quit()),
         ("s", FlipSpeed()),
         ("z", StepSpeed(Stick.LEFT, up=False)),
         ("x", StepSpeed(Stick.LEFT, up=True)),
@@ -86,7 +86,7 @@ def test_key_action_maps_main_screen_keys(key: str, action: KeyAction) -> None:
 
 
 @pytest.mark.parametrize(
-    "key", ["0", "a", "Q", "n", "m", "E", "u", "\n", "\x1b", curses.KEY_UP, 410]
+    "key", ["0", "a", "q", "n", "m", "E", "u", "\n", "\x1b", curses.KEY_UP, 410]
 )
 def test_key_action_returns_none_for_other_main_screen_keys(key: int | str) -> None:
     assert key_action(key, None) is None
@@ -187,7 +187,7 @@ def test_key_action_maps_overlay_keys(overlay: Overlay, key: int | str, action: 
     [
         (LIST, " "),
         (LIST, "1"),
-        (LIST, "q"),
+        (LIST, "Q"),
         (LIST, "w"),
         (PROMPT, "y"),
         (PROMPT, "1"),
@@ -195,24 +195,24 @@ def test_key_action_maps_overlay_keys(overlay: Overlay, key: int | str, action: 
         (ENTRY, curses.KEY_UP),
         (DELETE, "x"),
         (DELETE, "\n"),
-        (KEYS, "q"),
+        (KEYS, "Q"),
         (KEYS, " "),
         (KEYS, "p"),
         (KEYS, "\n"),
         (UPDATE, "U"),
         (UPDATE, "Y"),
-        (UPDATE, "q"),
+        (UPDATE, "Q"),
         (UPDATE, "\n"),
         (UPDATE, " "),
         (EDITOR, "1"),
         (EDITOR, " "),
-        (EDITOR, "q"),
+        (EDITOR, "Q"),
         (EDITOR, "w"),
         (EDITOR, "p"),
         (EDITOR, "\n"),
         (PICKER, "n"),
         (PICKER, "e"),
-        (PICKER, "q"),
+        (PICKER, "Q"),
         (PICKER, " "),
         (LABEL, "\t"),
         (LABEL, curses.KEY_UP),

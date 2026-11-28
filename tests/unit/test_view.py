@@ -37,7 +37,7 @@ W, H = 80, 24
 CW, CH = 48, 20
 BLANK = " " * W
 LIST_KEYS = "Enter load  d default  n new  r rename  x delete  Esc close"
-COMPACT_KEYS = " space switch  p profiles  ? keys  q quit"
+COMPACT_KEYS = " space switch  p profiles  ? keys  Q quit"
 CONTROLS = [
     "space    switch on/off",
     "L3+R3    switch, hold 1.0 s",
@@ -49,12 +49,12 @@ CONTROLS = [
     "o        on at load on/off",
     "w r      save/reload profile",
     "p        profiles",
-    "q        quit",
     "── with Shift " + "─" * 14,
     "z x      left dead zone - +",
     "c v      right dead zone - +",
     "w        save window",
     "u        update the tool",
+    "q        quit",
 ]
 BIG_ON = ("▄▀▀▄ █▄ █", "█  █ █▀▄█", "▀▄▄▀ █ ▀█")
 BIG_OFF = ("▄▀▀▄ █▀▀▀ █▀▀▀", "█  █ █▀▀  █▀▀ ", "▀▄▄▀ █    █   ")
@@ -320,12 +320,12 @@ def test_controls_lists_the_shift_keys_below_the_section_row() -> None:
         KeyRow("o", "on at load on/off"),
         KeyRow("w r", "save/reload profile"),
         KeyRow("p", "profiles"),
-        KeyRow("q", "quit"),
         SectionRow("with Shift"),
         KeyRow("z x", "left dead zone - +"),
         KeyRow("c v", "right dead zone - +"),
         KeyRow("w", "save window"),
         KeyRow("u", "update the tool"),
+        KeyRow("q", "quit"),
     )
 
 
@@ -335,10 +335,10 @@ class TestWideLayout:
 
     def test_the_section_row_has_border_lines_and_a_title(self) -> None:
         rows = render(MAIN, W, H)
-        styles = [style_at(rows, 13, column) for column in range(50, 78)]
+        styles = [style_at(rows, 12, column) for column in range(50, 78)]
         assert styles == [Style.BORDER] * 3 + [Style.TITLE] * 10 + [Style.BORDER] * 15
-        assert style_at(rows, 14, 50) is Style.KEY
-        assert style_at(rows, 14, 59) is Style.NORMAL
+        assert style_at(rows, 13, 50) is Style.KEY
+        assert style_at(rows, 13, 59) is Style.NORMAL
 
     def test_the_controls_panel_fits_80_by_20_above_the_message(self) -> None:
         lines = texts(render(MAIN, W, 20))
@@ -593,8 +593,8 @@ class TestKeyTable:
         assert style_of(rows, 3, "space") is Style.KEY
         assert style_of(rows, 3, "switch on/off") is Style.NORMAL
         assert style_of(rows, 20, "Esc") is Style.KEY
-        assert style_at(rows, 14, 26) is Style.BORDER
-        assert style_at(rows, 14, 29) is Style.TITLE
+        assert style_at(rows, 13, 26) is Style.BORDER
+        assert style_at(rows, 13, 29) is Style.TITLE
 
     def test_a_box_in_the_middle_of_the_compact_layout_with_the_hold_time(self) -> None:
         lines = texts(render(replace(MAIN, hold_ms=500, overlay=KeysHelp()), CW, CH))

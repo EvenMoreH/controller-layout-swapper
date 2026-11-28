@@ -303,7 +303,7 @@ def test_tool_maps_input_and_flips_with_space_and_chord(tmp_path: Path, source_p
         finally:
             reader.close()
 
-        terminal.type("q")
+        terminal.type("Q")
         assert process.wait(timeout=STARTUP_S) == 0
         assert virtual_path not in virtual_pad_paths()
 
@@ -336,7 +336,7 @@ def test_reload_key_applies_the_edited_profile_while_the_virtual_pad_stays(
             reader.close()
         assert [path for path in virtual_pad_paths() if path not in existing] == [virtual_path]
 
-        terminal.type("q")
+        terminal.type("Q")
         assert process.wait(timeout=STARTUP_S) == 0
 
 
@@ -360,7 +360,7 @@ def test_save_key_writes_the_on_load_flag_swaps_and_speed_into_the_profile_file(
             enabled=False, left=NEUTRAL_SPEED, right=StickSpeed(0.95, 0.0)
         )
         assert 'name = "E2E"   # kept comment\n' in saved
-        terminal.type("q")
+        terminal.type("Q")
         assert process.wait(timeout=STARTUP_S) == 0
 
 
@@ -397,7 +397,7 @@ def test_the_default_profile_is_loaded_at_start_and_the_list_switches_and_sets_t
         )
         assert written == 'default_profile = "b.toml"\n'
         terminal.type("\x1b")
-        terminal.type("q")
+        terminal.type("Q")
         assert process.wait(timeout=STARTUP_S) == 0
 
 
@@ -448,7 +448,7 @@ def test_the_swap_editor_adds_a_swap_that_the_pad_uses_and_w_writes_it(
         ]
         assert 'name = "E2E"   # kept comment\n' in saved
         assert "enabled = false\n\n" + ADDED_TABLE + "\n[speed]\n" in saved
-        terminal.type("q")
+        terminal.type("Q")
         assert process.wait(timeout=STARTUP_S) == 0
 
 
@@ -507,7 +507,7 @@ def test_the_screen_shows_the_panels_in_colors_and_the_profile_list_box(
         assert (title.data, title.fg, title.bold) == ("C", "cyan", True)
         letter = reader.screen.buffer[3][34]
         assert (letter.data, letter.fg, letter.bg, letter.bold) == ("█", "green", "default", True)
-        line, section = reader.screen.buffer[13][50], reader.screen.buffer[13][53]
+        line, section = reader.screen.buffer[12][50], reader.screen.buffer[12][53]
         assert (line.data, line.fg, line.bold) == ("─", "default", False)
         assert (section.data, section.fg, section.bold) == ("w", "cyan", True)
 
@@ -537,7 +537,7 @@ def test_the_screen_shows_the_panels_in_colors_and_the_profile_list_box(
         ]
         terminal.type("?")
         reader.wait_for(lambda lines: lines[2] == SCREEN_PANELS[1], time.monotonic() + STARTUP_S)
-        terminal.type("q")
+        terminal.type("Q")
         assert process.wait(timeout=STARTUP_S) == 0
 
 
@@ -561,7 +561,7 @@ def test_no_color_draws_with_attributes_only(tmp_path: Path, source_pad: UInput)
             False,
         )
         assert reader.screen.buffer[0][1].fg == "default"
-        terminal.type("q")
+        terminal.type("Q")
         assert process.wait(timeout=STARTUP_S) == 0
 
 
@@ -607,7 +607,7 @@ def test_a_resize_redraws_the_screen_at_the_new_size(tmp_path: Path, source_pad:
             lines[9]
             == "   Terminal too small: 48 \N{MULTIPLICATION SIGN} 19, needs 48 \N{MULTIPLICATION SIGN} 20   "
         )
-        terminal.type("q")
+        terminal.type("Q")
         assert process.wait(timeout=STARTUP_S) == 0
 
 
@@ -617,7 +617,7 @@ def test_the_menu_entry_is_written_at_start(tmp_path: Path, source_pad: UInput) 
     entry = tmp_path / "data" / "applications" / LAUNCHER_FILE
     with running_tool(tmp_path, source_path) as (process, terminal, _, _):
         assert entry.read_text(encoding="utf-8") == desktop_entry(Path(sys.executable))
-        terminal.type("q")
+        terminal.type("Q")
         assert process.wait(timeout=STARTUP_S) == 0
 
 
@@ -643,7 +643,7 @@ def test_with_konsole_the_menu_entry_opens_the_window_presets(
         _,
     ):
         assert entry.read_text(encoding="utf-8") == desktop_entry(Path(sys.executable), ())
-        terminal.type("q")
+        terminal.type("Q")
         assert process.wait(timeout=STARTUP_S) == 0
 
 
@@ -716,7 +716,7 @@ def test_w_and_enter_save_the_window_with_the_estimated_font_size(
         assert entry.read_text(encoding="utf-8") == desktop_entry(
             Path(sys.executable), ("Side screen", "Desk")
         )
-        terminal.type("q")
+        terminal.type("Q")
         assert process.wait(timeout=STARTUP_S) == 0
 
 
@@ -739,7 +739,7 @@ def test_the_update_key_outside_a_uv_tool_install_shows_the_message(
             lambda lines: NOT_UV_TOOL in lines[23], time.monotonic() + STARTUP_S
         )
         assert "Update" not in "".join(lines[:23])
-        terminal.type("q")
+        terminal.type("Q")
         assert process.wait(timeout=STARTUP_S) == 0
 
 
@@ -802,5 +802,5 @@ def test_the_update_key_runs_uv_and_starts_the_installed_copy_again(
         wait_until_grabbed(source_path, deadline)
         ScreenReader(terminal, start=restart).wait_for(connected, deadline)
         assert process.poll() is None
-        terminal.type("q")
+        terminal.type("Q")
         assert process.wait(timeout=STARTUP_S) == 0

@@ -30,6 +30,7 @@
 | 24 | Controls panel with a `with Shift` section, lower case letters; compact layout from 48 × 18 (design.md section 14b, AC125–AC130, section 20q) | done; checked by the user in the installed tool |
 | 25 | Swap editor in the TUI: `e` opens the swap list; new swap, label, delete with a prompt; `w` writes the list (design.md sections 10 and 14, AC131–AC139, section 20r) | done; checked by the user in the installed tool; release `v0.4.0` |
 | 26 | Window presets: `--open-window` starts Konsole with a preset font and size from `settings.toml`; menu entry actions per preset; `W` saves the current window (design.md section 14d, AC140–AC149, section 20s) | done; to be checked by the user in KDE Plasma |
+| 27 | Quit with Shift+q: `Q` quits, `q` does nothing; `q  quit` below `with Shift` (design.md sections 14 and 14b, AC150–AC151, section 20t) | done; to be checked by the user |
 
 ## Handoff (2026-11-28)
 
@@ -45,7 +46,8 @@ State:
   helper over HTTPS). `main` is pushed to both remotes.
 - `uv tool install git+https://github.com/EvenMoreH/controller-layout-swapper.git` into a separate directory
   installs `evdev-binary` without a build and gives a working command.
-- Stage 26 (window presets) is built on `main`, not released; the installed tool is `0.4.0`.
+- Stages 26 (window presets) and 27 (quit with Shift+q) are built on `main`, not released; the installed tool
+  is `0.4.0`.
 - `scripts/check.sh`: format, lint and strict type check clean; 1115 tests pass (unit, integration with a
   uinput test source pad, end to end in a pseudo-terminal read with `pyte`; one end to end test installs a copy
   with `uv tool install --offline` into a temporary directory and runs `U` with a fake `uv`; the window preset
@@ -246,6 +248,10 @@ test lists in design.md section 20 and its stage sections.
   tests at 80 × 20 and 48 × 20 and the row numbers of boxes in the compact layout, the size messages, the
   e2e screen slices and the 48 × 19 resize step; `W` is no longer an unmapped key in `test_tui.py`; the e2e
   tool runs with `PATH` set to an empty directory unless a test sets it. 1115 tests pass.
+- Stage 27: `Q` quits instead of `q`; `q  quit` is the last row of the key table, below `with Shift`; the
+  compact key line ends with `Q quit`. README "Keys". Existing tests changed with the key: `CONTROLS`, the
+  section row in the style tests one row up, the compact key line, the overlay key tests use `Q`, `q` is an
+  unmapped key, and the e2e tests quit with `Q`. 1115 tests pass.
 - tomlkit: a table appended to `[[swaps]]` after a table that ends the file follows it without an empty line,
   so the tool adds one; deleting every `[[swaps]]` table gives `swaps = []` before the other top-level keys.
 
@@ -307,6 +313,7 @@ test lists in design.md section 20 and its stage sections.
 | Q41 | Monitor of the window | not handled by the tool (KWin decides) |
 | Q42 | Default preset when saving | `Default` row in the save window box, Tab flips it |
 | Q43 | Room for `w  save window` in the key table | its own row; minimum 80 × 20 and 48 × 20 |
+| Q44 | Quit key | Shift+q (`Q`); `q` does nothing; Ctrl+C still quits; the compact key line shows `Q quit` |
 
 ## Needs hardware
 
