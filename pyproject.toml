@@ -1,6 +1,6 @@
 [project]
 name = "controller-layout-swapper"
-version = "0.1.0"
+version = "0.2.0"
 description = "Swap gamepad inputs through a virtual Xbox 360 pad, with a switch to turn the swaps on and off mid-game"
 readme = "README.md"
 requires-python = ">=3.12"
