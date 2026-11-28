@@ -26,7 +26,7 @@
 | 20 | Test of stages 14–19 with the real pads | done; no fixes needed |
 | 21 | Installation: `evdev-binary` on x86_64, menu entry that adds itself, `--remove-launcher`, help for `/dev/uinput` errors, README "Installation" (design.md section 14c, AC103–AC112, section 20n) | done; checked in KDE Plasma |
 | 22 | Versions and updates: upper bounds, `--version`, release 0.2.0 with tag and GitHub release, README "Update" and `git` (design.md section 14c, AC113–AC116, section 20o) | done; release `v0.2.0` |
-| 23 | Update key `u` in the TUI: prompt, close, `uv tool upgrade`, start again (Q27) | planned |
+| 23 | Update key `U` in the TUI: prompt, close, `uv tool upgrade`, start again (design.md section 14c, AC117–AC124, section 20p) | in progress |
 | 24 | Swap editor in the TUI: `e` opens the swap list; new swap, label, delete with a prompt | planned |
 
 ## Handoff (2026-11-28)
@@ -204,7 +204,7 @@ test lists in design.md section 20 and its stage sections.
 ## Next
 
 - `uv tool upgrade controller-layout-swapper` on this machine from `ff23b7c` to `v0.2.0` (user).
-- Stage 23: plan of the update key (Q27).
+- Stage 23: build test-first (design.md section 20p).
 - Stage 24: plan of the swap editor (Q26).
 - Steam Input test in SnowRunner with Steam Input on (user); README "Steam" section from its result.
 
@@ -242,9 +242,11 @@ test lists in design.md section 20 and its stage sections.
 | Q24 | Menu entry feedback | desktop notification when added and when writing fails |
 | Q25 | Turning the menu entry off | `--remove-launcher` deletes it and sets `launcher = false` in `settings.toml` |
 | Q26 | Swap editor | key `e`; delete asks first; its own stage (24) |
-| Q27 | Update from the TUI | key `u` with a prompt; the TUI closes, `uv tool upgrade` runs in the terminal, the tool starts again with the same options; its own stage (23) |
+| Q27 | Update from the TUI | key `U` (Shift+u) with a prompt; the TUI closes, `uv tool upgrade` runs in the terminal, Enter starts the tool again with the same options; its own stage (23) |
 | Q28 | Versions | `0.MINOR.PATCH`; first release `0.2.0` with tag `v0.2.0` and a GitHub release |
 | Q29 | Dependency bounds | `evdev-binary` and `evdev` `<3`, `tomlkit` `<1` |
+| Q30 | Room for `U` in the key table | `w` and `r` share a row; layout sizes unchanged |
+| Q31 | After the update | Enter starts the tool again, also after a successful update |
 
 ## Needs hardware
 

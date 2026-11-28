@@ -520,6 +520,7 @@ section 14b.
 | `o` | flip the on-load flag of the active profile (section 10a) |
 | `p` | open the profile list |
 | `?` | open the key table (box `Keys`) |
+| `U` | open the update prompt (section 14c, "Update from the TUI"); in an installation not made with `uv tool install` the message line shows `Update works only for an installation made with uv tool install` |
 | `q` | quit |
 
 Profile list (section 10a), open over the main screen:
@@ -536,7 +537,8 @@ Profile list (section 10a), open over the main screen:
 
 Name entry: typed characters are added, Backspace removes the last one, Enter creates the profile, Esc closes
 the entry. Unsaved prompt: `w` saves and switches, `n` discards and switches, Esc closes the prompt. Delete
-prompt: `y` moves the file to the trash, Esc closes the prompt. Key table: Esc or `?` closes it. While the
+prompt: `y` moves the file to the trash, Esc closes the prompt. Update prompt: `y` updates, `n` and Esc
+close the prompt. Key table: Esc or `?` closes it. While the
 list, the entry, a prompt or the key table is open, other keys do nothing; pad input and the chord work.
 
 Keys are read with `get_wch`: characters (including non-ASCII letters) and key codes. The Escape delay is
@@ -593,14 +595,15 @@ The screen layout is in section 14b. Message line texts:
 `Load failed: <load error message>`, `Default profile: <name>`, `Default failed: <message>`,
 `Profile created: <file name>`, `Create failed: <message>`, `Name is empty`, `Profile renamed: <file name>`,
 `Rename failed: <message>`, `Moved to trash: <file name>`, `Delete failed: <message>`,
-`The active profile cannot be deleted`, `Default profile not set`.
+`The active profile cannot be deleted`, `Default profile not set`,
+`Update works only for an installation made with uv tool install`.
 
 Each message has a tone (`Tone`), which sets its symbol and style on the message line:
 
 | Tone | Messages |
 |---|---|
 | `SUCCESS` (`✔`, green) | `Controller connected`, `Profile reloaded`, `Profile saved`, `Profile loaded`, `Default profile`, `Profile created`, `Profile renamed`, `Moved to trash` |
-| `ERROR` (`✖`, red) | `Controller disconnected` (both), `Cannot open`, `Reload failed`, `Save failed`, `No profile loaded`, `Load failed`, `Default failed`, `Create failed`, `Name is empty`, `Rename failed`, `Delete failed`, `The active profile cannot be deleted`, the start message without a profile, `Profile ON` / `Profile OFF` with a notification error |
+| `ERROR` (`✖`, red) | `Controller disconnected` (both), `Cannot open`, `Reload failed`, `Save failed`, `No profile loaded`, `Load failed`, `Default failed`, `Create failed`, `Name is empty`, `Rename failed`, `Delete failed`, `The active profile cannot be deleted`, `Update works only for an installation made with uv tool install`, the start message without a profile, `Profile ON` / `Profile OFF` with a notification error |
 | `INFO` (no symbol) | the other messages, and no message |
 
 ## 14b. Screen layout
@@ -637,9 +640,9 @@ Wide layout at 80 × 24:
 │ Right  0.60  ███░░░░░░░  dead zone 0.25      ││ Z X      left dead zone - +  │
 ╰──────────────────────────────────────────────╯│ C V      right dead zone - + │
 ╭─ Swaps ──────────────────────────────────────╮│ o        on at load on/off   │
-│ 1 ■ Sticks   2 ■ LT / RB   3 □ LB / RT       ││ w        save profile        │
-╰──────────────────────────────────────────────╯│ r        reload profile      │
-                                                │ p        profiles            │
+│ 1 ■ Sticks   2 ■ LT / RB   3 □ LB / RT       ││ w r      save/reload profile │
+╰──────────────────────────────────────────────╯│ p        profiles            │
+                                                │ U        update the tool     │
                                                 │ q        quit                │
                                                 ╰──────────────────────────────╯
 
@@ -792,9 +795,9 @@ c v      right speed - +
 Z X      left dead zone - +
 C V      right dead zone - +
 o        on at load on/off
-w        save profile
-r        reload profile
+w r      save/reload profile
 p        profiles
+U        update the tool
 q        quit
 ```
 
@@ -808,6 +811,7 @@ the inside cleared.
 | unsaved prompt | title `Unsaved changes` | `<name> has unsaved changes.`; `w  save, then load <target>`; `n  discard, then load <target>`; `Esc  back` |
 | name entry | title `New profile` or `Rename <file>`, width `min(width − 8, 56)` | `Name: <text>█` (`█` `KEY`; a text longer than the field shows its end after `…`); `File: <file name>` (`DIM`); `Enter create  Esc back` or `Enter rename  Esc back` |
 | delete prompt | title `Move to trash` | `<name> (<file>)`; `y  move to the trash`; `Esc  back` |
+| update prompt | title `Update` | `Installed: <version label>`; `Closes the tool, installs the latest`; `version and starts the tool again.`; `The game loses the pad until then.`; `y  update`; `Esc  back` |
 | key table | title `Keys`, width 32 | the key table; a separator `├─…─┤`; `Esc close` |
 
 Prompt boxes are as wide as their longest row + 4, at least 40 and at most `width − 8` cells.
@@ -902,8 +906,8 @@ its path (`~/.local/share/uv/tools/controller-layout-swapper/`), so the menu ent
 `settings.toml` are not part of the tool environment and stay. A running tool keeps the code it started with.
 
 The installed version comes from the package metadata (`importlib.metadata`), the commit from the
-`direct_url.json` file that the installer writes into the package metadata (PEP 610). `--version` prints
-`controller-layout-swapper <version>`, followed by:
+`direct_url.json` file that the installer writes into the package metadata (PEP 610). The version label is
+`<version>`, followed by the suffix below; `--version` prints `controller-layout-swapper <version label>`:
 
 | `direct_url.json` | Suffix |
 |---|---|
@@ -912,6 +916,23 @@ The installed version comes from the package metadata (`importlib.metadata`), th
 | missing, invalid JSON, or neither key | none |
 
 Without installed package metadata (the sources run without an installation) the version is `unknown`.
+
+Update from the TUI (key `U`): available when `sys.prefix` holds `uv-receipt.toml`, the file uv writes into
+the environment of a tool installed with `uv tool install`. The prompt shows the version label (`0.2.0
+(dbd838a)`, section "Versions" below). `y` ends the TUI with an update request; then, after the clean-up of a
+quit (engine release, physical pad closed, virtual pad removed, notifier closed), the terminal shows:
+
+1. `Updating with uv tool upgrade controller-layout-swapper`, then the output of
+   `<uv> tool upgrade controller-layout-swapper`, run in the terminal.
+2. `uv tool upgrade ended with status <n>` when its exit status is not 0 (130 after Ctrl+C);
+   `uv not found in PATH, $XDG_BIN_HOME, ~/.local/bin or ~/.cargo/bin` when no `uv` is found.
+3. `Press Enter to start the tool again.` Enter or the end of input replaces the process with
+   `<sys.executable> -m controller_layout_swapper <the same arguments>` (`os.execv`); Ctrl+C ends the tool
+   with exit status 0. When the replacement fails: `Cannot start the tool again: <error>`, exit status 1.
+
+`uv` is the first executable file of: `uv` on `PATH`, `$XDG_BIN_HOME/uv`, `$HOME/.local/bin/uv`,
+`$HOME/.cargo/bin/uv`. A tool started from the menu may run without `~/.local/bin` on `PATH`. The first update
+to a version with this key is made with the command.
 
 Versions are `0.MINOR.PATCH`: MINOR for new behavior, PATCH for fixes only. Each release has the tag
 `v<version>` on both remotes and a GitHub release with the changes (section 21, "Releases").
@@ -990,6 +1011,7 @@ src/controller_layout_swapper/
   notify.py          notify-send
   launcher.py        menu entry: .desktop file, settings key `launcher`
   version.py         installed version and commit (`--version`)
+  update.py          update from the TUI: uv lookup, uv tool upgrade, start again
   view.py            screen layout: cells and styles (section 14b)
   tui.py             curses loop, keys, colors
   app.py             main loop
@@ -1599,6 +1621,42 @@ COLOR_PAIRS: Mapping[int, tuple[int, int]]
 def style_attributes(*, colors: bool) -> Mapping[Style, tuple[int, int]]: ...   # (color pair, attribute bits)
 ```
 
+### Stage 23 contracts
+
+```python
+# update.py
+RECEIPT_FILE = "uv-receipt.toml"
+def is_uv_tool(prefix: Path) -> bool: ...
+def find_uv(env: Mapping[str, str]) -> Path | None: ...
+def upgrade_command(uv: Path) -> list[str]: ...                          # [uv, "tool", "upgrade", DIST_NAME]
+def restart_command(python: str, argv: Sequence[str]) -> list[str]: ...  # [python, "-m", MODULE, *argv]
+
+class UpdateIO(Protocol):
+    def run(self, command: Sequence[str]) -> int: ...       # exit status; 130 after Ctrl+C
+    def say(self, line: str) -> None: ...
+    def wait(self) -> bool: ...                             # True: Enter or end of input; False: Ctrl+C
+    def replace(self, command: Sequence[str]) -> OSError: ...   # os.execv; returns only its error
+
+def update_and_restart(env: Mapping[str, str], python: str, argv: Sequence[str], io: UpdateIO) -> int: ...
+class TerminalIO: ...                                       # UpdateIO on the terminal
+
+# version.py
+def version_label(version: str, direct_url: str | None) -> str: ...   # "0.2.0 (dbd838a)"
+def installed_label(name: str = DIST_NAME) -> str: ...
+# version_text and installed_version prepend DIST_NAME to the label
+
+# app.py
+class RequestUpdate: ...      # MainAction (U)
+class ConfirmUpdate: ...      # OverlayAction (y in the update prompt)
+@dataclass(frozen=True, slots=True)
+class UpdatePrompt:           # Overlay
+    version: str
+# Session(..., update_version: str | None)   None: not an installation made with uv tool install
+# Session.update_requested: bool
+
+# view.py: controls() rows "w r  save/reload profile" and "U  update the tool" replace "w" and "r"
+```
+
 ### Stage 22 contracts
 
 ```python
@@ -2045,6 +2103,28 @@ COLOR_PAIRS = {1: cyan, 2: green, 3: yellow, 4: red, 5: black on cyan}   # foreg
 - **AC116** README lists `git` in the requirements and has an "Update" section (the command, closing the tool
   first, what stays) and `--version`.
 
+### Stage 23: update from the TUI
+
+- **AC117** `U` on the main screen opens the update prompt with the version label when the session has an
+  update version; without one it shows `Update works only for an installation made with uv tool install`
+  (`ERROR`) and opens nothing; `main` gives the session `installed_label()` when `is_uv_tool(sys.prefix)`.
+- **AC118** In the update prompt `y` requests the update and quits; `n` and Esc close the prompt; other keys
+  do nothing; pad input and the chord work.
+- **AC119** After the TUI ends with an update request, `main` does the clean-up of a quit and returns the
+  status of `update_and_restart`: the lines and the commands of section 14c, in that order.
+- **AC120** `find_uv` takes the first executable file of section 14c; a missing or not executable file is
+  skipped; none gives `None`.
+- **AC121** `update_and_restart` prints the status line for a status other than 0, the `uv not found` line
+  without `uv`, starts again after Enter or the end of input in every case, ends with 0 after Ctrl+C, and ends
+  with 1 and the error line when the replacement fails.
+- **AC122** The key table has `w r  save/reload profile` and `U  update the tool` in place of the `w` and `r`
+  rows; the layout sizes stay 80 × 18 and 48 × 17; README lists `U`.
+- **AC123** `version_label` gives `<version>` with the suffix of section 14c; `version_text` is
+  `controller-layout-swapper <label>`.
+- **AC124** End to end: in the development environment `U` shows the message; a copy installed with
+  `uv tool install --offline` into a temporary directory, with a fake `uv` first on `PATH`, runs `U`, `y`,
+  shows the fake output and the prompt, and after Enter shows the screen again with a new virtual pad.
+
 ## 20. Test list (stage 2)
 
 All unit tests.
@@ -2267,6 +2347,23 @@ nodes by polling with a deadline. They do not write `BTN_MODE`.
 | 149 | render profile line and overlays | unit | AC74 |
 | 150 | main: preparation, start profile, exit statuses | unit | AC75 |
 | 151 | end to end: default profile at start, switch, set default | e2e | AC76 |
+
+## 20p. Test list (stage 23)
+
+| # | Test | Kind | AC |
+|---|---|---|---|
+| 210 | is_uv_tool with and without uv-receipt.toml | unit (tmp_path) | AC117 |
+| 211 | find_uv: PATH, XDG_BIN_HOME, ~/.local/bin, ~/.cargo/bin, a file that is not executable, none | unit (tmp_path) | AC120 |
+| 212 | upgrade_command and restart_command | unit | AC119 |
+| 213 | update_and_restart: status 0, status 1, no uv, end of input, Ctrl+C, failed replacement | unit (fake UpdateIO) | AC119, AC121 |
+| 214 | version_label and version_text | unit | AC123 |
+| 215 | session: U opens the prompt with the version; y requests the update and quits; n and Esc close | unit | AC117, AC118 |
+| 216 | session: U without an update version shows the message; the prompt blocks other keys; pad input works | unit | AC117, AC118 |
+| 217 | key_action: U on the main screen; y, n, Esc in the update prompt | unit | AC118 |
+| 218 | render: update prompt box in both layouts | unit | AC117 |
+| 219 | key table rows; Keys box fits 48 × 17 | unit | AC122 |
+| 220 | end to end: U in the development environment shows the message | e2e | AC124 |
+| 221 | end to end: installed copy, fake uv, U, y, Enter, screen again with a new virtual pad | e2e | AC124 |
 
 ## 20o. Test list (stage 22)
 
