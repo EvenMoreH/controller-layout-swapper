@@ -49,6 +49,7 @@ from controller_layout_swapper.profile_dir import (
     trash_dir,
 )
 from controller_layout_swapper.tui import run
+from controller_layout_swapper.version import installed_version
 from controller_layout_swapper.virtual_pad import UinputAccess, VirtualPad, uinput_access
 
 EXIT_OK = 0
@@ -102,6 +103,7 @@ def parse_args(argv: Sequence[str]) -> Options:
         action="store_true",
         help="remove the menu entry, keep it from being added again, and exit",
     )
+    parser.add_argument("--version", action="version", version=installed_version())
     values: dict[str, object] = vars(parser.parse_args(argv))
     profile = values["profile"]
     device = values["device"]

@@ -9,6 +9,7 @@ using the default layout.
 
 - Linux with evdev and uinput
 - [uv](https://docs.astral.sh/uv/); it installs Python 3.12 or newer when the system has none
+- `git`, for installing and updating from the repository
 - x86_64: glibc 2.34 or newer (for example Ubuntu 22.04, Debian 12, Fedora 35 and later) or musl 1.2 or
   newer. Other processors: a C compiler and the kernel headers, to build `evdev`
 - Read access to the controller's `/dev/input/event*` node and read/write access to `/dev/uinput` (see
@@ -42,10 +43,27 @@ From then on the tool also starts from the menu.
 
 | Task | Command |
 |---|---|
-| update | `uv tool upgrade controller-layout-swapper` |
+| update | `uv tool upgrade controller-layout-swapper` (see [Update](#update)) |
+| installed version | `controller-layout-swapper --version` |
 | uninstall | `controller-layout-swapper --remove-launcher`, then `uv tool uninstall controller-layout-swapper` |
 
 In a copy of the repository, `uv run controller-layout-swapper` starts the tool without installing it.
+
+### Update
+
+Quit the tool (`q`), then run:
+
+```sh
+uv tool upgrade controller-layout-swapper
+```
+
+It installs the latest version from the repository, or prints `Nothing to upgrade` when the installed one is
+the latest. Profiles, `settings.toml` and the menu entry stay. A tool that runs during the update keeps the
+version it started with until it is started again.
+
+`controller-layout-swapper --version` prints the version and the commit it was installed from, for example
+`controller-layout-swapper 0.2.0 (d3473b8)`. Each version has a release with its changes on
+[GitHub](https://github.com/EvenMoreH/controller-layout-swapper/releases).
 
 ## Usage
 
@@ -53,6 +71,7 @@ In a copy of the repository, `uv run controller-layout-swapper` starts the tool 
 controller-layout-swapper [--profile PATH] [--device PATH | --name TEXT] [--no-notify]
 controller-layout-swapper --list-devices [--name TEXT]
 controller-layout-swapper --remove-launcher
+controller-layout-swapper --version
 ```
 
 | Option | Effect |
@@ -63,6 +82,7 @@ controller-layout-swapper --remove-launcher
 | `--list-devices` | print the connected pads (`<path>  <vendor>:<product>  <name>`) and exit; with `--name`, only the matching ones |
 | `--no-notify` | no desktop notifications |
 | `--remove-launcher` | delete the menu entry, keep the tool from adding it again, and exit (see [Menu entry](#menu-entry)) |
+| `--version` | print the version and the commit it was installed from, and exit |
 
 The tool needs a terminal: without one on standard input and output it exits with status 2.
 
@@ -74,9 +94,9 @@ The tool grabs the physical pad, so only the tool receives its input, and create
 stays and the tool reconnects when the controller is back. Buttons and sticks held at the moment the
 controller connects reach the game at once.
 
-Exit status: 0 after quitting, `--list-devices` and `--remove-launcher`; 1 when the virtual pad cannot be
-created; 2 for a `--profile` load error, a profile directory that cannot be created or written, an invalid
-command line, no terminal, or a `--remove-launcher` error.
+Exit status: 0 after quitting, `--list-devices`, `--remove-launcher` and `--version`; 1 when the virtual pad
+cannot be created; 2 for a `--profile` load error, a profile directory that cannot be created or written, an
+invalid command line, no terminal, or a `--remove-launcher` error.
 
 ### Screen
 

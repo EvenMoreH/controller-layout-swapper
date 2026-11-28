@@ -24,6 +24,7 @@ from controller_layout_swapper.launcher import (
 )
 from controller_layout_swapper.profile import DEFAULT_PROFILE_TEXT, Profile, parse_profile
 from controller_layout_swapper.profile_dir import ConfigDir, read_default, read_launcher
+from controller_layout_swapper.version import installed_version
 from controller_layout_swapper.virtual_pad import UinputAccess
 
 from .fakes import RecordingNotifier
@@ -329,3 +330,10 @@ RULE = (
 )
 def test_virtual_pad_error(access: UinputAccess, text: str) -> None:
     assert virtual_pad_error("boom", access) == text
+
+
+def test_parse_args_prints_the_version_and_exits_0(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as raised:
+        parse_args(["--version"])
+    assert raised.value.code == 0
+    assert capsys.readouterr() == (f"{installed_version()}\n", "")

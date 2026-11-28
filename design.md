@@ -911,6 +911,8 @@ The installed version comes from the package metadata (`importlib.metadata`), th
 | `dir_info.editable = true` (`uv run` in a copy of the repository) | ` (editable)` |
 | missing, invalid JSON, or neither key | none |
 
+Without installed package metadata (the sources run without an installation) the version is `unknown`.
+
 Versions are `0.MINOR.PATCH`: MINOR for new behavior, PATCH for fixes only. Each release has the tag
 `v<version>` on both remotes and a GitHub release with the changes (section 21, "Releases").
 
@@ -1603,7 +1605,7 @@ def style_attributes(*, colors: bool) -> Mapping[Style, tuple[int, int]]: ...   
 # version.py
 DIST_NAME = "controller-layout-swapper"
 def version_text(version: str, direct_url: str | None) -> str: ...   # direct_url: text of direct_url.json
-def installed_version() -> str: ...                                    # version_text of the installed package
+def installed_version(name: str = DIST_NAME) -> str: ...               # version_text of the installed package
 
 # __main__.py: parse_args gains --version (argparse "version" action with installed_version())
 ```
@@ -2272,7 +2274,7 @@ nodes by polling with a deadline. They do not write `BTN_MODE`.
 |---|---|---|---|
 | 206 | version_text with a commit, an editable install, no file | unit | AC114 |
 | 207 | version_text with invalid JSON, JSON that is not an object, keys of other types | unit | AC114 |
-| 208 | installed_version in the development environment: version of the package metadata, `(editable)` | unit | AC114 |
+| 208 | installed_version: development install with `(editable)`; a package that is not installed gives `unknown` | unit | AC114 |
 | 209 | parse_args --version prints the version and exits 0 | unit | AC114 |
 
 Checked outside the tests: `uv lock` after the bounds; `uv tool install` of `v0.2.0` from GitHub into a
