@@ -31,7 +31,12 @@
 
 State:
 
-- Stage 21 is committed on `origin/main`.
+- Stage 21 is committed on `origin/main` and `github/main`.
+- Remote `github` is `https://github.com/EvenMoreH/controller-layout-swapper.git` (public; `gh` credential
+  helper over HTTPS). `main` is pushed to both remotes.
+- `uv tool install git+https://github.com/EvenMoreH/controller-layout-swapper.git` into a separate directory
+  installs `evdev-binary` without a build and gives a working command; `uv tool upgrade` then reports
+  `Nothing to upgrade`. An upgrade to a later commit is not checked yet.
 - `scripts/check.sh`: format, lint and strict type check clean; 705 tests pass (unit, integration with a uinput
   test source pad, end to end in a pseudo-terminal read with `pyte`).
 - Stages 14–19 work with the real pads (stage 20).
@@ -57,7 +62,6 @@ Facts for stages 21 and 22:
   Python 3.14.10 before stage 21 (650 tests).
 - `desktop-file-validate` accepts the entry for a plain path and for a path with a space, `"`, `$`, `` ` ``,
   `\`, `%` and non-ASCII letters.
-- `https://github.com/EvenMoreH/controller-layout-swapper.git` exists, is public and empty.
 - `/dev/uinput` on this machine has the udev property `DEVNAME=/dev/uinput` and the tags `seat`, `uaccess`.
 - Windows: `evdev`, uinput, `select` on standard input, `curses`, `notify-send` and the XDG paths are Linux or
   Unix only. `controls`, `engine`, `events`, `normalize`, `profile`, `profile_edit` and `speed` hold no Linux
@@ -192,8 +196,6 @@ test lists in design.md section 20 and its stage sections.
 ## Next
 
 - Menu entry check in KDE Plasma (checklist in "Handoff"), then fixes from its results.
-- After stage 21: remote `github` (`https://github.com/EvenMoreH/controller-layout-swapper.git`), push of
-  `main` with the full history, `uv tool install` from GitHub into a separate directory.
 - Stage 22: plan of the swap editor (Q26).
 - Steam Input test in SnowRunner with Steam Input on (user); README "Steam" section from its result.
 
