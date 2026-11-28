@@ -258,6 +258,9 @@ history) with summary `Added to the application menu: Controller Layout Swapper`
 `Menu entry not written: <path>: <reason>` when writing it failed. An updated entry shows no notification. When
 `notify-send` is not installed, nothing is shown.
 
+`--open-window` has no terminal: its errors (section 14d) are shown with the same command, unless
+`--no-notify` is given.
+
 ## 10. Profile file
 
 Location: `profiles/*.toml` in the configuration directory (section 10a), or the path given with
@@ -382,7 +385,7 @@ Files in the configuration directory `$XDG_CONFIG_HOME/controller-layout-swapper
 | Path | Content |
 |---|---|
 | `profiles/*.toml` | profiles (section 10), one file per profile |
-| `settings.toml` | `default_profile = "<file name in profiles/>"`; `launcher = true` or `false` (section 14c); other keys are kept and not read |
+| `settings.toml` | `default_profile = "<file name in profiles/>"`; `launcher = true` or `false` (section 14c); `default_window` and the `windows` tables (section 14d); other keys are kept and not read |
 
 A profile is identified by its file name. The profile list shows the `*.toml` files of `profiles/` sorted by
 file name, each with the `name` key of the file; names that start with `.` are not listed. A file with a load error is listed with the error and cannot
@@ -528,6 +531,7 @@ section 14b.
 | `p` | open the profile list |
 | `?` | open the key table (box `Keys`) |
 | `U` | open the update prompt (section 14c, "Update from the TUI"); in an installation not made with `uv tool install` the message line shows `Update works only for an installation made with uv tool install` |
+| `W` | open the box `Save window` (section 14d); in a window not opened by `--open-window` the message line shows `Open the tool from the menu to save its window` |
 | `q` | quit |
 
 Profile list (section 10a), open over the main screen:
@@ -577,7 +581,7 @@ shows while the list differs from the file. A rename does not change the engine.
 Name entry: typed characters are added, Backspace removes the last one, Enter creates the profile, Esc closes
 the entry. Unsaved prompt: `w` saves and switches, `n` discards and switches, Esc closes the prompt. Delete
 prompt: `y` moves the file to the trash, Esc closes the prompt. Update prompt: `y` updates, `n` and Esc
-close the prompt. Key table: Esc or `?` closes it. While the
+close the prompt. Save window box: section 14d. Key table: Esc or `?` closes it. While the
 list, the entry, a prompt or the key table is open, other keys do nothing; pad input and the chord work.
 
 Keys are read with `get_wch`: characters (including non-ASCII letters) and key codes. The Escape delay is
@@ -597,6 +601,7 @@ removes the virtual pad. Exit status 0.
 controller-layout-swapper [--profile PATH] [--device PATH | --name TEXT] [--no-notify]
 controller-layout-swapper --list-devices [--name TEXT]
 controller-layout-swapper --remove-launcher
+controller-layout-swapper --open-window [NAME] [--profile PATH] [--device PATH | --name TEXT] [--no-notify]
 controller-layout-swapper --version
 python -m controller_layout_swapper [same options]
 ```
@@ -609,15 +614,20 @@ python -m controller_layout_swapper [same options]
 | `--list-devices` | print the candidates (section 12) and exit |
 | `--no-notify` | no desktop notifications |
 | `--remove-launcher` | remove the menu entry, set `launcher = false` (section 14c) and exit |
+| `--open-window [NAME]` | open Konsole with window preset `NAME`, or the default preset, and the tool in it (section 14d) |
+| `--window NAME`, `--window-font FAMILY,SIZE` | set by `--open-window` for the tool in the window: the preset name and the font it was opened with (section 14d); not listed by `--help` |
 | `--version` | print the version (section 14c) and exit |
 
 `--device` with `--name`, `--device` with `--list-devices`, `--remove-launcher` with `--list-devices`, and an empty `--name` are
-command line errors. Other options have no effect with `--remove-launcher`.
+command line errors. Other options have no effect with `--remove-launcher`. `--open-window` with `--list-devices`,
+`--remove-launcher`, `--window` or `--window-font`; `--window` without `--window-font` or the other way round; a
+`--window-font` value that is not `<family>,<size>` with a family of section 14d and a size from 4 to 100: command
+line errors.
 
 | Exit status | Cause |
 |---|---|
 | 0 | quit by key or signal; `--list-devices`; `--remove-launcher`; `--version` |
-| 1 | the virtual pad cannot be created (message on stderr, for example missing access to `/dev/uinput`) |
+| 1 | the virtual pad cannot be created (message on stderr, for example missing access to `/dev/uinput`); `--open-window` cannot start Konsole (section 14d) |
 | 2 | `--profile` load error, the profile directory cannot be prepared, invalid command line, standard input or output is not a terminal, or a `--remove-launcher` error |
 
 Without a terminal on standard input and output, the tool prints
@@ -637,14 +647,15 @@ The screen layout is in section 14b. Message line texts:
 `The active profile cannot be deleted`, `Default profile not set`,
 `Update works only for an installation made with uv tool install`, `Swap added: <label>`,
 `Swap renamed: <label>`, `Swap deleted: <label>`, `At most 9 swaps`, `Label is empty`,
-`Label already used: <label>`.
+`Label already used: <label>`, `Window saved: <name>`, `Save window failed: <message>`,
+`At most 9 window presets`, `Open the tool from the menu to save its window`.
 
 Each message has a tone (`Tone`), which sets its symbol and style on the message line:
 
 | Tone | Messages |
 |---|---|
-| `SUCCESS` (`✔`, green) | `Controller connected`, `Profile reloaded`, `Profile saved`, `Profile loaded`, `Default profile`, `Profile created`, `Profile renamed`, `Moved to trash`, `Swap added`, `Swap renamed`, `Swap deleted` |
-| `ERROR` (`✖`, red) | `Controller disconnected` (both), `Cannot open`, `Reload failed`, `Save failed`, `No profile loaded`, `Load failed`, `Default failed`, `Create failed`, `Name is empty`, `Rename failed`, `Delete failed`, `The active profile cannot be deleted`, `Update works only for an installation made with uv tool install`, `At most 9 swaps`, `Label is empty`, `Label already used`, the start message without a profile, `Profile ON` / `Profile OFF` with a notification error |
+| `SUCCESS` (`✔`, green) | `Controller connected`, `Profile reloaded`, `Profile saved`, `Profile loaded`, `Default profile`, `Profile created`, `Profile renamed`, `Moved to trash`, `Swap added`, `Swap renamed`, `Swap deleted`, `Window saved` |
+| `ERROR` (`✖`, red) | `Controller disconnected` (both), `Cannot open`, `Reload failed`, `Save failed`, `No profile loaded`, `Load failed`, `Default failed`, `Create failed`, `Name is empty`, `Rename failed`, `Delete failed`, `The active profile cannot be deleted`, `Update works only for an installation made with uv tool install`, `At most 9 swaps`, `Label is empty`, `Label already used`, `Save window failed`, `At most 9 window presets`, `Open the tool from the menu to save its window`, the start message without a profile, `Profile ON` / `Profile OFF` with a notification error |
 | `INFO` (no symbol) | the other messages, and no message |
 
 ## 14b. Screen layout
@@ -660,9 +671,9 @@ character turns the other half into a space.
 
 | Terminal | Layout |
 |---|---|
-| at least 80 × 19 | wide: panels in a left column, the key table in a right column |
-| at least 48 × 19, not wide | compact: panels without the key table, one key line, `?` opens the key table |
-| smaller | empty except `Terminal too small: <w> × <h>, needs 48 × 19` in the middle row, centered (`WARN`) |
+| at least 80 × 20 | wide: panels in a left column, the key table in a right column |
+| at least 48 × 20, not wide | compact: panels without the key table, one key line, `?` opens the key table |
+| smaller | empty except `Terminal too small: <w> × <h>, needs 48 × 20` in the middle row, centered (`WARN`) |
 
 The sizes do not depend on the profile, so loading a profile does not change the layout. The swaps take the
 rows they need up to the message line; swaps that do not fit are counted on the last row (below).
@@ -686,9 +697,9 @@ Wide layout at 80 × 24:
                                                 │ ── with Shift ────────────── │
                                                 │ z x      left dead zone - +  │
                                                 │ c v      right dead zone - + │
+                                                │ w        save window         │
                                                 │ u        update the tool     │
                                                 ╰──────────────────────────────╯
-
 
 
 
@@ -696,7 +707,7 @@ Wide layout at 80 × 24:
  ✔ Profile saved: /p/one-hand-right.toml
 ```
 
-Compact layout at 48 × 19, master switch off:
+Compact layout at 48 × 20, master switch off:
 
 ```
  ● 8BitDo Ultimate 2C Wire…  /dev/input/event28
@@ -712,6 +723,7 @@ Compact layout at 48 × 19, master switch off:
 ╭─ Swaps ──────────────────────── not applied ─╮
 │ 1 ■ Sticks   2 ■ LT / RB   3 □ LB / RT       │
 ╰──────────────────────────────────────────────╯
+
 
 
 
@@ -757,7 +769,7 @@ Wide layout, rows from the top (L = `width − 32`, the left column width):
 | 1–5 | panel `Profile`, columns 0 … L−19, 3 content rows; panel `Switch`, columns L−18 … L−1 |
 | 6–9 | panel `Stick speed`, columns 0 … L−1, 2 content rows |
 | 10 … | panel `Swaps`, columns 0 … L−1, at most `height − 13` content rows |
-| 1–17 | panel `Controls`, columns L … width−1, the key table (15 rows) |
+| 1–18 | panel `Controls`, columns L … width−1, the key table (16 rows) |
 | height−1 | message line |
 
 Compact layout, rows from the top:
@@ -846,6 +858,7 @@ q        quit
 ── with Shift ──────────────
 z x      left dead zone - +
 c v      right dead zone - +
+w        save window
 u        update the tool
 ```
 
@@ -865,6 +878,7 @@ the inside cleared.
 | control list | title `New swap: first control` or `New swap: <name> with`, width `min(width − 8, 40)` | one row per visible control; a separator `├─…─┤` (with ` <first>–<last> of <n> ` at its right end when not all are visible); `Enter choose  Esc back` |
 | label entry | title `Rename swap`, width `min(width − 8, 56)` | `Label: <text>█` (as the name entry); `Enter rename  Esc back` |
 | swap delete prompt | title `Delete swap` | `<label> (<pair>)`; `y  delete`; `Esc  back` |
+| save window box | title `Save window`, width `min(width − 8, 56)` | `Name: <text>█` (as the name entry); `Font: <family> <size>` with `↑↓` right-aligned (`KEY`), the family shortened with `…`; `Size: <columns> × <rows>`; `Default: yes` or `Default: no` with `Tab` right-aligned (`KEY`); a separator `├─…─┤`; `Enter save  Esc back` |
 
 Prompt boxes are as wide as their longest row + 4, at least 40 and at most `width − 8` cells.
 
@@ -934,6 +948,34 @@ Terminal=true
 Categories=Game;
 ```
 
+With `konsole` on `PATH` (`shutil.which`) the entry opens the tool in a Konsole window of its own (section
+14d), and lists the window presets as actions (the menu shows them when the entry is right-clicked):
+
+```
+[Desktop Entry]
+Type=Application
+Name=Controller Layout Swapper
+Comment=Swap gamepad inputs through a virtual Xbox 360 pad
+Icon=input-gaming
+TryExec=<python>
+Exec="<python>" -m controller_layout_swapper --open-window
+Terminal=false
+Categories=Game;
+Actions=window-1;window-2;
+
+[Desktop Action window-1]
+Name=<name of preset 1>
+Exec="<python>" -m controller_layout_swapper --open-window "<name of preset 1>"
+
+[Desktop Action window-2]
+Name=<name of preset 2>
+Exec="<python>" -m controller_layout_swapper --open-window "<name of preset 2>"
+```
+
+One action per preset of `settings.toml`, in file order; without presets the `Actions` line and the action
+groups are left out. A preset name in `Exec` is quoted as the path; in `Name` every `\` is doubled. An error in
+`default_window` or the `windows` tables gives `LauncherFailed` with the settings error, and nothing is written.
+
 `<python>` is `sys.executable` of the running tool; with an empty `sys.executable` no entry is written. In
 `Exec` the path is quoted: `"`, `` ` ``, `$` and `\` get a `\` before them, then every `\` is doubled (string
 escape) and `%` becomes `%%`. In `TryExec` every `\` is doubled. A path with a control character (below U+0020, or
@@ -1000,6 +1042,122 @@ to a version with this key is made with the command.
 
 Versions are `0.MINOR.PATCH`: MINOR for new behavior, PATCH for fixes only. Each release has the tag
 `v<version>` on both remotes and a GitHub release with the changes (section 21, "Releases").
+
+## 14d. Window presets
+
+A window preset is a Konsole window for the tool with a font and a size in cells. `--open-window` starts
+Konsole with the preset and the tool in it; the menu entry runs it (section 14c). Only Konsole is supported.
+
+Presets in `settings.toml`:
+
+```toml
+default_window = "Side screen"
+
+[windows."Side screen"]
+font = "Hack"
+font_size = 13
+columns = 93
+rows = 27
+```
+
+| Key | Value |
+|---|---|
+| `windows` | table of presets, at most 9; a name has 1–40 characters, no control characters and no space at either end |
+| `font` | optional: the font family (not empty, no `,`, no control characters); without it, the family of the default font (below) |
+| `font_size` | integer from 4 to 100 (points) |
+| `columns` | integer from 48 to 1000 |
+| `rows` | integer from 20 to 1000 |
+| other keys of a preset | kept, not read |
+| `default_window` | optional: the name of a preset |
+
+Settings errors (`SettingsInvalid`, section 10a): `windows: expected table`, `windows: at most 9`,
+`windows: invalid name "<name>"`, `windows."<name>": expected table`, `windows."<name>".<key>: missing`,
+`windows."<name>".<key>: expected integer from <low> to <high>`, `windows."<name>".font: expected font family`,
+`default_window: expected string`, `default_window: no window "<name>"`.
+
+Default preset: the preset that `default_window` names; without the key, the first preset of the file; without
+presets, the built-in preset `Default` with the default font (family and size), 100 × 30 cells.
+
+Default font, the first that gives a family and a size from 4 to 100:
+
+1. `Font` in `[Appearance]` of the default Konsole profile: the file that `DefaultProfile` in `[Desktop Entry]`
+   of `$XDG_CONFIG_HOME/konsolerc` names, in `$XDG_DATA_HOME/konsole/`;
+2. `fixed` in `[General]` of `$XDG_CONFIG_HOME/kdeglobals`;
+3. `Hack`, 10: the fixed font of KDE Plasma when `fixed` is unset.
+
+A font value is Qt font text, `<family>,<size>,…`; the size is rounded to a whole number (half up).
+
+### Opening a window
+
+`--open-window [NAME]` (no terminal needed):
+
+1. Reads the presets. With `NAME`, the preset of that name; without it, or with an empty `NAME`, the default
+   preset.
+2. Creates `$XDG_STATE_HOME/controller-layout-swapper/konsole/` (`$HOME/.local/state/...` when
+   `XDG_STATE_HOME` is unset or empty), the Konsole state directory of the tool. In its `konsolestaterc` the
+   keys of the `[MainWindow]` group whose names end in ` Width`, ` Height`, ` XPosition` or ` YPosition`, or
+   start with `Window-Maximized`, are removed (the window size and place Konsole remembers); other lines stay.
+3. Replaces itself (`os.execvpe`) with Konsole, `XDG_STATE_HOME` set to that directory:
+
+```
+konsole --separate -qwindowtitle "Controller Layout Swapper" -qwindowicon input-gaming
+        -p "Font=<family>,<size>" -p TerminalColumns=<columns> -p TerminalRows=<rows>
+        -e env <user state> <python> -m controller_layout_swapper
+           --window <name> --window-font "<family>,<size>" [--profile PATH] [--device PATH | --name TEXT] [--no-notify]
+```
+
+`<user state>` is `-u XDG_STATE_HOME` when the variable was unset, `XDG_STATE_HOME=<value>` otherwise: the tool
+and the programs it starts see the value of the user. `--profile`, `--device`, `--name` and `--no-notify` are
+passed on as given.
+
+| Case | Notification (section 9) | Then |
+|---|---|---|
+| settings error | `<path>: <reason>` | opens the built-in preset |
+| `NAME` is no preset | `Window preset not found: <name>` | opens the default preset |
+| no `konsole` on `PATH` | `Konsole not found` | exit status 1 |
+| `os.execvpe` fails | `Cannot start Konsole: <error>` | exit status 1 |
+
+Konsole facts (Konsole 26.08.3, KDE Plasma on Wayland):
+
+- Without `--separate` a running Konsole process opens the window, with its own environment and state.
+- `TerminalColumns` and `TerminalRows` apply only when `konsolestaterc` holds no window size; Konsole writes the
+  size there when the window closes. The state directory of the tool keeps the remembered size of the user's
+  other Konsole windows apart.
+- Ctrl+scroll changes the font size by 1 point per step. Konsole ignores the font change of OSC 50 and has no
+  D-Bus call for the font, so the font of an open window cannot be read or set by the tool.
+- Konsole answers `CSI 16 t` with the cell size in pixels: `CSI 6 ; <height> ; <width> t`.
+- Which monitor a window opens on is decided by KWin; the tool does not set it.
+
+### Saving the window
+
+`W` (Shift+w) saves the current window as a preset. It works in a window opened by `--open-window`
+(`--window` and `--window-font` set); otherwise the message line shows
+`Open the tool from the menu to save its window` and nothing opens.
+
+Cell size: after curses starts, and again on `W`, the tool writes `CSI 16 t` and reads the answer for up to
+200 ms. Bytes read that are not the answer are passed on as keys. No answer: the cell size is unknown.
+
+`W` opens the box `Save window` (section 14b):
+
+| Row | Value |
+|---|---|
+| `Name` | starts with the name of `--window`; typed characters are added up to 40, Backspace removes the last one |
+| `Font` | the family of `--window-font` and the estimated size: `<size of --window-font> × <cell height now> / <cell height at start>`, rounded half up, from 4 to 100; the size of `--window-font` when a cell size is unknown. ↑ / ↓ add or take 1 (4 to 100) |
+| `Size` | the terminal size in cells when `W` was pressed |
+| `Default` | `yes` when the settings have no preset, the `--window` preset is the default preset, or the settings cannot be read; `no` otherwise. Tab flips it |
+
+Cell heights are whole pixels, so the estimate can be one point off; the ↑ / ↓ keys correct it.
+
+Enter: the name is stripped; `Name is empty` when nothing is left. A name that is not a preset when 9 presets
+exist: `At most 9 window presets`. Otherwise the table `[windows."<name>"]` gets `font`, `font_size`,
+`columns` and `rows` (tomlkit; other keys, comments and the other presets stay; the file and the directory are
+created when missing); `Default: yes` sets `default_window` to the name, `Default: no` removes `default_window`
+when it names this preset. Then the menu entry is written again (section 14c), so its actions follow the
+presets. The message line shows `Window saved: <name>` and the box closes; on an error it shows the message
+(`Save window failed: <message>` for a settings or write error) and the box stays. Esc closes the box. Other
+keys do nothing while the box is open; pad input and the chord work.
+
+The window size changes the next time the preset opens; the open window keeps its size.
 
 ## 15. Hardware probe results
 
@@ -1075,6 +1233,8 @@ src/controller_layout_swapper/
   virtual_pad.py     uinput device (evdev)
   notify.py          notify-send
   launcher.py        menu entry: .desktop file, settings key `launcher`
+  windows.py         window presets, Konsole command and state text, cell size, font size estimate
+  konsole.py         default font, Konsole state directory, --open-window
   version.py         installed version and commit (`--version`)
   update.py          update from the TUI: uv lookup, uv tool upgrade, start again
   view.py            screen layout: cells and styles (section 14b)
@@ -1684,6 +1844,152 @@ def profile_file_name(name: str, taken: Collection[str], current: str | None) ->
 # tui.py
 COLOR_PAIRS: Mapping[int, tuple[int, int]]
 def style_attributes(*, colors: bool) -> Mapping[Style, tuple[int, int]]: ...   # (color pair, attribute bits)
+```
+
+### Stage 26 contracts
+
+```python
+# windows.py (pure: presets, Konsole command and state text, cell size answer, font size estimate)
+WINDOWS_KEY = "windows"
+DEFAULT_WINDOW_KEY = "default_window"
+MAX_WINDOWS = 9
+WINDOW_NAME_LIMIT = 40
+FONT_SIZES = range(4, 101)
+COLUMNS = range(48, 1001)
+ROWS = range(20, 1001)
+BUILT_IN_NAME = "Default"
+BUILT_IN_COLUMNS = 100
+BUILT_IN_ROWS = 30
+CELL_QUERY = b"\x1b[16t"
+
+@dataclass(frozen=True, slots=True)
+class Font:
+    family: str
+    size: int
+
+FALLBACK_FONT = Font("Hack", 10)
+
+@dataclass(frozen=True, slots=True)
+class WindowPreset:
+    name: str
+    font: str | None            # the family; None: the family of the default font
+    font_size: int
+    columns: int
+    rows: int
+
+@dataclass(frozen=True, slots=True)
+class WindowPresets:
+    presets: tuple[WindowPreset, ...]     # file order
+    default: str | None                   # default_window
+
+NO_PRESETS = WindowPresets((), None)
+
+def parse_windows(values: Mapping[str, object]) -> WindowPresets | str: ...   # str: the settings error reason
+def default_preset(presets: WindowPresets, font: Font) -> WindowPreset: ...   # default_window, first, built-in
+def find_preset(presets: WindowPresets, name: str) -> WindowPreset | None: ...
+def qt_font(text: str) -> Font | None: ...              # "<family>,<size>,…"; None without a usable value
+def font_text(font: Font) -> str: ...                   # "<family>,<size>"
+def window_font(preset: WindowPreset, default: Font) -> Font: ...
+def konsole_command(
+    preset: WindowPreset, font: Font, python: str, options: Sequence[str], user_state: str | None
+) -> list[str]: ...                                      # section 14d, step 3
+def without_window_size(text: str) -> str: ...          # konsolestaterc text, step 2
+
+@dataclass(frozen=True, slots=True)
+class CellSize:
+    height: int
+    width: int
+
+def parse_cell_answer(data: bytes) -> tuple[CellSize | None, bytes]: ...   # the answer, the other bytes
+def estimate_font_size(opened: int, start: CellSize | None, now: CellSize | None) -> int: ...
+
+# profile_dir.py
+def read_windows(directory: ConfigDir) -> WindowPresets | SettingsInvalid: ...
+
+@dataclass(frozen=True, slots=True)
+class TooManyWindows:
+    pass
+
+def write_window(
+    directory: ConfigDir, preset: WindowPreset, *, default: bool
+) -> ProfileUnreadable | SettingsInvalid | TooManyWindows | None: ...   # preset.font is a family here
+
+def state_home(env: Mapping[str, str]) -> Path: ...      # $XDG_STATE_HOME, ~/.local/state
+
+# konsole.py (files and the process)
+KONSOLE = "konsole"
+def konsole_state_dir(env: Mapping[str, str]) -> Path: ...   # <state home>/controller-layout-swapper/konsole
+def default_font(env: Mapping[str, str]) -> Font: ...        # section 14d, "Default font"
+def open_window(
+    name: str | None,
+    options: Sequence[str],
+    directory: ConfigDir,
+    env: Mapping[str, str],
+    python: str,
+    notifier: Notifier,
+    which: Callable[[str], str | None] = shutil.which,
+    execvpe: Callable[[str, Sequence[str], Mapping[str, str]], NoReturn] = os.execvpe,
+) -> int: ...                                              # returns only when Konsole does not start
+
+# launcher.py
+def desktop_entry(python: Path, windows: Sequence[str] | None = None) -> str | ControlCharacterInPath: ...
+#   windows None: the entry without Konsole; a sequence: the Konsole entry with one action per preset name
+def ensure_launcher(
+    directory: ConfigDir, applications: Path, python: Path, *, konsole: bool = False
+) -> LauncherResult: ...
+WINDOW_ACTION = "window-{number}"
+
+# app.py
+@dataclass(frozen=True, slots=True)
+class OpenedWindow:
+    name: str
+    font: Font
+
+@dataclass(frozen=True, slots=True)
+class WindowMeasure:
+    columns: int
+    rows: int
+    cell: CellSize | None
+
+class WindowMeter(Protocol):
+    def measure(self) -> WindowMeasure: ...
+
+class WindowStore(Protocol):
+    def is_default(self, name: str) -> bool: ...          # no presets, the default preset, or unreadable settings
+    def save(self, preset: WindowPreset, *, default: bool) -> str | None: ...   # message on error
+
+# MainAction gains OpenWindowSave(); OverlayAction gains StepFontSize(up: bool), FlipDefault()
+# TypeText, DeleteText, ConfirmName and CloseOverlay also act in the save window box
+@dataclass(frozen=True, slots=True)
+class WindowSaveBox:
+    name: str
+    family: str
+    font_size: int
+    columns: int
+    rows: int
+    default: bool
+
+# Overlay gains WindowSaveBox
+# Session(..., *, update_version=None, window: OpenedWindow | None = None, windows: WindowStore | None = None)
+# Session.on_screen(meter: WindowMeter) -> None    once after curses starts; measures the start cell size
+#                                                  when window is set
+# messages: "Window saved: <name>" SUCCESS; "Save window failed: <message>", "At most 9 window presets",
+#           "Open the tool from the menu to save its window" ERROR; "Name is empty" as before
+
+# tui.py
+# "W" → OpenWindowSave() on the main screen; in WindowSaveBox: ↑ StepFontSize(True), ↓ StepFontSize(False),
+# Tab FlipDefault(), Enter ConfirmName(), Esc CloseOverlay(), Backspace DeleteText(), characters TypeText
+# run() calls session.on_screen(<meter>) before the loop; the meter writes CELL_QUERY to standard output, reads
+# standard input for up to 200 ms and passes the other bytes back to curses (ungetch, in order)
+
+# view.py: KeyRow("w", "save window") before KeyRow("u", ...); WIDE_MIN_HEIGHT = 20; MIN_HEIGHT = 20
+
+# __main__.py
+# Options gains: open_window: str | None = None ("" for --open-window without NAME),
+#                window: OpenedWindow | None = None (from --window and --window-font)
+# main: --open-window runs open_window(...) before the terminal check and returns its status;
+#       update_launcher passes konsole=shutil.which("konsole") is not None
+def window_options(options: Options) -> list[str]: ...   # --profile, --device, --name, --no-notify as given
 ```
 
 ### Stage 25 contracts
@@ -2331,6 +2637,39 @@ COLOR_PAIRS = {1: cyan, 2: green, 3: yellow, 4: red, 5: black on cyan}   # foreg
 - **AC139** End to end: `e`, `n`, LB, RT, Esc, `w` writes the new swap into the file, and LB on the source pad
   comes out as RT on the virtual pad.
 
+### Stage 26: window presets
+
+- **AC140** `read_windows` gives the presets of section 14d in file order with `default_window`, and every
+  settings error of section 14d; `default_preset` gives the `default_window` preset, else the first preset, else
+  the built-in preset with the default font and 100 × 30.
+- **AC141** `default_font` takes the `Font` of the default Konsole profile, else `fixed` of `kdeglobals`, else
+  `Hack` 10; a value without a family or with a size outside 4–100 is skipped; `qt_font` rounds the size half
+  up.
+- **AC142** With Konsole, `desktop_entry` gives the Konsole entry of section 14c with one action per preset
+  (quoted names in `Exec`, doubled `\` in `Name`); without presets no `Actions`; without Konsole the earlier
+  text; `ensure_launcher` with `konsole=True` writes it and gives `LauncherFailed` for a `windows` error.
+- **AC143** `--open-window` creates the state directory, removes the window size and place keys from its
+  `konsolestaterc` (other lines kept) and replaces itself with the Konsole command of section 14d for a named
+  preset, the default preset and the built-in preset, with `XDG_STATE_HOME` for Konsole, the user's value (or
+  `-u`) for the tool, and the options passed on.
+- **AC144** `--open-window` errors give the notifications of section 14d and their fallback or exit status 1;
+  the new command line errors of section 14a exit 2.
+- **AC145** `parse_cell_answer` finds the answer among other bytes and keeps the rest; `estimate_font_size`
+  rounds half up, stays within 4–100 and gives the opened size when a cell size is unknown; the TUI meter
+  writes `CSI 16 t`, reads the answer within 200 ms and passes other bytes on as keys.
+- **AC146** `W` opens the box `Save window` with the name, the family and the estimated size, the size in
+  cells and the default flag of section 14d; ↑ / ↓ change the size within 4–100, Tab flips the default,
+  typing edits the name (40 characters), Esc closes; without `--window` `W` shows its message and opens nothing.
+- **AC147** Enter writes `[windows."<name>"]` (comments, other keys and presets kept; the file created),
+  sets or removes `default_window`, writes the menu entry again and shows `Window saved: <name>`; an empty
+  name, a tenth preset and a write error show their messages and keep the box.
+- **AC148** The key table has `w  save window` below `with Shift`, before `u` (16 rows); the wide layout
+  starts at 80 × 20, the compact layout at 48 × 20 (`needs 48 × 20`); README has a "Window presets" section,
+  the `windows` and `default_window` settings and the new sizes.
+- **AC149** End to end: `--open-window` with a fake `konsole` on `PATH` runs it with the command of section
+  14d; the tool in a pseudo-terminal started with `--window` and `--window-font`, answering `CSI 16 t`, writes
+  the preset with the estimated font size into `settings.toml` after `W` and Enter.
+
 ## 20. Test list (stage 2)
 
 All unit tests.
@@ -2553,6 +2892,38 @@ nodes by polling with a deadline. They do not write `BTN_MODE`.
 | 149 | render profile line and overlays | unit | AC74 |
 | 150 | main: preparation, start profile, exit statuses | unit | AC75 |
 | 151 | end to end: default profile at start, switch, set default | e2e | AC76 |
+
+## 20s. Test list (stage 26)
+
+| # | Test | Kind | AC |
+|---|---|---|---|
+| 244 | parse_windows: presets in file order, optional font, other keys ignored, default_window | unit | AC140 |
+| 245 | parse_windows: each error of section 14d (types, ranges, names, 10 presets, default_window) | unit | AC140 |
+| 246 | default_preset (default_window, first, built-in), find_preset, window_font | unit | AC140 |
+| 247 | qt_font (Qt font text, short text, rounding, no family, size out of range) and font_text | unit | AC141 |
+| 248 | default_font from the Konsole profile, from kdeglobals, the fallback, skipped values | unit (tmp_path) | AC141 |
+| 249 | desktop_entry with Konsole: no presets, two presets, quoting in Name and Exec; without Konsole unchanged | unit | AC142 |
+| 250 | ensure_launcher with konsole=True: Added and Updated with presets; a windows error gives LauncherFailed | unit (tmp_path) | AC142 |
+| 251 | konsole_command for a preset, the built-in preset, XDG_STATE_HOME set and unset, options passed on | unit | AC143 |
+| 252 | without_window_size: size, place and maximized keys of [MainWindow] removed, other keys and groups kept | unit | AC143 |
+| 253 | open_window: state directory and file, execvpe arguments and environment (fake exec) | unit (tmp_path) | AC143 |
+| 254 | open_window: settings error, unknown name, no konsole, exec error: notifications, fallback, exit 1 | unit (tmp_path) | AC144 |
+| 255 | parse_args: --open-window with and without NAME, conflicts, --window and --window-font | unit | AC144 |
+| 256 | parse_cell_answer: alone, among other bytes, partial, none; estimate_font_size | unit | AC145 |
+| 257 | the TUI meter in a pseudo-terminal: query written, answer read, other bytes passed on, no answer | unit (pty) | AC145 |
+| 258 | session: W box values, without window the message, ↑ / ↓ limits, Tab, typing, Esc | unit | AC146 |
+| 259 | session: Enter saves with default yes and no, empty name, too many, write error | unit | AC147 |
+| 260 | write_window on a real file: new file, existing preset kept comments and keys, default_window, 9 limit | unit (tmp_path) | AC147 |
+| 261 | key_action in the save window box; W on the main screen | unit | AC146 |
+| 262 | render: save window box wide and compact; key table with w; sizes 80 × 20 and 48 × 20 | unit | AC146, AC148 |
+| 263 | end to end: --open-window with a fake konsole | e2e | AC149 |
+| 264 | end to end: W and Enter with CSI 16 t answers writes the preset | e2e | AC149 |
+
+Existing tests change with the layout and the menu entry: the layout tests move to 80 × 20 and 48 × 20, the
+`CONTROLS` list gets the `w` row, the e2e screen slices move, the e2e tests set `PATH` so the menu entry they
+expect does not depend on an installed Konsole. Checked outside the tests: `desktop-file-validate` on the Konsole
+entry; the menu entry and its actions in KDE Plasma open Konsole with the preset; Ctrl+scroll zoom, `W` and
+Enter save a preset that opens with the same font size and size (user).
 
 ## 20r. Test list (stage 25)
 

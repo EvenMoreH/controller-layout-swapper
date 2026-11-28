@@ -29,6 +29,7 @@
 | 23 | Update key `U` in the TUI: prompt, close, `uv tool upgrade`, start again (design.md section 14c, AC117–AC124, section 20p) | done; release `v0.3.0`; `U` checked by the user |
 | 24 | Controls panel with a `with Shift` section, lower case letters; compact layout from 48 × 18 (design.md section 14b, AC125–AC130, section 20q) | done; checked by the user in the installed tool |
 | 25 | Swap editor in the TUI: `e` opens the swap list; new swap, label, delete with a prompt; `w` writes the list (design.md sections 10 and 14, AC131–AC139, section 20r) | done; checked by the user in the installed tool; release `v0.4.0` |
+| 26 | Window presets: `--open-window` starts Konsole with a preset font and size from `settings.toml`; menu entry actions per preset; `W` saves the current window (design.md section 14d, AC140–AC149, section 20s) | in progress |
 
 ## Handoff (2026-11-28)
 
@@ -225,6 +226,7 @@ test lists in design.md section 20 and its stage sections.
 
 ## Next
 
+- Stage 26 (window presets): plan approved; build test-first.
 - Steam Input test in SnowRunner with Steam Input on (user); README "Steam" section from its result.
 
 ## Later
@@ -270,6 +272,14 @@ test lists in design.md section 20 and its stage sections.
 | Q33 | Keys box with 14 rows | compact minimum 48 × 18; the box keeps its separator and `Esc close` |
 | Q34 | Key `e` in the key table | its own row after `1-9`; minimum 80 × 19 and 48 × 19 |
 | Q35 | State of an added swap | enabled; enabled swaps that share a control turn off (Q1) |
+| Q36 | Terminal size and font presets | Konsole only: the tool starts Konsole itself with `-p Font`, `TerminalColumns`, `TerminalRows` |
+| Q37 | Number of window presets | named presets in `settings.toml`, one default; each preset is an action of the menu entry |
+| Q38 | Saving the current window | key `W` (Shift+w); font size estimated from the cell size that Konsole reports; ↑ / ↓ correct it |
+| Q39 | Without presets | the menu entry opens a built-in preset: the default Konsole font, 100 × 30 |
+| Q40 | Window size at each launch | always the preset size: the remembered size of the tool's Konsole state is removed before the launch |
+| Q41 | Monitor of the window | not handled by the tool (KWin decides) |
+| Q42 | Default preset when saving | `Default` row in the save window box, Tab flips it |
+| Q43 | Room for `w  save window` in the key table | its own row; minimum 80 × 20 and 48 × 20 |
 
 ## Needs hardware
 
