@@ -255,7 +255,7 @@ On every master switch change:
 Once per menu entry (section 14c), unless `--no-notify` is given:
 `notify-send --app-name="Controller Layout Swapper" "<summary>"` (default expiry, kept in the notification
 history) with summary `Added to the application menu: Controller Layout Swapper` when the entry was added, or
-`Menu entry not written: <reason>` when writing it failed. An updated entry shows no notification. When
+`Menu entry not written: <path>: <reason>` when writing it failed. An updated entry shows no notification. When
 `notify-send` is not installed, nothing is shown.
 
 ## 10. Profile file
@@ -376,7 +376,7 @@ Files in the configuration directory `$XDG_CONFIG_HOME/controller-layout-swapper
 | Path | Content |
 |---|---|
 | `profiles/*.toml` | profiles (section 10), one file per profile |
-| `settings.toml` | `default_profile = "<file name in profiles/>"`; other keys are kept and not read |
+| `settings.toml` | `default_profile = "<file name in profiles/>"`; `launcher = true` or `false` (section 14c); other keys are kept and not read |
 
 A profile is identified by its file name. The profile list shows the `*.toml` files of `profiles/` sorted by
 file name, each with the `name` key of the file; names that start with `.` are not listed. A file with a load error is listed with the error and cannot
@@ -867,8 +867,9 @@ Categories=Game;
 
 `<python>` is `sys.executable` of the running tool; with an empty `sys.executable` no entry is written. In
 `Exec` the path is quoted: `"`, `` ` ``, `$` and `\` get a `\` before them, then every `\` is doubled (string
-escape) and `%` becomes `%%`. In `TryExec` every `\` is doubled. A path with a line break (`\n` or `\r`)
-cannot be written: the result is `LauncherFailed` with reason `Python path contains a line break`.
+escape) and `%` becomes `%%`. In `TryExec` every `\` is doubled. A path with a control character (below U+0020, or
+U+007F) cannot be written: the result is `LauncherFailed` with reason
+`Python path contains a control character`.
 `TryExec` hides the entry in menus when the Python of the tool no longer exists.
 
 At start (not with `--list-devices` or `--remove-launcher`), after the terminal check and before the virtual
@@ -1582,10 +1583,10 @@ MODULE = "controller_layout_swapper"
 def applications_dir(env: Mapping[str, str]) -> Path: ...      # $XDG_DATA_HOME/applications
 
 @dataclass(frozen=True, slots=True)
-class LineBreakInPath:
+class ControlCharacterInPath:
     path: Path
 
-def desktop_entry(python: Path) -> str | LineBreakInPath: ...
+def desktop_entry(python: Path) -> str | ControlCharacterInPath: ...
 
 @dataclass(frozen=True, slots=True)
 class Added:
@@ -1627,7 +1628,10 @@ def remove_launcher(directory: ConfigDir, applications: Path) -> RemoveResult: .
 # profile_dir.py
 LAUNCHER_KEY = "launcher"
 def read_launcher(directory: ConfigDir) -> bool | SettingsInvalid: ...   # True when missing
-def write_launcher(directory: ConfigDir, enabled: bool) -> SaveError | SettingsInvalid | None: ...
+def write_launcher(
+    directory: ConfigDir, *, enabled: bool
+) -> ProfileUnreadable | SettingsInvalid | None: ...
+def data_home(env: Mapping[str, str]) -> Path: ...    # $XDG_DATA_HOME; trash_dir uses it
 
 # notify.py
 def message_command(text: str, program: str = NOTIFY_PROGRAM) -> list[str]: ...
@@ -1644,7 +1648,10 @@ class UinputAccess(Enum):
 def uinput_access(path: Path = UINPUT_PATH) -> UinputAccess: ...
 
 # __main__.py
-# Options gains: remove_launcher: bool
+# Options gains: remove_launcher: bool = False
+def update_launcher(
+    directory: ConfigDir, env: Mapping[str, str], python: str, notifier: Notifier
+) -> None: ...                     # ensure_launcher, then notifier.show(launcher_notice(...))
 def launcher_notice(result: LauncherResult) -> str | None: ...       # notification summary
 def virtual_pad_error(error: str, access: UinputAccess) -> str: ...  # stderr text without the final newline
 ```
@@ -1963,19 +1970,20 @@ COLOR_PAIRS = {1: cyan, 2: green, 3: yellow, 4: red, 5: black on cyan}   # foreg
 - **AC103** The runtime dependency is `evdev-binary>=2.0.0` on x86_64 and `evdev>=2.0.0` on other processors
   (`platform_machine` markers); `uv.lock` holds both; `scripts/check.sh` passes with `evdev-binary`.
 - **AC104** `desktop_entry` gives the text of section 14c; `Exec` and `TryExec` escape `"`, `` ` ``, `$`, `\`,
-  `%` and spaces as section 14c says; a path with `\n` or `\r` gives `LineBreakInPath`.
+  `%` and spaces as section 14c says; a path with a control character gives `ControlCharacterInPath`.
 - **AC105** `applications_dir` gives `$XDG_DATA_HOME/applications`, and `$HOME/.local/share/applications`
   when `XDG_DATA_HOME` is unset or empty.
 - **AC106** `ensure_launcher` gives `Added`, `Updated`, `Unchanged` or `LauncherOff` as section 14c says and
-  creates missing directories; invalid settings, a line break in the path and write errors give
+  creates missing directories; invalid settings, a control character in the path and write errors give
   `LauncherFailed` and write nothing.
 - **AC107** `read_launcher` gives `True` without the key or without `settings.toml`, the value for a boolean,
   and `SettingsInvalid` for another type or invalid TOML; `write_launcher` sets the key, keeps other content
   and comments, and creates the file and its directory.
 - **AC108** `launcher_notice` gives `Added to the application menu: Controller Layout Swapper` for `Added`,
-  `Menu entry not written: <reason>` for `LauncherFailed`, and `None` otherwise; `message_command` and
+  `Menu entry not written: <path>: <reason>` for `LauncherFailed`, and `None` otherwise; `update_launcher`
+  writes the entry for a non-empty Python path and shows that text; `message_command` and
   `DesktopNotifier.show` start `notify-send` without `--transient` and the expiry option; `show` returns
-  `<program> not found` when the program is missing.
+  `<program> not found` when the program is missing; `SilentNotifier.show` does nothing.
 - **AC109** `--remove-launcher` sets `launcher = false`, deletes the entry, prints `Menu entry removed:
   <path>` or `No menu entry: <path>` and exits 0; an error prints `<path>: <reason>` on stderr and exits 2;
   with `--list-devices` it is a command line error (exit 2).
@@ -2217,14 +2225,14 @@ nodes by polling with a deadline. They do not write `BTN_MODE`.
 |---|---|---|---|
 | 192 | desktop_entry text for a plain path | unit | AC104 |
 | 193 | desktop_entry escapes in Exec and TryExec | unit | AC104 |
-| 194 | desktop_entry with a line break gives LineBreakInPath | unit | AC104 |
+| 194 | desktop_entry with a control character gives ControlCharacterInPath | unit | AC104 |
 | 195 | applications_dir with XDG_DATA_HOME set, unset, empty | unit | AC105 |
 | 196 | ensure_launcher: Added with new directories, Updated, Unchanged, LauncherOff | unit (tmp_path) | AC106 |
-| 197 | ensure_launcher: invalid settings, line break, write error | unit (tmp_path) | AC106 |
+| 197 | ensure_launcher: invalid settings, control character, write error | unit (tmp_path) | AC106 |
 | 198 | read_launcher and write_launcher | unit (tmp_path) | AC107 |
 | 199 | remove_launcher: Removed, NotPresent, other settings kept, errors | unit (tmp_path) | AC109 |
-| 200 | message_command; DesktopNotifier.show with a missing program | unit | AC108 |
-| 201 | launcher_notice for each result | unit | AC108 |
+| 200 | message_command; DesktopNotifier.show with a missing program; SilentNotifier.show | unit | AC108 |
+| 201 | launcher_notice for each result; update_launcher adds once, nothing for an empty path | unit | AC108 |
 | 202 | parse_args --remove-launcher and its conflict; main --remove-launcher exit 0 and 2 | unit | AC109 |
 | 203 | uinput_access: missing path, file without access, file with access | unit (tmp_path) | AC110 |
 | 204 | virtual_pad_error texts for MISSING, NO_ACCESS, OK | unit | AC110 |

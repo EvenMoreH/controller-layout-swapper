@@ -24,17 +24,28 @@
 | 18 | `Switch` box between `Profile` and `Controls`, 3-row block letters (design.md section 14b, AC96–AC99, section 20l) | done |
 | 19 | Swaps in lines from left to right, `+N more` when the rows run out (design.md section 14b, AC100–AC102, section 20m) | done |
 | 20 | Test of stages 14–19 with the real pads | done; no fixes needed |
-| 21 | Installation: `evdev-binary` on x86_64, menu entry that adds itself, `--remove-launcher`, help for `/dev/uinput` errors, README "Installation" (design.md section 14c, AC103–AC112, section 20n) | in progress |
+| 21 | Installation: `evdev-binary` on x86_64, menu entry that adds itself, `--remove-launcher`, help for `/dev/uinput` errors, README "Installation" (design.md section 14c, AC103–AC112, section 20n) | done; menu entry in KDE Plasma to check (user) |
 | 22 | Swap editor in the TUI: `e` opens the swap list; new swap, label, delete with a prompt | planned |
 
 ## Handoff (2026-11-28)
 
 State:
 
-- Code unchanged since `ec3ef84`; `origin/main` holds it.
-- `scripts/check.sh`: format, lint and strict type check clean; 650 tests pass (unit, integration with a uinput
+- Stage 21 is committed on `origin/main`.
+- `scripts/check.sh`: format, lint and strict type check clean; 705 tests pass (unit, integration with a uinput
   test source pad, end to end in a pseudo-terminal read with `pyte`).
 - Stages 14–19 work with the real pads (stage 20).
+- The next start of the tool on this machine writes `~/.local/share/applications/controller-layout-swapper.desktop`
+  with the Python of the environment it runs in (`.venv/bin/python` for `uv run` in the repository).
+
+Menu entry check in KDE Plasma (user):
+
+1. Start the tool once in a terminal: a notification `Added to the application menu: Controller Layout
+   Swapper`.
+2. The application menu lists Controller Layout Swapper (category Games) with the gamepad icon; it opens the
+   tool in Konsole.
+3. `controller-layout-swapper --remove-launcher` (or `uv run controller-layout-swapper --remove-launcher`):
+   the entry leaves the menu and does not come back at the next start.
 
 Facts for stages 21 and 22:
 
@@ -42,7 +53,10 @@ Facts for stages 21 and 22:
   (`linux/input.h`). `evdev-binary` 2.0.0 has x86_64 wheels only (manylinux_2_34 and musllinux_1_2, CPython
   3.11–3.15), ships `py.typed` and the same `evdev` module.
 - `uv tool install .` into a separate directory gives a working `controller-layout-swapper` command (Python
-  3.12.15). The test suite passes on Python 3.14.10 (650 tests).
+  3.12.15); with the stage 21 dependencies it installs `evdev-binary` without a build. The test suite passed on
+  Python 3.14.10 before stage 21 (650 tests).
+- `desktop-file-validate` accepts the entry for a plain path and for a path with a space, `"`, `$`, `` ` ``,
+  `\`, `%` and non-ASCII letters.
 - `https://github.com/EvenMoreH/controller-layout-swapper.git` exists, is public and empty.
 - `/dev/uinput` on this machine has the udev property `DEVNAME=/dev/uinput` and the tags `seat`, `uaccess`.
 - Windows: `evdev`, uinput, `select` on standard input, `curses`, `notify-send` and the XDG paths are Linux or
@@ -165,10 +179,19 @@ test lists in design.md section 20 and its stage sections.
   after a resize; pad unplugged and plugged in again. A pad of another model connected in place of the first
   one was picked up and the tool went on.
 
+- Stage 21: `evdev-binary` on x86_64 and `evdev` on other processors; `launcher.py` (`applications_dir`,
+  `desktop_entry`, `ensure_launcher`, `remove_launcher`); `profile_dir.data_home`, `read_launcher`,
+  `write_launcher` (`write_default` and `write_launcher` share one settings writer, which creates the
+  configuration directory); `Notifier.show` and `notify.message_command`; `virtual_pad.uinput_access`;
+  `__main__.update_launcher`, `launcher_notice`, `virtual_pad_error`, option `--remove-launcher`; the notifier
+  is created before the virtual pad. README "Installation", "Menu entry" and the `/dev/uinput` commands. 705
+  tests pass. The unit tests of `main` set `XDG_DATA_HOME`. In the plan, `LineBreakInPath` became
+  `ControlCharacterInPath`: a tab or another control character cannot be written in a desktop entry value
+  either.
+
 ## Next
 
-- Stage 21: build test-first (design.md section 20n), then `desktop-file-validate` on the entry and the menu
-  entry in KDE Plasma (user).
+- Menu entry check in KDE Plasma (checklist in "Handoff"), then fixes from its results.
 - After stage 21: remote `github` (`https://github.com/EvenMoreH/controller-layout-swapper.git`), push of
   `main` with the full history, `uv tool install` from GitHub into a separate directory.
 - Stage 22: plan of the swap editor (Q26).

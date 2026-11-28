@@ -17,6 +17,7 @@ import pyte
 import pytest
 from evdev import InputDevice, UInput, ecodes, list_devices
 
+from controller_layout_swapper.launcher import LAUNCHER_FILE, desktop_entry
 from controller_layout_swapper.profile import (
     NEUTRAL_SPEED,
     Profile,
@@ -504,5 +505,15 @@ def test_a_resize_redraws_the_screen_at_the_new_size(tmp_path: Path, source_pad:
         assert lines[10] == (
             "  Terminal too small: 46 \N{MULTIPLICATION SIGN} 20, needs 48 \N{MULTIPLICATION SIGN} 17  "
         )
+        terminal.type("q")
+        assert process.wait(timeout=STARTUP_S) == 0
+
+
+def test_the_menu_entry_is_written_at_start(tmp_path: Path, source_pad: UInput) -> None:
+    profile_home(tmp_path)
+    source_path = os.fsdecode(source_pad.device.path)
+    entry = tmp_path / "data" / "applications" / LAUNCHER_FILE
+    with running_tool(tmp_path, source_path) as (process, terminal, _, _):
+        assert entry.read_text(encoding="utf-8") == desktop_entry(Path(sys.executable))
         terminal.type("q")
         assert process.wait(timeout=STARTUP_S) == 0

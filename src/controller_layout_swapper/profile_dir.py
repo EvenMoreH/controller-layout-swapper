@@ -35,6 +35,7 @@ SETTINGS_FILE = "settings.toml"
 LEGACY_PROFILE_FILE = "profile.toml"
 DEFAULT_PROFILE_FILE = "one-hand-right.toml"
 DEFAULT_KEY = "default_profile"
+LAUNCHER_KEY = "launcher"
 _FILE_NAME_REASON = f"{DEFAULT_KEY}: must be a file name in {PROFILES_DIR}/"
 # Letters that NFKD does not split into an ASCII letter and an accent.
 _LETTERS = str.maketrans({"ł": "l", "đ": "d", "ø": "o", "ß": "ss", "æ": "ae", "œ": "oe", "þ": "th"})
@@ -95,12 +96,16 @@ def config_dir(env: Mapping[str, str]) -> ConfigDir:
     return ConfigDir(Path(config_home) / APP_DIR)
 
 
+def data_home(env: Mapping[str, str]) -> Path:
+    """Return ``$XDG_DATA_HOME``; ``$HOME/.local/share`` when it is unset or empty."""
+    return Path(
+        env.get("XDG_DATA_HOME") or Path(env.get("HOME") or Path.home()) / ".local" / "share"
+    )
+
+
 def trash_dir(env: Mapping[str, str]) -> Path:
     """Return the trash directory: ``$XDG_DATA_HOME/Trash`` (``$HOME/.local/share/Trash``)."""
-    data_home = env.get("XDG_DATA_HOME") or str(
-        Path(env.get("HOME") or Path.home()) / ".local" / "share"
-    )
-    return Path(data_home) / "Trash"
+    return data_home(env) / "Trash"
 
 
 def prepare_profiles(directory: ConfigDir) -> SaveError | SettingsInvalid | None:
@@ -150,14 +155,10 @@ def list_profiles(directory: Path) -> tuple[ProfileEntry, ...]:
 
 def read_default(directory: ConfigDir) -> Path | SettingsInvalid | None:
     """Return the default profile path from the settings file, or ``None`` when it is unset."""
-    text = _read_settings(directory.settings)
-    if isinstance(text, SettingsInvalid):
-        return text
-    try:
-        document = tomllib.loads(text)
-    except tomllib.TOMLDecodeError as error:
-        return SettingsInvalid(directory.settings, f"invalid TOML: {error}")
-    value = document.get(DEFAULT_KEY)
+    settings = _load_settings(directory.settings)
+    if isinstance(settings, SettingsInvalid):
+        return settings
+    value = settings.values.get(DEFAULT_KEY)
     if value is None:
         return None
     if not isinstance(value, str):
@@ -172,22 +173,25 @@ def write_default(directory: ConfigDir, profile: Path | None) -> SaveError | Set
     current = read_default(directory)
     if isinstance(current, SettingsInvalid):
         return current
-    text = _read_settings(directory.settings)
-    if isinstance(text, SettingsInvalid):
-        return text
-    document = tomlkit.parse(text)
-    if profile is None:
-        document.pop(DEFAULT_KEY, None)
-    else:
-        document[DEFAULT_KEY] = profile.name
-    try:
-        if directory.settings.exists():
-            replace_file(directory.settings, tomlkit.dumps(document))
-        else:
-            _write_new(directory.settings, tomlkit.dumps(document))
-    except OSError as error:
-        return ProfileUnreadable(directory.settings, os_reason(error))
-    return None
+    return _write_setting(directory, DEFAULT_KEY, None if profile is None else profile.name)
+
+
+def read_launcher(directory: ConfigDir) -> bool | SettingsInvalid:
+    """Return whether the menu entry is on: the ``launcher`` key, ``True`` when it is missing."""
+    settings = _load_settings(directory.settings)
+    if isinstance(settings, SettingsInvalid):
+        return settings
+    value = settings.values.get(LAUNCHER_KEY, True)
+    if not isinstance(value, bool):
+        return SettingsInvalid(directory.settings, f"{LAUNCHER_KEY}: expected boolean")
+    return value
+
+
+def write_launcher(
+    directory: ConfigDir, *, enabled: bool
+) -> ProfileUnreadable | SettingsInvalid | None:
+    """Set the ``launcher`` key; the settings file and its directory are created when missing."""
+    return _write_setting(directory, LAUNCHER_KEY, enabled)
 
 
 def describe_settings_error(error: SettingsInvalid) -> str:
@@ -387,6 +391,52 @@ def _write_new(path: Path, text: str) -> None:
     """Create the file ``path`` with ``text``; ``FileExistsError`` when it exists."""
     with path.open("x", encoding="utf-8") as file:
         file.write(text)
+
+
+@dataclass(frozen=True, slots=True)
+class _Settings:
+    """The text of the settings file and its parsed values."""
+
+    text: str
+    values: Mapping[str, object]
+
+
+def _load_settings(path: Path) -> _Settings | SettingsInvalid:
+    """The settings text and values; empty when the file does not exist."""
+    text = _read_settings(path)
+    if isinstance(text, SettingsInvalid):
+        return text
+    try:
+        values = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as error:
+        return SettingsInvalid(path, f"invalid TOML: {error}")
+    return _Settings(text, values)
+
+
+def _write_setting(
+    directory: ConfigDir, key: str, value: str | bool | None
+) -> ProfileUnreadable | SettingsInvalid | None:
+    """Set ``key`` in the settings file, keeping other content; ``None`` removes it.
+
+    The configuration directory and the file are created when missing.
+    """
+    settings = _load_settings(directory.settings)
+    if isinstance(settings, SettingsInvalid):
+        return settings
+    document = tomlkit.parse(settings.text)
+    if value is None:
+        document.pop(key, None)
+    else:
+        document[key] = value
+    try:
+        directory.root.mkdir(parents=True, exist_ok=True)
+        if directory.settings.exists():
+            replace_file(directory.settings, tomlkit.dumps(document))
+        else:
+            _write_new(directory.settings, tomlkit.dumps(document))
+    except OSError as error:
+        return ProfileUnreadable(directory.settings, os_reason(error))
+    return None
 
 
 def _read_settings(path: Path) -> str | SettingsInvalid:

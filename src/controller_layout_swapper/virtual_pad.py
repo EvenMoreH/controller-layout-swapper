@@ -3,6 +3,8 @@
 import os
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from enum import Enum, auto
+from pathlib import Path
 from types import TracebackType
 from typing import Self
 
@@ -24,6 +26,32 @@ VIRTUAL_VERSION = 0x0114
 VIRTUAL_PHYS = "controller-layout-swapper/virtual"
 STICK_FUZZ = 16
 STICK_FLAT = 128
+UINPUT_PATH = Path("/dev/uinput")
+
+
+class UinputAccess(Enum):
+    """Whether the uinput device node opens for reading and writing."""
+
+    OK = auto()
+    MISSING = auto()
+    NO_ACCESS = auto()
+
+
+def uinput_access(path: Path = UINPUT_PATH) -> UinputAccess:
+    """Open ``path`` for reading and writing and close it.
+
+    ``MISSING`` when it does not exist, ``NO_ACCESS`` on a permission error, ``OK`` otherwise.
+    """
+    try:
+        descriptor = os.open(path, os.O_RDWR | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return UinputAccess.MISSING
+    except PermissionError:
+        return UinputAccess.NO_ACCESS
+    except OSError:
+        return UinputAccess.OK
+    os.close(descriptor)
+    return UinputAccess.OK
 
 
 @dataclass(frozen=True, slots=True)

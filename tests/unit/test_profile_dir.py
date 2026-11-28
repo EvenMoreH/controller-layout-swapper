@@ -27,10 +27,12 @@ from controller_layout_swapper.profile_dir import (
     profile_file_name,
     profile_slug,
     read_default,
+    read_launcher,
     rename_profile,
     trash_dir,
     trash_profile,
     write_default,
+    write_launcher,
 )
 from controller_layout_swapper.profile_edit import ProfileState, with_name
 
@@ -204,6 +206,80 @@ class TestDefault:
         assert (
             describe_settings_error(error) == "/c/settings.toml: default_profile: expected string"
         )
+
+
+class TestLauncherSetting:
+    def test_missing_settings_or_key_is_on(self, tmp_path: Path) -> None:
+        directory = config(tmp_path)
+        assert read_launcher(directory) is True
+        write(directory.settings, 'default_profile = "a.toml"\n')
+        assert read_launcher(directory) is True
+
+    @pytest.mark.parametrize(("text", "value"), [("true", True), ("false", False)])
+    def test_reads_a_boolean(self, tmp_path: Path, text: str, value: bool) -> None:
+        directory = config(tmp_path)
+        write(directory.settings, f"launcher = {text}\n")
+        assert read_launcher(directory) is value
+
+    def test_another_type_is_invalid(self, tmp_path: Path) -> None:
+        directory = config(tmp_path)
+        write(directory.settings, 'launcher = "no"\n')
+        assert read_launcher(directory) == SettingsInvalid(
+            directory.settings, "launcher: expected boolean"
+        )
+
+    def test_invalid_toml(self, tmp_path: Path) -> None:
+        directory = config(tmp_path)
+        write(directory.settings, "launcher = [\n")
+        result = read_launcher(directory)
+        assert isinstance(result, SettingsInvalid)
+        assert result.reason.startswith("invalid TOML: ")
+
+    def test_write_creates_the_file_and_its_directory(self, tmp_path: Path) -> None:
+        directory = ConfigDir(tmp_path / "home" / "config")
+        assert write_launcher(directory, enabled=False) is None
+        assert directory.settings.read_text(encoding="utf-8") == "launcher = false\n"
+        assert read_launcher(directory) is False
+
+    def test_write_keeps_other_content_and_comments(self, tmp_path: Path) -> None:
+        directory = config(tmp_path)
+        write(
+            directory.settings, '# settings\ndefault_profile = "a.toml"\nlauncher = "x"  # menu\n'
+        )
+        assert write_launcher(directory, enabled=False) is None
+        assert directory.settings.read_text(encoding="utf-8") == (
+            '# settings\ndefault_profile = "a.toml"\nlauncher = false  # menu\n'
+        )
+        assert write_launcher(directory, enabled=True) is None
+        assert directory.settings.read_text(encoding="utf-8") == (
+            '# settings\ndefault_profile = "a.toml"\nlauncher = true  # menu\n'
+        )
+
+    def test_write_reports_invalid_toml_and_keeps_the_file(self, tmp_path: Path) -> None:
+        directory = config(tmp_path)
+        write(directory.settings, "launcher = [\n")
+        result = write_launcher(directory, enabled=False)
+        assert isinstance(result, SettingsInvalid)
+        assert result.reason.startswith("invalid TOML: ")
+        assert directory.settings.read_text(encoding="utf-8") == "launcher = [\n"
+
+    def test_write_reports_a_directory_that_cannot_be_created(self, tmp_path: Path) -> None:
+        parent = tmp_path / "read-only"
+        parent.mkdir(mode=0o500)
+        directory = ConfigDir(parent / "config")
+        try:
+            assert write_launcher(directory, enabled=False) == ProfileUnreadable(
+                directory.settings, "Permission denied"
+            )
+        finally:
+            parent.chmod(0o700)
+
+    def test_unreadable_settings_are_invalid(self, tmp_path: Path) -> None:
+        blocker = write(tmp_path / "blocker", "")
+        directory = ConfigDir(blocker / "config")
+        expected = SettingsInvalid(directory.settings, "Not a directory")
+        assert read_launcher(directory) == expected
+        assert write_launcher(directory, enabled=False) == expected
 
 
 @pytest.mark.parametrize(

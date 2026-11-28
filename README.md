@@ -8,15 +8,51 @@ using the default layout.
 ## Requirements
 
 - Linux with evdev and uinput
-- Python 3.12 or newer
-- [uv](https://docs.astral.sh/uv/)
-- Read access to the controller's `/dev/input/event*` node and read/write access to `/dev/uinput`
+- [uv](https://docs.astral.sh/uv/); it installs Python 3.12 or newer when the system has none
+- x86_64: glibc 2.34 or newer (for example Ubuntu 22.04, Debian 12, Fedora 35 and later) or musl 1.2 or
+  newer. Other processors: a C compiler and the kernel headers, to build `evdev`
+- Read access to the controller's `/dev/input/event*` node and read/write access to `/dev/uinput` (see
+  [Permissions](#permissions))
+
+## Installation
+
+Install uv with its installer or the distribution package (see the uv documentation), for example:
+
+```sh
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+Install the tool:
+
+```sh
+uv tool install git+https://github.com/EvenMoreH/controller-layout-swapper.git
+```
+
+The command `controller-layout-swapper` is placed in `~/.local/bin`. When that directory is not on `PATH`,
+`uv tool update-shell` adds it; the change applies in terminals opened afterwards.
+
+Start the tool in a terminal:
+
+```sh
+controller-layout-swapper
+```
+
+The first start adds **Controller Layout Swapper** to the application menu (see [Menu entry](#menu-entry)).
+From then on the tool also starts from the menu.
+
+| Task | Command |
+|---|---|
+| update | `uv tool upgrade controller-layout-swapper` |
+| uninstall | `controller-layout-swapper --remove-launcher`, then `uv tool uninstall controller-layout-swapper` |
+
+In a copy of the repository, `uv run controller-layout-swapper` starts the tool without installing it.
 
 ## Usage
 
 ```sh
-uv run controller-layout-swapper [--profile PATH] [--device PATH | --name TEXT] [--no-notify]
-uv run controller-layout-swapper --list-devices [--name TEXT]
+controller-layout-swapper [--profile PATH] [--device PATH | --name TEXT] [--no-notify]
+controller-layout-swapper --list-devices [--name TEXT]
+controller-layout-swapper --remove-launcher
 ```
 
 | Option | Effect |
@@ -26,6 +62,7 @@ uv run controller-layout-swapper --list-devices [--name TEXT]
 | `--name TEXT` | the first connected pad whose name contains `TEXT`, ignoring case, for example `--name 8bitdo` |
 | `--list-devices` | print the connected pads (`<path>  <vendor>:<product>  <name>`) and exit; with `--name`, only the matching ones |
 | `--no-notify` | no desktop notifications |
+| `--remove-launcher` | delete the menu entry, keep the tool from adding it again, and exit (see [Menu entry](#menu-entry)) |
 
 The tool needs a terminal: without one on standard input and output it exits with status 2.
 
@@ -37,8 +74,9 @@ The tool grabs the physical pad, so only the tool receives its input, and create
 stays and the tool reconnects when the controller is back. Buttons and sticks held at the moment the
 controller connects reach the game at once.
 
-Exit status: 0 after quitting; 1 when the virtual pad cannot be created; 2 for a `--profile` load error, a
-profile directory that cannot be created or written, an invalid command line, or no terminal.
+Exit status: 0 after quitting, `--list-devices` and `--remove-launcher`; 1 when the virtual pad cannot be
+created; 2 for a `--profile` load error, a profile directory that cannot be created or written, an invalid
+command line, no terminal, or a `--remove-launcher` error.
 
 ### Screen
 
@@ -214,6 +252,24 @@ Finding the game's dead zone while the game runs:
 The values belong to the game's sticks: with the `left_stick` / `right_stick` swap active, the physical left
 stick moves the game's right stick with the `right_stick` values. The direction of the stick is kept.
 
+### Menu entry
+
+At start the tool writes `$XDG_DATA_HOME/applications/controller-layout-swapper.desktop`
+(`~/.local/share/applications/...`) when the file is missing or has other content. The entry starts the tool
+in the terminal that the desktop uses for terminal programs, with the Python of the installation started
+last. A desktop notification shows when the entry is added or cannot be written (not with `--no-notify`).
+Menus hide the entry when that Python no longer exists.
+
+`--remove-launcher` deletes the entry and sets `launcher = false` in `settings.toml`, so the tool does not
+add it again:
+
+```toml
+default_profile = "one-hand-right.toml"
+launcher = false          # no menu entry
+```
+
+`launcher = true`, or no `launcher` line, turns the entry on again at the next start.
+
 ### Permissions
 
 The tool needs read access to the controller's `/dev/input/event*` node and read/write access to
@@ -224,6 +280,19 @@ this one in `/etc/udev/rules.d/60-uinput.rules` gives it:
 ```
 KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"
 ```
+
+These commands write the rule and apply it; when access is still missing afterwards, logging out and in
+again applies it:
+
+```sh
+echo 'KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"' | sudo tee /etc/udev/rules.d/60-uinput.rules
+sudo udevadm control --reload-rules
+sudo udevadm trigger --property-match=DEVNAME=/dev/uinput
+```
+
+When the virtual pad cannot be created, the tool prints these commands after the error when it has no write
+access to `/dev/uinput`, and `sudo modprobe uinput` (loads the uinput kernel module) when `/dev/uinput` does
+not exist.
 
 ### Games
 

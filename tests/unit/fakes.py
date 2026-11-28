@@ -68,9 +68,14 @@ class RecordingNotifier:
     def __init__(self, result: str | None = None) -> None:
         self.result = result
         self.calls: list[tuple[bool, str]] = []
+        self.shown: list[str] = []
 
     def master_changed(self, enabled: bool, profile_name: str) -> str | None:
         self.calls.append((enabled, profile_name))
+        return self.result
+
+    def show(self, text: str) -> str | None:
+        self.shown.append(text)
         return self.result
 
     def close(self) -> None:

@@ -2,15 +2,37 @@ from pathlib import Path
 
 import pytest
 
-from controller_layout_swapper.__main__ import Options, main, parse_args, start_profile
+from controller_layout_swapper.__main__ import (
+    Options,
+    launcher_notice,
+    main,
+    parse_args,
+    start_profile,
+    update_launcher,
+    virtual_pad_error,
+)
 from controller_layout_swapper.app import Loaded, NoProfile
+from controller_layout_swapper.launcher import (
+    LAUNCHER_FILE,
+    Added,
+    LauncherFailed,
+    LauncherOff,
+    LauncherResult,
+    Unchanged,
+    Updated,
+    desktop_entry,
+)
 from controller_layout_swapper.profile import DEFAULT_PROFILE_TEXT, Profile, parse_profile
-from controller_layout_swapper.profile_dir import ConfigDir, read_default
+from controller_layout_swapper.profile_dir import ConfigDir, read_default, read_launcher
+from controller_layout_swapper.virtual_pad import UinputAccess
+
+from .fakes import RecordingNotifier
 
 
 @pytest.fixture(autouse=True)
 def config_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
 
 
 def test_parse_args_defaults() -> None:
@@ -48,6 +70,10 @@ def test_parse_args_reads_name_and_list_devices() -> None:
             "--list-devices cannot be used with --device",
         ),
         (["--name", ""], "--name must not be empty"),
+        (
+            ["--remove-launcher", "--list-devices"],
+            "--remove-launcher cannot be used with --list-devices",
+        ),
     ],
 )
 def test_parse_args_exits_2_on_conflicting_or_empty_options(
@@ -187,3 +213,119 @@ def test_main_exits_2_and_prints_the_message_for_a_preparation_error(
     root.write_text("", encoding="utf-8")
     assert main(["--no-notify"]) == 2
     assert capsys.readouterr().err == f"{root / 'profiles'}: Not a directory\n"
+
+
+def test_parse_args_reads_remove_launcher() -> None:
+    assert parse_args(["--remove-launcher"]) == Options(
+        profile=None,
+        device=None,
+        name=None,
+        notify=True,
+        list_devices=False,
+        remove_launcher=True,
+    )
+
+
+class TestRemoveLauncherOption:
+    def test_removes_the_entry_and_turns_it_off(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        entry = tmp_path / "data" / "applications" / LAUNCHER_FILE
+        entry.parent.mkdir(parents=True)
+        entry.write_text("[Desktop Entry]\n", encoding="utf-8")
+        assert main(["--remove-launcher"]) == 0
+        assert capsys.readouterr() == (f"Menu entry removed: {entry}\n", "")
+        assert not entry.exists()
+        directory = ConfigDir(tmp_path / "config" / "controller-layout-swapper")
+        assert read_launcher(directory) is False
+
+    def test_a_missing_entry_is_reported(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        entry = tmp_path / "data" / "applications" / LAUNCHER_FILE
+        assert main(["--remove-launcher"]) == 0
+        assert capsys.readouterr() == (f"No menu entry: {entry}\n", "")
+
+    def test_an_error_exits_2(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        settings = tmp_path / "config" / "controller-layout-swapper" / "settings.toml"
+        settings.parent.mkdir(parents=True)
+        settings.write_text('launcher = "x"\nother = [\n', encoding="utf-8")
+        assert main(["--remove-launcher"]) == 2
+        out, err = capsys.readouterr()
+        assert out == ""
+        assert err.startswith(f"{settings}: invalid TOML: ")
+
+
+@pytest.mark.parametrize(
+    ("result", "notice"),
+    [
+        (Added(Path("/d/x.desktop")), "Added to the application menu: Controller Layout Swapper"),
+        (
+            LauncherFailed(Path("/d/x.desktop"), "Not a directory"),
+            "Menu entry not written: /d/x.desktop: Not a directory",
+        ),
+        (Updated(Path("/d/x.desktop")), None),
+        (Unchanged(Path("/d/x.desktop")), None),
+        (LauncherOff(), None),
+    ],
+)
+def test_launcher_notice(result: LauncherResult, notice: str | None) -> None:
+    assert launcher_notice(result) == notice
+
+
+class TestUpdateLauncher:
+    def directory(self, tmp_path: Path) -> ConfigDir:
+        return ConfigDir(tmp_path / "config" / "controller-layout-swapper")
+
+    def test_adds_the_entry_once_and_shows_a_notification(self, tmp_path: Path) -> None:
+        notifier = RecordingNotifier()
+        env = {"XDG_DATA_HOME": str(tmp_path / "data")}
+        python = "/opt/tool/bin/python"
+        update_launcher(self.directory(tmp_path), env, python, notifier)
+        update_launcher(self.directory(tmp_path), env, python, notifier)
+        entry = tmp_path / "data" / "applications" / LAUNCHER_FILE
+        assert entry.read_text(encoding="utf-8") == desktop_entry(Path(python))
+        assert notifier.shown == ["Added to the application menu: Controller Layout Swapper"]
+
+    def test_an_empty_python_path_writes_nothing(self, tmp_path: Path) -> None:
+        notifier = RecordingNotifier()
+        env = {"XDG_DATA_HOME": str(tmp_path / "data")}
+        update_launcher(self.directory(tmp_path), env, "", notifier)
+        assert not (tmp_path / "data").exists()
+        assert notifier.shown == []
+
+
+RULE = (
+    '  echo \'KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", '
+    'OPTIONS+="static_node=uinput"\' | sudo tee /etc/udev/rules.d/60-uinput.rules'
+)
+
+
+@pytest.mark.parametrize(
+    ("access", "text"),
+    [
+        (UinputAccess.OK, "Cannot create the virtual pad: boom"),
+        (
+            UinputAccess.MISSING,
+            (
+                "Cannot create the virtual pad: boom\n"
+                "/dev/uinput is missing. This command loads the uinput kernel module:\n"
+                "  sudo modprobe uinput"
+            ),
+        ),
+        (
+            UinputAccess.NO_ACCESS,
+            (
+                "Cannot create the virtual pad: boom\n"
+                "No write access to /dev/uinput. These commands add a udev rule that gives the "
+                "logged-in user access:\n"
+                f"{RULE}\n"
+                "  sudo udevadm control --reload-rules\n"
+                "  sudo udevadm trigger --property-match=DEVNAME=/dev/uinput\n"
+                "When the error stays after a new start, log out and log in again."
+            ),
+        ),
+    ],
+)
+def test_virtual_pad_error(access: UinputAccess, text: str) -> None:
+    assert virtual_pad_error("boom", access) == text
