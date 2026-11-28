@@ -99,9 +99,9 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "evdev", marker = "platform_machine != 'x86_64'", specifier = ">=2.0.0" },
-    { name = "evdev-binary", marker = "platform_machine == 'x86_64'", specifier = ">=2.0.0" },
-    { name = "tomlkit", specifier = ">=0.15" },
+    { name = "evdev", marker = "platform_machine != 'x86_64'", specifier = ">=2.0.0,<3" },
+    { name = "evdev-binary", marker = "platform_machine == 'x86_64'", specifier = ">=2.0.0,<3" },
+    { name = "tomlkit", specifier = ">=0.15,<1" },
 ]
 
 [package.metadata.requires-dev]
