@@ -27,7 +27,7 @@
 | 21 | Installation: `evdev-binary` on x86_64, menu entry that adds itself, `--remove-launcher`, help for `/dev/uinput` errors, README "Installation" (design.md section 14c, AC103–AC112, section 20n) | done; checked in KDE Plasma |
 | 22 | Versions and updates: upper bounds, `--version`, release 0.2.0 with tag and GitHub release, README "Update" and `git` (design.md section 14c, AC113–AC116, section 20o) | done; release `v0.2.0` |
 | 23 | Update key `U` in the TUI: prompt, close, `uv tool upgrade`, start again (design.md section 14c, AC117–AC124, section 20p) | done; release `v0.3.0`; `U` checked by the user |
-| 24 | Controls panel with a `with Shift` section, lower case letters; compact layout from 48 × 18 (design.md section 14b, AC125–AC130, section 20q) | built; colors of the section row to be checked by the user |
+| 24 | Controls panel with a `with Shift` section, lower case letters; compact layout from 48 × 18 (design.md section 14b, AC125–AC130, section 20q) | done; checked by the user in the installed tool |
 | 25 | Swap editor in the TUI: `e` opens the swap list; new swap, label, delete with a prompt | planned |
 
 ## Handoff (2026-11-28)
@@ -213,7 +213,6 @@ test lists in design.md section 20 and its stage sections.
 
 ## Next
 
-- Stage 24: colors of the `with Shift` row in the user's terminal after Shift + `u` (user).
 - Stage 25: plan of the swap editor (Q26); the `e` row makes 15 key table rows, more than 80 × 18 and 48 × 18 hold.
 - Steam Input test in SnowRunner with Steam Input on (user); README "Steam" section from its result.
 
