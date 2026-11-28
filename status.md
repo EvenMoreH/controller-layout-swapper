@@ -25,7 +25,7 @@
 | 19 | Swaps in lines from left to right, `+N more` when the rows run out (design.md section 14b, AC100–AC102, section 20m) | done |
 | 20 | Test of stages 14–19 with the real pads | done; no fixes needed |
 | 21 | Installation: `evdev-binary` on x86_64, menu entry that adds itself, `--remove-launcher`, help for `/dev/uinput` errors, README "Installation" (design.md section 14c, AC103–AC112, section 20n) | done; checked in KDE Plasma |
-| 22 | Versions and updates: upper bounds, `--version`, release 0.2.0 with tag and GitHub release, README "Update" and `git` (design.md section 14c, AC113–AC116, section 20o) | in progress |
+| 22 | Versions and updates: upper bounds, `--version`, release 0.2.0 with tag and GitHub release, README "Update" and `git` (design.md section 14c, AC113–AC116, section 20o) | done; release `v0.2.0` |
 | 23 | Update key `u` in the TUI: prompt, close, `uv tool upgrade`, start again (Q27) | planned |
 | 24 | Swap editor in the TUI: `e` opens the swap list; new swap, label, delete with a prompt | planned |
 
@@ -33,12 +33,15 @@
 
 State:
 
-- Stage 21 is committed on `origin/main` and `github/main`.
+- Release `v0.2.0` (commit `dbd838a`): tag on both remotes, GitHub release
+  `https://github.com/EvenMoreH/controller-layout-swapper/releases/tag/v0.2.0`. `uv tool install` from GitHub
+  into a separate directory gives `controller-layout-swapper 0.2.0 (dbd838a)`; `uv tool list` shows `v0.2.0`.
+- The tool installed on this machine is at `ff23b7c` (0.1.0) until `uv tool upgrade` runs.
 - Remote `github` is `https://github.com/EvenMoreH/controller-layout-swapper.git` (public; `gh` credential
   helper over HTTPS). `main` is pushed to both remotes.
 - `uv tool install git+https://github.com/EvenMoreH/controller-layout-swapper.git` into a separate directory
   installs `evdev-binary` without a build and gives a working command.
-- `scripts/check.sh`: format, lint and strict type check clean; 705 tests pass (unit, integration with a uinput
+- `scripts/check.sh`: format, lint and strict type check clean; 720 tests pass (unit, integration with a uinput
   test source pad, end to end in a pseudo-terminal read with `pyte`).
 - Stages 14–19 work with the real pads (stage 20).
 - Installed on this machine with `uv tool install` from GitHub; the KDE Plasma menu lists the entry and it
@@ -194,9 +197,13 @@ test lists in design.md section 20 and its stage sections.
   `ControlCharacterInPath`: a tab or another control character cannot be written in a desktop entry value
   either.
 
+- Stage 22: upper bounds `evdev`/`evdev-binary` `<3`, `tomlkit` `<1`; `version.py` (`version_text`,
+  `installed_version`), option `--version`; README: `git` in the requirements, "Update" section; release steps
+  in design.md section 21; version `0.2.0`, tag `v0.2.0`, GitHub release. 720 tests pass.
+
 ## Next
 
-- Stage 22: build test-first (design.md section 20o), then the release `v0.2.0`.
+- `uv tool upgrade controller-layout-swapper` on this machine from `ff23b7c` to `v0.2.0` (user).
 - Stage 23: plan of the update key (Q27).
 - Stage 24: plan of the swap editor (Q26).
 - Steam Input test in SnowRunner with Steam Input on (user); README "Steam" section from its result.
