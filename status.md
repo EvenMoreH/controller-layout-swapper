@@ -37,8 +37,14 @@
 
 ## Handoff (2026-11-28)
 
+Paused for a test period: `v0.5.0` is the working beta that the user tests in daily use. Resume with the
+changes found in it, then stage 28 (design.md section 22: overview, stages 28 to 30 and open questions 1 to 7;
+the open questions are asked before the stage that needs them, after a short picture of the behavior).
+
 State:
 
+- `main` is clean and pushed to both remotes; nothing is in progress. Commits after `v0.5.0` change only
+  design.md (section 22) and status.md; the code, tests and README are those of `v0.5.0`.
 - Release `v0.5.0` (commit `1533b1e`, stages 26 and 27): tag on both remotes, GitHub release
   `https://github.com/EvenMoreH/controller-layout-swapper/releases/tag/v0.5.0`. `uv tool install` from GitHub
   into a separate directory gives `controller-layout-swapper 0.5.0 (1533b1e)`.
