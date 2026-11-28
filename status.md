@@ -25,7 +25,9 @@
 | 19 | Swaps in lines from left to right, `+N more` when the rows run out (design.md section 14b, AC100–AC102, section 20m) | done |
 | 20 | Test of stages 14–19 with the real pads | done; no fixes needed |
 | 21 | Installation: `evdev-binary` on x86_64, menu entry that adds itself, `--remove-launcher`, help for `/dev/uinput` errors, README "Installation" (design.md section 14c, AC103–AC112, section 20n) | done; checked in KDE Plasma |
-| 22 | Swap editor in the TUI: `e` opens the swap list; new swap, label, delete with a prompt | planned |
+| 22 | Versions and updates: upper bounds, `--version`, release 0.2.0 with tag and GitHub release, README "Update" and `git` (design.md section 14c, AC113–AC116, section 20o) | in progress |
+| 23 | Update key `u` in the TUI: prompt, close, `uv tool upgrade`, start again (Q27) | planned |
+| 24 | Swap editor in the TUI: `e` opens the swap list; new swap, label, delete with a prompt | planned |
 
 ## Handoff (2026-11-28)
 
@@ -46,7 +48,12 @@ State:
   `0.1.0` (checked with a local clone); the tool environment keeps its path, so the menu entry stays valid.
   Without a new commit it reports `Nothing to upgrade`.
 
-Facts for stages 21 and 22:
+Facts for stages 21 to 23:
+
+- `uv tool install` and `uv tool upgrade` from a git URL need the `git` program (`Git executable not found`
+  without it).
+- The installed tool environment has `uv-receipt.toml` in `sys.prefix`; the package metadata has
+  `direct_url.json` with `vcs_info.commit_id` (this machine: `ff23b7c`).
 
 - `evdev` 2.0.0 is a source package on PyPI: it builds with a C compiler and the kernel headers
   (`linux/input.h`). `evdev-binary` 2.0.0 has x86_64 wheels only (manylinux_2_34 and musllinux_1_2, CPython
@@ -189,8 +196,9 @@ test lists in design.md section 20 and its stage sections.
 
 ## Next
 
-- Updates: decision on version numbers, `--version` and upper bounds for dependencies (open).
-- Stage 22: plan of the swap editor (Q26).
+- Stage 22: build test-first (design.md section 20o), then the release `v0.2.0`.
+- Stage 23: plan of the update key (Q27).
+- Stage 24: plan of the swap editor (Q26).
 - Steam Input test in SnowRunner with Steam Input on (user); README "Steam" section from its result.
 
 ## Later
@@ -226,7 +234,10 @@ test lists in design.md section 20 and its stage sections.
 | Q23 | Menu entry | added by the tool at start; written again when its text differs |
 | Q24 | Menu entry feedback | desktop notification when added and when writing fails |
 | Q25 | Turning the menu entry off | `--remove-launcher` deletes it and sets `launcher = false` in `settings.toml` |
-| Q26 | Swap editor | key `e`; delete asks first; its own stage (22) |
+| Q26 | Swap editor | key `e`; delete asks first; its own stage (24) |
+| Q27 | Update from the TUI | key `u` with a prompt; the TUI closes, `uv tool upgrade` runs in the terminal, the tool starts again with the same options; its own stage (23) |
+| Q28 | Versions | `0.MINOR.PATCH`; first release `0.2.0` with tag `v0.2.0` and a GitHub release |
+| Q29 | Dependency bounds | `evdev-binary` and `evdev` `<3`, `tomlkit` `<1` |
 
 ## Needs hardware
 

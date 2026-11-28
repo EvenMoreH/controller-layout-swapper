@@ -556,6 +556,7 @@ removes the virtual pad. Exit status 0.
 controller-layout-swapper [--profile PATH] [--device PATH | --name TEXT] [--no-notify]
 controller-layout-swapper --list-devices [--name TEXT]
 controller-layout-swapper --remove-launcher
+controller-layout-swapper --version
 python -m controller_layout_swapper [same options]
 ```
 
@@ -567,13 +568,14 @@ python -m controller_layout_swapper [same options]
 | `--list-devices` | print the candidates (section 12) and exit |
 | `--no-notify` | no desktop notifications |
 | `--remove-launcher` | remove the menu entry, set `launcher = false` (section 14c) and exit |
+| `--version` | print the version (section 14c) and exit |
 
 `--device` with `--name`, `--device` with `--list-devices`, `--remove-launcher` with `--list-devices`, and an empty `--name` are
 command line errors. Other options have no effect with `--remove-launcher`.
 
 | Exit status | Cause |
 |---|---|
-| 0 | quit by key or signal; `--list-devices`; `--remove-launcher` |
+| 0 | quit by key or signal; `--list-devices`; `--remove-launcher`; `--version` |
 | 1 | the virtual pad cannot be created (message on stderr, for example missing access to `/dev/uinput`) |
 | 2 | `--profile` load error, the profile directory cannot be prepared, invalid command line, standard input or output is not a terminal, or a `--remove-launcher` error |
 
@@ -891,6 +893,27 @@ configuration directory are created when missing), then deletes the menu entry. 
 `Menu entry removed: <path>`, or `No menu entry: <path>` when the file is missing; exit 0. An error prints
 `<path>: <reason>` on stderr; exit 2. Setting `launcher = true` or removing the key turns the entry on again.
 
+Installing and updating from a git URL needs the `git` program: without it uv stops with `Git executable not
+found`.
+
+Update: `uv tool upgrade controller-layout-swapper` installs the latest commit of the default branch, also when
+the version number is the same; without a new commit it prints `Nothing to upgrade`. The tool environment keeps
+its path (`~/.local/share/uv/tools/controller-layout-swapper/`), so the menu entry stays valid. Profiles and
+`settings.toml` are not part of the tool environment and stay. A running tool keeps the code it started with.
+
+The installed version comes from the package metadata (`importlib.metadata`), the commit from the
+`direct_url.json` file that the installer writes into the package metadata (PEP 610). `--version` prints
+`controller-layout-swapper <version>`, followed by:
+
+| `direct_url.json` | Suffix |
+|---|---|
+| `vcs_info.commit_id` (string) | ` (<first 7 characters of the commit>)` |
+| `dir_info.editable = true` (`uv run` in a copy of the repository) | ` (editable)` |
+| missing, invalid JSON, or neither key | none |
+
+Versions are `0.MINOR.PATCH`: MINOR for new behavior, PATCH for fixes only. Each release has the tag
+`v<version>` on both remotes and a GitHub release with the changes (section 21, "Releases").
+
 ## 15. Hardware probe results
 
 Probed on 2026-11-27 with both dongles connected over USB, pads in X-input mode.
@@ -964,6 +987,7 @@ src/controller_layout_swapper/
   virtual_pad.py     uinput device (evdev)
   notify.py          notify-send
   launcher.py        menu entry: .desktop file, settings key `launcher`
+  version.py         installed version and commit (`--version`)
   view.py            screen layout: cells and styles (section 14b)
   tui.py             curses loop, keys, colors
   app.py             main loop
@@ -1573,6 +1597,17 @@ COLOR_PAIRS: Mapping[int, tuple[int, int]]
 def style_attributes(*, colors: bool) -> Mapping[Style, tuple[int, int]]: ...   # (color pair, attribute bits)
 ```
 
+### Stage 22 contracts
+
+```python
+# version.py
+DIST_NAME = "controller-layout-swapper"
+def version_text(version: str, direct_url: str | None) -> str: ...   # direct_url: text of direct_url.json
+def installed_version() -> str: ...                                    # version_text of the installed package
+
+# __main__.py: parse_args gains --version (argparse "version" action with installed_version())
+```
+
 ### Stage 21 contracts
 
 ```python
@@ -1996,6 +2031,18 @@ COLOR_PAIRS = {1: cyan, 2: green, 3: yellow, 4: red, 5: black on cyan}   # foreg
 - **AC112** The tool started in a pseudo-terminal writes the menu entry of section 14c with its Python into
   `$XDG_DATA_HOME/applications`.
 
+### Stage 22: versions and updates
+
+- **AC113** Runtime dependencies have upper bounds: `evdev-binary>=2.0.0,<3`, `evdev>=2.0.0,<3`,
+  `tomlkit>=0.15,<1`; `uv lock` keeps the locked versions.
+- **AC114** `version_text` gives the text of section 14c for a commit, an editable install, no file, invalid
+  JSON and JSON without the keys; `installed_version` gives the text of the running installation; `--version`
+  prints it and exits 0.
+- **AC115** The version is `0.2.0`; the tag `v0.2.0` is on both remotes and a GitHub release `v0.2.0` lists
+  the changes of stages 21 and 22; the release steps are in section 21.
+- **AC116** README lists `git` in the requirements and has an "Update" section (the command, closing the tool
+  first, what stays) and `--version`.
+
 ## 20. Test list (stage 2)
 
 All unit tests.
@@ -2219,6 +2266,18 @@ nodes by polling with a deadline. They do not write `BTN_MODE`.
 | 150 | main: preparation, start profile, exit statuses | unit | AC75 |
 | 151 | end to end: default profile at start, switch, set default | e2e | AC76 |
 
+## 20o. Test list (stage 22)
+
+| # | Test | Kind | AC |
+|---|---|---|---|
+| 206 | version_text with a commit, an editable install, no file | unit | AC114 |
+| 207 | version_text with invalid JSON, JSON that is not an object, keys of other types | unit | AC114 |
+| 208 | installed_version in the development environment: version of the package metadata, `(editable)` | unit | AC114 |
+| 209 | parse_args --version prints the version and exits 0 | unit | AC114 |
+
+Checked outside the tests: `uv lock` after the bounds; `uv tool install` of `v0.2.0` from GitHub into a
+separate directory and its `--version`.
+
 ## 20n. Test list (stage 21)
 
 | # | Test | Kind | AC |
@@ -2307,8 +2366,8 @@ separate directory gives a working command; the entry in the KDE Plasma menu sta
 | Tool | Use |
 |---|---|
 | `uv` | environment, dependencies, running commands |
-| `evdev-binary` ≥ 2.0 on x86_64, `evdev` ≥ 2.0 on other processors | runtime dependency: the same `evdev` module; `evdev-binary` has wheels only (both ship `py.typed`) |
-| `tomlkit` | runtime dependency: profile text edits that keep comments (ships `py.typed`) |
+| `evdev-binary` ≥ 2.0, < 3 on x86_64, `evdev` ≥ 2.0, < 3 on other processors | runtime dependency: the same `evdev` module; `evdev-binary` has wheels only (both ship `py.typed`) |
+| `tomlkit` ≥ 0.15, < 1 | runtime dependency: profile text edits that keep comments (ships `py.typed`) |
 | `mypy` | strict type check of `src` and `tests` |
 | `ruff` | format and lint |
 | `pytest` | tests |
@@ -2334,6 +2393,19 @@ addopts = ["--strict-markers", "--strict-config"]
 xfail_strict = true
 filterwarnings = ["error"]
 ```
+
+The upper bounds matter for installed copies: `uv tool install` and `uv tool upgrade` resolve the
+dependencies from `pyproject.toml`; `uv.lock` is not part of the package.
+
+### Releases
+
+1. `scripts/check.sh` passes.
+2. `version` in `pyproject.toml` is raised (`0.MINOR.PATCH`, section 14c); `uv lock` updates the project
+   entry in `uv.lock`.
+3. Commit, then the tag `v<version>` on it: `git tag -a v<version> -m "v<version>"`.
+4. `git push origin main --follow-tags` and `git push github main --follow-tags`.
+5. `gh release create v<version> --repo EvenMoreH/controller-layout-swapper --title v<version> --notes-file
+   <file>` with the changes since the previous release.
 
 Known type gap: the `UInput` constructor in `evdev` 2.0.0 annotates `events` as `dict[int, Sequence[int]]`.
 At runtime it also accepts `(code, AbsInfo)` pairs for axes, which the virtual pad needs. `virtual_pad.py`
