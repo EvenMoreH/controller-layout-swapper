@@ -26,17 +26,17 @@
 | 20 | Test of stages 14–19 with the real pads | done; no fixes needed |
 | 21 | Installation: `evdev-binary` on x86_64, menu entry that adds itself, `--remove-launcher`, help for `/dev/uinput` errors, README "Installation" (design.md section 14c, AC103–AC112, section 20n) | done; checked in KDE Plasma |
 | 22 | Versions and updates: upper bounds, `--version`, release 0.2.0 with tag and GitHub release, README "Update" and `git` (design.md section 14c, AC113–AC116, section 20o) | done; release `v0.2.0` |
-| 23 | Update key `U` in the TUI: prompt, close, `uv tool upgrade`, start again (design.md section 14c, AC117–AC124, section 20p) | built; update from GitHub with `U` to be checked by the user |
+| 23 | Update key `U` in the TUI: prompt, close, `uv tool upgrade`, start again (design.md section 14c, AC117–AC124, section 20p) | done; release `v0.3.0`; `U` checked by the user |
 | 24 | Swap editor in the TUI: `e` opens the swap list; new swap, label, delete with a prompt | planned |
 
 ## Handoff (2026-11-28)
 
 State:
 
-- Release `v0.2.0` (commit `dbd838a`): tag on both remotes, GitHub release
-  `https://github.com/EvenMoreH/controller-layout-swapper/releases/tag/v0.2.0`. `uv tool install` from GitHub
-  into a separate directory gives `controller-layout-swapper 0.2.0 (dbd838a)`; `uv tool list` shows `v0.2.0`.
-- The tool installed on this machine is at `ff23b7c` (0.1.0) until `uv tool upgrade` runs.
+- Release `v0.3.0` (commit `01327e4`): tag on both remotes, GitHub release
+  `https://github.com/EvenMoreH/controller-layout-swapper/releases/tag/v0.3.0`. `uv tool install` from GitHub
+  into a separate directory gives `controller-layout-swapper 0.3.0 (01327e4)`; `uv tool list` shows `v0.3.0`.
+- The tool on this machine was updated with `uv tool upgrade`; `U` in it works (checked by the user).
 - Remote `github` is `https://github.com/EvenMoreH/controller-layout-swapper.git` (public; `gh` credential
   helper over HTTPS). `main` is pushed to both remotes.
 - `uv tool install git+https://github.com/EvenMoreH/controller-layout-swapper.git` into a separate directory
@@ -208,9 +208,7 @@ test lists in design.md section 20 and its stage sections.
 
 ## Next
 
-- `uv tool upgrade controller-layout-swapper` on this machine from `ff23b7c` to the stage 23 commit; then `U`
-  in the installed tool (user).
-- Release of stage 23 (`0.3.0` by section 14c; open).
+- Controls panel: `z` and `Shift+z` (shown as `z` / `Z`) cannot be told apart; redesign (open).
 - Stage 24: plan of the swap editor (Q26).
 - Steam Input test in SnowRunner with Steam Input on (user); README "Steam" section from its result.
 
