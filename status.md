@@ -28,7 +28,7 @@
 | 22 | Versions and updates: upper bounds, `--version`, release 0.2.0 with tag and GitHub release, README "Update" and `git` (design.md section 14c, AC113–AC116, section 20o) | done; release `v0.2.0` |
 | 23 | Update key `U` in the TUI: prompt, close, `uv tool upgrade`, start again (design.md section 14c, AC117–AC124, section 20p) | done; release `v0.3.0`; `U` checked by the user |
 | 24 | Controls panel with a `with Shift` section, lower case letters; compact layout from 48 × 18 (design.md section 14b, AC125–AC130, section 20q) | done; checked by the user in the installed tool |
-| 25 | Swap editor in the TUI: `e` opens the swap list; new swap, label, delete with a prompt | planned |
+| 25 | Swap editor in the TUI: `e` opens the swap list; new swap, label, delete with a prompt; `w` writes the list (design.md sections 10 and 14, AC131–AC139, section 20r) | in progress |
 
 ## Handoff (2026-11-28)
 
@@ -213,7 +213,7 @@ test lists in design.md section 20 and its stage sections.
 
 ## Next
 
-- Stage 25: plan of the swap editor (Q26); the `e` row makes 15 key table rows, more than 80 × 18 and 48 × 18 hold.
+- Stage 25: build test-first (design.md section 20r).
 - Steam Input test in SnowRunner with Steam Input on (user); README "Steam" section from its result.
 
 ## Later
@@ -257,6 +257,8 @@ test lists in design.md section 20 and its stage sections.
 | Q31 | After the update | Enter starts the tool again, also after a successful update |
 | Q32 | Shift keys in the Controls panel | lower case letters; Shift keys below a `with Shift` section row; stage 24, before the swap editor |
 | Q33 | Keys box with 14 rows | compact minimum 48 × 18; the box keeps its separator and `Esc close` |
+| Q34 | Key `e` in the key table | its own row after `1-9`; minimum 80 × 19 and 48 × 19 |
+| Q35 | State of an added swap | enabled; enabled swaps that share a control turn off (Q1) |
 
 ## Needs hardware
 

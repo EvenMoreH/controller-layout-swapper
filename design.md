@@ -343,7 +343,7 @@ On a load error the tool prints the message to stderr and exits with status 2, b
 The TUI key `w` (section 14) writes the current state of the tool into the profile file:
 
 - `enabled` (top level): the on-load flag (section 10a);
-- `swaps[].enabled`: the toggle of each swap;
+- `swaps`: the swap list of the swap editor (section 14) with the toggle of each swap;
 - `speed.enabled`, and `factor` and `deadzone` of both game sticks.
 
 The file is read again and changed with `tomlkit`; every other key, comment and the order of the file stay as
@@ -353,8 +353,13 @@ they are on disk. A value is updated where it is: in a table (`[speed.left_stick
 `[speed.right_stick]` tables are added. A comment after a changed value moves by the change in the value's
 length.
 
-The swaps are matched by position: the labels of the swaps in the file must be the labels of the loaded
-profile, in the same order. Otherwise nothing is written (`SwapsChanged`).
+The swaps are matched by position: the labels of the swaps in the file must be the labels of the swaps when
+the profile was loaded or last saved (`ProfileState.base`), in the same order. Otherwise nothing is written
+(`SwapsChanged`). A swap that comes from the file stays in its table with its comments: `label` changes when
+the swap was renamed, `enabled` is set. A deleted swap is removed. An added swap is appended after the last
+swap: a `[[swaps]]` table ending with an empty line when the file has `[[swaps]]` tables, an inline table in
+`swaps = [...]` otherwise. Its keys are `label`, `pair` and `enabled`. When the last `[[swaps]]` table is
+deleted, the file gets `swaps = []` before its other keys (tomlkit).
 
 The changed text is written to a temporary file in the directory of the profile file, which then replaces
 the profile file (`os.replace`). A symbolic link to the profile file stays a link: its target is replaced. The
@@ -510,6 +515,7 @@ section 14b.
 |---|---|
 | space | flip the master switch |
 | `1` … `9` | flip the toggle of swap 1 … 9; keys without a swap do nothing |
+| `e` | open the swap editor; without a profile the message line shows `No profile loaded` |
 | `s` | flip the speed toggle |
 | `z` / `x` | left game stick `factor` − 0.05 / + 0.05 |
 | `c` / `v` | right game stick `factor` − 0.05 / + 0.05 |
@@ -534,6 +540,38 @@ Profile list (section 10a), open over the main screen:
 | `r` | rename the selected profile: opens the name entry with its name |
 | `x`, Delete | delete the selected profile: opens the delete prompt |
 | Esc, `p` | close the list |
+
+Swap editor, open over the main screen:
+
+| Key | Action |
+|---|---|
+| ↑ / ↓ | move the selection |
+| `n` | new swap: opens the first control list; with 9 swaps the message line shows `At most 9 swaps` |
+| `r` | rename the selected swap: opens the label entry with its label |
+| `x`, Delete | delete the selected swap: opens the swap delete prompt |
+| Esc, `e` | close the editor |
+
+New swap: the first control list shows the controls of section 10 (in that order) that have a partner left;
+Enter opens the partner list of that control, Esc goes back to the editor. The partner list shows the controls
+that make a pair with it (section 6) and are not already paired with it (same controls as an existing swap);
+Enter adds the swap, Esc goes back to the first control list. The added swap is the last one, selected and
+enabled: enabled swaps that share a control with it are turned off (section 6, "Shared controls"). Its label
+is `<first> / <second>` with the control names in the order of section 10 (`LB / RT`, `LT / RT`), `Sticks` for
+the stick swap; when the label is taken, ` 2`, ` 3` … is appended.
+
+Control names: `A`, `B`, `X`, `Y`, `LB`, `RB`, `Back`, `Start`, `Guide`, `L3`, `R3`, `LT`, `RT`, `Left stick`,
+`Right stick`; a pair is shown as `<first> ↔ <second>` in the same order.
+
+Label entry: typed characters are added up to 40, Backspace removes the last one, Enter renames the swap
+(`Label is empty` when only spaces are left, `Label already used: <label>` when another swap has it; the
+label is stripped), Esc closes the entry. Swap delete prompt: `y` deletes the swap, `n` and Esc close the
+prompt; the selection stays at its row, or on the last swap. List entries and prompts of the editor go back to
+the editor.
+
+A change in the editor is applied at once: the engine gets the new swap list (a state change, section 7, also
+when the master switch is on), the `Swaps` panel and the keys `1` … `9` follow the list, and `● unsaved`
+shows while the list differs from the file. A rename does not change the engine. `w` writes the list (section
+10), reload and loading another profile drop it.
 
 Name entry: typed characters are added, Backspace removes the last one, Enter creates the profile, Esc closes
 the entry. Unsaved prompt: `w` saves and switches, `n` discards and switches, Esc closes the prompt. Delete
@@ -596,14 +634,16 @@ The screen layout is in section 14b. Message line texts:
 `Profile created: <file name>`, `Create failed: <message>`, `Name is empty`, `Profile renamed: <file name>`,
 `Rename failed: <message>`, `Moved to trash: <file name>`, `Delete failed: <message>`,
 `The active profile cannot be deleted`, `Default profile not set`,
-`Update works only for an installation made with uv tool install`.
+`Update works only for an installation made with uv tool install`, `Swap added: <label>`,
+`Swap renamed: <label>`, `Swap deleted: <label>`, `At most 9 swaps`, `Label is empty`,
+`Label already used: <label>`.
 
 Each message has a tone (`Tone`), which sets its symbol and style on the message line:
 
 | Tone | Messages |
 |---|---|
-| `SUCCESS` (`✔`, green) | `Controller connected`, `Profile reloaded`, `Profile saved`, `Profile loaded`, `Default profile`, `Profile created`, `Profile renamed`, `Moved to trash` |
-| `ERROR` (`✖`, red) | `Controller disconnected` (both), `Cannot open`, `Reload failed`, `Save failed`, `No profile loaded`, `Load failed`, `Default failed`, `Create failed`, `Name is empty`, `Rename failed`, `Delete failed`, `The active profile cannot be deleted`, `Update works only for an installation made with uv tool install`, the start message without a profile, `Profile ON` / `Profile OFF` with a notification error |
+| `SUCCESS` (`✔`, green) | `Controller connected`, `Profile reloaded`, `Profile saved`, `Profile loaded`, `Default profile`, `Profile created`, `Profile renamed`, `Moved to trash`, `Swap added`, `Swap renamed`, `Swap deleted` |
+| `ERROR` (`✖`, red) | `Controller disconnected` (both), `Cannot open`, `Reload failed`, `Save failed`, `No profile loaded`, `Load failed`, `Default failed`, `Create failed`, `Name is empty`, `Rename failed`, `Delete failed`, `The active profile cannot be deleted`, `Update works only for an installation made with uv tool install`, `At most 9 swaps`, `Label is empty`, `Label already used`, the start message without a profile, `Profile ON` / `Profile OFF` with a notification error |
 | `INFO` (no symbol) | the other messages, and no message |
 
 ## 14b. Screen layout
@@ -619,9 +659,9 @@ character turns the other half into a space.
 
 | Terminal | Layout |
 |---|---|
-| at least 80 × 18 | wide: panels in a left column, the key table in a right column |
-| at least 48 × 18, not wide | compact: panels without the key table, one key line, `?` opens the key table |
-| smaller | empty except `Terminal too small: <w> × <h>, needs 48 × 18` in the middle row, centered (`WARN`) |
+| at least 80 × 19 | wide: panels in a left column, the key table in a right column |
+| at least 48 × 19, not wide | compact: panels without the key table, one key line, `?` opens the key table |
+| smaller | empty except `Terminal too small: <w> × <h>, needs 48 × 19` in the middle row, centered (`WARN`) |
 
 The sizes do not depend on the profile, so loading a profile does not change the layout. The swaps take the
 rows they need up to the message line; swaps that do not fit are counted on the last row (below).
@@ -634,14 +674,15 @@ Wide layout at 80 × 24:
 │ One-hand (right) ★ default ││   ▄▀▀▄ █▄ █    ││ space    switch on/off       │
 │ one-hand-right.toml        ││   █  █ █▀▄█    ││ L3+R3    switch, hold 1.0 s  │
 │ On at load   ON  ● unsaved ││   ▀▄▄▀ █ ▀█    ││ 1-9      swap on/off         │
-╰────────────────────────────╯╰────────────────╯│ s        stick speed on/off  │
-╭─ Stick speed ─────────────────────────── ON ─╮│ z x      left speed - +      │
-│ Left   1.00  █████░░░░░  dead zone 0.00      ││ c v      right speed - +     │
-│ Right  0.60  ███░░░░░░░  dead zone 0.25      ││ o        on at load on/off   │
-╰──────────────────────────────────────────────╯│ w r      save/reload profile │
-╭─ Swaps ──────────────────────────────────────╮│ p        profiles            │
-│ 1 ■ Sticks   2 ■ LT / RB   3 □ LB / RT       ││ q        quit                │
-╰──────────────────────────────────────────────╯│ ── with Shift ────────────── │
+╰────────────────────────────╯╰────────────────╯│ e        edit swaps          │
+╭─ Stick speed ─────────────────────────── ON ─╮│ s        stick speed on/off  │
+│ Left   1.00  █████░░░░░  dead zone 0.00      ││ z x      left speed - +      │
+│ Right  0.60  ███░░░░░░░  dead zone 0.25      ││ c v      right speed - +     │
+╰──────────────────────────────────────────────╯│ o        on at load on/off   │
+╭─ Swaps ──────────────────────────────────────╮│ w r      save/reload profile │
+│ 1 ■ Sticks   2 ■ LT / RB   3 □ LB / RT       ││ p        profiles            │
+╰──────────────────────────────────────────────╯│ q        quit                │
+                                                │ ── with Shift ────────────── │
                                                 │ z x      left dead zone - +  │
                                                 │ c v      right dead zone - + │
                                                 │ u        update the tool     │
@@ -651,11 +692,10 @@ Wide layout at 80 × 24:
 
 
 
-
  ✔ Profile saved: /p/one-hand-right.toml
 ```
 
-Compact layout at 48 × 18, master switch off:
+Compact layout at 48 × 19, master switch off:
 
 ```
  ● 8BitDo Ultimate 2C Wire…  /dev/input/event28
@@ -671,6 +711,7 @@ Compact layout at 48 × 18, master switch off:
 ╭─ Swaps ──────────────────────── not applied ─╮
 │ 1 ■ Sticks   2 ■ LT / RB   3 □ LB / RT       │
 ╰──────────────────────────────────────────────╯
+
 
 
 
@@ -715,7 +756,7 @@ Wide layout, rows from the top (L = `width − 32`, the left column width):
 | 1–5 | panel `Profile`, columns 0 … L−19, 3 content rows; panel `Switch`, columns L−18 … L−1 |
 | 6–9 | panel `Stick speed`, columns 0 … L−1, 2 content rows |
 | 10 … | panel `Swaps`, columns 0 … L−1, at most `height − 13` content rows |
-| 1–16 | panel `Controls`, columns L … width−1, the key table (14 rows) |
+| 1–17 | panel `Controls`, columns L … width−1, the key table (15 rows) |
 | height−1 | message line |
 
 Compact layout, rows from the top:
@@ -793,6 +834,7 @@ section row is `── with Shift ` followed by `─` up to the width of the tab
 space    switch on/off
 L3+R3    switch, hold 1.0 s
 1-9      swap on/off
+e        edit swaps
 s        stick speed on/off
 z x      left speed - +
 c v      right speed - +
@@ -818,6 +860,10 @@ the inside cleared.
 | delete prompt | title `Move to trash` | `<name> (<file>)`; `y  move to the trash`; `Esc  back` |
 | update prompt | title `Update` | `Installed: <version label>`; `Closes the tool, installs the latest`; `version and starts the tool again.`; `The game loses the pad until then.`; `y  update`; `Esc  back` |
 | key table | title `Keys`, width 32 | the key table; a separator `├─…─┤`; `Esc close` |
+| swap editor | title `Swaps`, width `min(width − 8, 60)` | one row per swap; a separator `├─…─┤`; `n new  r rename  x delete  Esc close` (keys `KEY`) |
+| control list | title `New swap: first control` or `New swap: <name> with`, width `min(width − 8, 40)` | one row per visible control; a separator `├─…─┤` (with ` <first>–<last> of <n> ` at its right end when not all are visible); `Enter choose  Esc back` |
+| label entry | title `Rename swap`, width `min(width − 8, 56)` | `Label: <text>█` (as the name entry); `Enter rename  Esc back` |
+| swap delete prompt | title `Delete swap` | `<label> (<pair>)`; `y  delete`; `Esc  back` |
 
 Prompt boxes are as wide as their longest row + 4, at least 40 and at most `width − 8` cells.
 
@@ -834,6 +880,16 @@ name is shortened to the room before them. A broken entry: `! <file name>` (`ERR
 error (`DIM`) from column 2, shortened to the row. When the list keys do not fit one row of the box, they take
 two: `Enter load  d default  n new` and `r rename  x delete  Esc close`; then at most `height − 7` entries are
 visible.
+
+Swap editor rows: column 0 `▶` (`ACCENT`) for the selected swap; at column 2 the number (`KEY`), the toggle
+(`■` `ON` or `□` `OFF`) and the label (24 cells, shortened with `…`); the pair at column 32 (`DIM`). The selected
+row has the `SELECTED` style in every cell. Without swaps: `(no swaps)` (`DIM`). In a box with less than 56
+content cells the rows have no pair column and the label takes the rest of the row; the keys take two rows when
+they do not fit one: `n new  r rename` and `x delete  Esc close`.
+
+Control list rows: column 0 `▶` (`ACCENT`) for the selected control, the control name at column 2; the selected
+row has the `SELECTED` style. At most `height − 6` controls are visible; the first visible control is
+`max(0, selected − visible + 1)`.
 
 Styles (`Style`) and their curses attributes:
 
@@ -1009,6 +1065,7 @@ src/controller_layout_swapper/
   profile_dir.py     profile directory, settings.toml, trash, FileProfileStore
   config.py          profile file load and save, error messages
   profile_edit.py    profile state and name written into profile text (tomlkit)
+  swaps.py           swap pairs, control names and labels of the swap editor
   engine.py          mapping, swaps, master switch, transition, chord, stick speed routing
   speed.py           stick speed curve (section 6a)
   evdev_codes.py     Control ↔ evdev code
@@ -1627,6 +1684,81 @@ COLOR_PAIRS: Mapping[int, tuple[int, int]]
 def style_attributes(*, colors: bool) -> Mapping[Style, tuple[int, int]]: ...   # (color pair, attribute bits)
 ```
 
+### Stage 25 contracts
+
+```python
+# swaps.py
+ALL_CONTROLS: tuple[SwapControl, ...]                     # order of section 10
+LABEL_LIMIT = 40
+def control_name(control: SwapControl) -> str: ...       # "LB", "Left stick"
+def make_swap(first: SwapControl, second: SwapControl) -> Swap | None: ...   # None: not a pair (section 6)
+def pair_controls(swap: Swap) -> tuple[SwapControl, SwapControl]: ...       # in the order of ALL_CONTROLS
+def pair_names(swap: Swap) -> tuple[str, str]: ...       # file names: ("lb", "rt")
+def pair_text(swap: Swap) -> str: ...                    # "LB ↔ RT"
+def first_controls(swaps: Sequence[Swap]) -> tuple[SwapControl, ...]: ...
+def partners(first: SwapControl, swaps: Sequence[Swap]) -> tuple[SwapControl, ...]: ...
+def auto_label(swap: Swap, taken: Collection[str]) -> str: ...
+
+@dataclass(frozen=True, slots=True)
+class LabelEmpty: ...
+@dataclass(frozen=True, slots=True)
+class LabelTaken:
+    label: str
+type LabelError = LabelEmpty | LabelTaken
+def check_label(text: str, taken: Collection[str]) -> str | LabelError: ...   # the stripped label
+
+# profile.py: _parse_pair uses make_swap
+
+# profile_edit.py
+@dataclass(frozen=True, slots=True)
+class SwapState:
+    label: str
+    swap: Swap
+    enabled: bool
+    origin: int | None             # index in ProfileState.base; None: added in the TUI
+
+@dataclass(frozen=True, slots=True)
+class ProfileState:
+    on_load: bool
+    base: tuple[str, ...]          # swap labels of the file the state comes from, in order
+    swaps: tuple[SwapState, ...]   # swaps from the file in file order, then the added ones
+    speed: SpeedSettings
+def saved_state(profile: Profile) -> ProfileState: ...      # origins 0 … n−1, base = the labels
+# with_state: SwapsDiffer when the file labels are not state.base; ValueError when the origins are not
+# increasing or an added swap comes before a swap from the file
+
+# app.py
+class OpenSwaps: ...          # MainAction (e)
+class NewSwap: ...            # OverlayAction (n in the swap editor)
+class ChooseSelected: ...     # OverlayAction (Enter in a control list)
+# MoveSelection, RenameSelected, DeleteSelected, ConfirmDelete, TypeText, DeleteText, ConfirmName and
+# CloseOverlay also act in the swap editor and its boxes
+
+@dataclass(frozen=True, slots=True)
+class SwapListEntry:
+    label: str
+    pair: str
+    enabled: bool
+@dataclass(frozen=True, slots=True)
+class SwapEditor:             # Overlay
+    entries: tuple[SwapListEntry, ...]
+    selected: int
+@dataclass(frozen=True, slots=True)
+class ControlPicker:          # Overlay
+    title: str
+    options: tuple[str, ...]
+    selected: int
+@dataclass(frozen=True, slots=True)
+class LabelEntry:             # Overlay
+    text: str
+@dataclass(frozen=True, slots=True)
+class SwapDeletePrompt:       # Overlay
+    label: str
+    pair: str
+
+# view.py: KeyRow("e", "edit swaps") after "1-9"; WIDE_MIN_HEIGHT = 19; MIN_HEIGHT = 19
+```
+
 ### Stage 24 contracts
 
 ```python
@@ -2167,6 +2299,29 @@ COLOR_PAIRS = {1: cyan, 2: green, 3: yellow, 4: red, 5: black on cyan}   # foreg
 - **AC130** README lists the Shift keys as `Shift` + `z` / `x`, `Shift` + `c` / `v`, `Shift` + `u` and the
   compact size 48 × 18; section 14b shows the new panel and sizes.
 
+### Stage 25: swap editor
+
+- **AC131** `e` opens the swap editor with the selection on the first swap; Esc and `e` close it; without a
+  profile `e` shows `No profile loaded` and opens nothing.
+- **AC132** `n` opens the first control list and then the partner list of section 14; Enter adds the swap as
+  the last one, selected, enabled, with its label, and turns off the enabled swaps that share a control with
+  it; Esc goes back one box; with 9 swaps `n` shows `At most 9 swaps`.
+- **AC133** `r` opens the label entry with the label; Enter renames with the stripped label; an empty or taken
+  label shows its message and the entry stays; at most 40 characters.
+- **AC134** `x` and Delete open the swap delete prompt; `y` deletes the swap; `n` and Esc go back; the selection
+  stays at its row or on the last swap.
+- **AC135** The engine gets the edited list at once, the `Swaps` panel and `1` … `9` follow it, `● unsaved`
+  shows while the list differs from the file (adding and deleting the same swap leaves no change).
+- **AC136** `w` writes the swap list as section 10 says (renamed, deleted and added swaps, comments of the
+  other swaps and the rest of the file kept; `SwapsChanged` when the file swaps changed); after saving the list
+  is the saved state; a new profile from the profile list copies the edited list.
+- **AC137** Reload and loading another profile drop the edits; loading another profile with edits opens the
+  unsaved prompt.
+- **AC138** The key table has `e  edit swaps` after `1-9` (15 rows); the wide layout starts at 80 × 19, the
+  compact layout at 48 × 19 (`needs 48 × 19`); README has a "Swap editor" section and the new sizes.
+- **AC139** End to end: `e`, `n`, LB, RT, Esc, `w` writes the new swap into the file, and LB on the source pad
+  comes out as RT on the virtual pad.
+
 ## 20. Test list (stage 2)
 
 All unit tests.
@@ -2389,6 +2544,31 @@ nodes by polling with a deadline. They do not write `BTN_MODE`.
 | 149 | render profile line and overlays | unit | AC74 |
 | 150 | main: preparation, start profile, exit statuses | unit | AC75 |
 | 151 | end to end: default profile at start, switch, set default | e2e | AC76 |
+
+## 20r. Test list (stage 25)
+
+| # | Test | Kind | AC |
+|---|---|---|---|
+| 227 | make_swap for every kind of pair and every invalid pair; pair_controls, pair_names, pair_text | unit | AC132 |
+| 228 | first_controls and partners: all free, a pair taken, the stick swap taken, no partner left | unit | AC132 |
+| 229 | auto_label (taken labels get a number), control_name, check_label (empty, taken, stripped, own label) | unit | AC132, AC133 |
+| 230 | with_state: rename, delete, add to `[[swaps]]`, to `swaps = [...]`, to `swaps = []`, delete all, comments kept | unit | AC136 |
+| 231 | with_state: SwapsDiffer for other file labels; ValueError for origins out of order | unit | AC136 |
+| 232 | session: e opens and closes the editor; without a profile the message | unit | AC131 |
+| 233 | session: new swap through both lists, Esc back, label, enabled, shared control turned off, 9 swaps | unit | AC132, AC135 |
+| 234 | session: rename, empty and taken label | unit | AC133 |
+| 235 | session: delete prompt, y, n, Esc, selection after delete | unit | AC134 |
+| 236 | session: engine outputs follow the list, panel and 1 … 9, unsaved and back to saved | unit | AC135 |
+| 237 | session: w writes the list, reload drops it, switching asks, a new profile copies it | unit | AC136, AC137 |
+| 238 | key_action in the editor, the control lists, the label entry and the swap delete prompt | unit | AC131–AC134 |
+| 239 | render: editor wide and narrow, empty, control list with scrolling, label entry, delete prompt | unit | AC131–AC134 |
+| 240 | key table with `e`; sizes 80 × 19 and 48 × 19, size message | unit | AC138 |
+| 241 | FileProfileStore.save and create with an edited list on a real file | unit (tmp_path) | AC136 |
+| 242 | parse_profile errors for pairs stay as before with make_swap | unit | AC132 |
+| 243 | end to end: e, n, LB, RT, Esc, w; the file and the virtual pad | e2e | AC139 |
+
+Existing tests change with the state type: every `ProfileState` gets `base` and `SwapState` entries; the
+layout tests move to 80 × 19 and 48 × 19. Checked outside the tests: a new swap in a game (user).
 
 ## 20q. Test list (stage 24)
 
