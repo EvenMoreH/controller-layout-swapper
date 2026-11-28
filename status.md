@@ -23,33 +23,29 @@
 | 17 | Two layouts (wide with the key table, compact for large fonts), block letters for the master switch, `?` key table (design.md section 14b, AC88–AC95, section 20k) | done |
 | 18 | `Switch` box between `Profile` and `Controls`, 3-row block letters (design.md section 14b, AC96–AC99, section 20l) | done |
 | 19 | Swaps in lines from left to right, `+N more` when the rows run out (design.md section 14b, AC100–AC102, section 20m) | done |
-| 20 | Test of stages 14–19 with the real pads (checklist in "Handoff") | in progress |
+| 20 | Test of stages 14–19 with the real pads | done; no fixes needed |
 
 ## Handoff (2026-11-28)
 
 State:
 
-- Last commit `ec3ef84` on `origin/main`; working tree clean.
+- Code unchanged since `ec3ef84`; `origin/main` holds it.
 - `scripts/check.sh`: format, lint and strict type check clean; 650 tests pass (unit, integration with a uinput
   test source pad, end to end in a pseudo-terminal read with `pyte`).
-- Stages 14–19 are checked with tests and the uinput test source pad only. The `DIM` attribute is not checked:
-  `pyte` does not record it.
+- Stages 14–19 work with the real pads (stage 20).
 
-Test of stages 14–19 with the real pads, in the terminal of Zed (`TERM_PROGRAM=zed`, KDE Plasma):
+Open topics for the next stage (not decided):
 
-1. Start without `--profile`: the default profile loads; screen as in design.md section 14b; `ON` green,
-   `OFF` dim in the `Switch` box.
-2. Master switch with space and with L3 + R3 held for the hold time.
-3. Profile list `p`: ↑ / ↓, Enter switches; unsaved prompt (`w`, `n`, Esc); `d` default; `n` new profile;
-   `r` rename; `x` delete to the trash.
-4. Swaps `1`–`9`, stick speed `s`, `z` / `x` / `c` / `v` and Shift; `w` writes, `r` reloads; effect in the game.
-5. Larger terminal font or smaller window: compact layout below 80 × 18, size message below 48 × 17; `?` key
-   table box; redraw after a resize.
-6. Pad unplugged and plugged in again while the tool runs.
-
-After the test:
-
-- Fixes from the test results.
+- Use without programming knowledge: installation, start without typing a command, adding and removing swaps
+  (the TUI switches swaps on and off; the swap list is edited in the profile file), Steam Input per game.
+- Other Linux distributions. `evdev` 2.0.0 is a source package on PyPI: it builds with a C compiler and the
+  kernel headers (`linux/input.h`). `evdev-binary` 2.0.0 on PyPI has x86_64 wheels (manylinux_2_34 and
+  musllinux_1_2, CPython 3.11–3.13 and later). Event node access by `uaccess` needs systemd-logind;
+  `/dev/uinput` access needs Steam's udev rules or the rule in README "Permissions".
+- Windows: `evdev`, uinput, `select` on standard input, `curses`, `notify-send` and the XDG paths are Linux or
+  Unix only. `controls`, `engine`, `events`, `normalize`, `profile`, `profile_edit` and `speed` hold no Linux
+  calls; `app` imports `device.Disconnected` (`device` imports `evdev`) and `profile_dir` (XDG paths), and
+  `view` imports `app`.
 - "Later" items. The tool exits with status 2 without a terminal on standard input and output, so a systemd
   user service needs a run mode without the TUI. A tray icon in KDE Plasma uses StatusNotifierItem over D-Bus.
 
@@ -159,9 +155,16 @@ test lists in design.md section 20 and its stage sections.
   unchanged (80 × 18, 48 × 17). Existing tests changed with the layout: the swap rows in the screen texts and
   the nine-swap tests in `test_view.py`.
 
+- Stage 20: test with the real pads in the terminal of Zed (KDE Plasma). Each item works: start without
+  `--profile` with the default profile and the `Switch` box colors; master switch with space and with L3 + R3;
+  profile list (switch, unsaved prompt, default, new profile, rename, delete to the trash); swaps, stick speed
+  keys with Shift, `w` and `r`, with the effect in the game; compact layout, size message, `?` box and redraw
+  after a resize; pad unplugged and plugged in again. A pad of another model connected in place of the first
+  one was picked up and the tool went on.
+
 ## Next
 
-- Stage 20: test of stages 14–19 with the real pads (checklist in "Handoff"), then fixes from its results.
+- Choice of the next stage from the open topics in "Handoff".
 
 ## Later
 
