@@ -27,7 +27,8 @@
 | 21 | Installation: `evdev-binary` on x86_64, menu entry that adds itself, `--remove-launcher`, help for `/dev/uinput` errors, README "Installation" (design.md section 14c, AC103–AC112, section 20n) | done; checked in KDE Plasma |
 | 22 | Versions and updates: upper bounds, `--version`, release 0.2.0 with tag and GitHub release, README "Update" and `git` (design.md section 14c, AC113–AC116, section 20o) | done; release `v0.2.0` |
 | 23 | Update key `U` in the TUI: prompt, close, `uv tool upgrade`, start again (design.md section 14c, AC117–AC124, section 20p) | done; release `v0.3.0`; `U` checked by the user |
-| 24 | Swap editor in the TUI: `e` opens the swap list; new swap, label, delete with a prompt | planned |
+| 24 | Controls panel with a `with Shift` section, lower case letters; compact layout from 48 × 18 (design.md section 14b, AC125–AC130, section 20q) | in progress |
+| 25 | Swap editor in the TUI: `e` opens the swap list; new swap, label, delete with a prompt | planned |
 
 ## Handoff (2026-11-28)
 
@@ -208,8 +209,8 @@ test lists in design.md section 20 and its stage sections.
 
 ## Next
 
-- Controls panel: `z` and `Shift+z` (shown as `z` / `Z`) cannot be told apart; redesign (open).
-- Stage 24: plan of the swap editor (Q26).
+- Stage 24: build test-first (design.md section 20q).
+- Stage 25: plan of the swap editor (Q26); the `e` row makes 15 key table rows, more than 80 × 18 and 48 × 18 hold.
 - Steam Input test in SnowRunner with Steam Input on (user); README "Steam" section from its result.
 
 ## Later
@@ -245,12 +246,14 @@ test lists in design.md section 20 and its stage sections.
 | Q23 | Menu entry | added by the tool at start; written again when its text differs |
 | Q24 | Menu entry feedback | desktop notification when added and when writing fails |
 | Q25 | Turning the menu entry off | `--remove-launcher` deletes it and sets `launcher = false` in `settings.toml` |
-| Q26 | Swap editor | key `e`; delete asks first; its own stage (24) |
+| Q26 | Swap editor | key `e`; delete asks first; its own stage (25) |
 | Q27 | Update from the TUI | key `U` (Shift+u) with a prompt; the TUI closes, `uv tool upgrade` runs in the terminal, Enter starts the tool again with the same options; its own stage (23) |
 | Q28 | Versions | `0.MINOR.PATCH`; first release `0.2.0` with tag `v0.2.0` and a GitHub release |
 | Q29 | Dependency bounds | `evdev-binary` and `evdev` `<3`, `tomlkit` `<1` |
 | Q30 | Room for `U` in the key table | `w` and `r` share a row; layout sizes unchanged |
 | Q31 | After the update | Enter starts the tool again, also after a successful update |
+| Q32 | Shift keys in the Controls panel | lower case letters; Shift keys below a `with Shift` section row; stage 24, before the swap editor |
+| Q33 | Keys box with 14 rows | compact minimum 48 × 18; the box keeps its separator and `Esc close` |
 
 ## Needs hardware
 

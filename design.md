@@ -620,8 +620,8 @@ character turns the other half into a space.
 | Terminal | Layout |
 |---|---|
 | at least 80 × 18 | wide: panels in a left column, the key table in a right column |
-| at least 48 × 17, not wide | compact: panels without the key table, one key line, `?` opens the key table |
-| smaller | empty except `Terminal too small: <w> × <h>, needs 48 × 17` in the middle row, centered (`WARN`) |
+| at least 48 × 18, not wide | compact: panels without the key table, one key line, `?` opens the key table |
+| smaller | empty except `Terminal too small: <w> × <h>, needs 48 × 18` in the middle row, centered (`WARN`) |
 
 The sizes do not depend on the profile, so loading a profile does not change the layout. The swaps take the
 rows they need up to the message line; swaps that do not fit are counted on the last row (below).
@@ -637,15 +637,15 @@ Wide layout at 80 × 24:
 ╰────────────────────────────╯╰────────────────╯│ s        stick speed on/off  │
 ╭─ Stick speed ─────────────────────────── ON ─╮│ z x      left speed - +      │
 │ Left   1.00  █████░░░░░  dead zone 0.00      ││ c v      right speed - +     │
-│ Right  0.60  ███░░░░░░░  dead zone 0.25      ││ Z X      left dead zone - +  │
-╰──────────────────────────────────────────────╯│ C V      right dead zone - + │
-╭─ Swaps ──────────────────────────────────────╮│ o        on at load on/off   │
-│ 1 ■ Sticks   2 ■ LT / RB   3 □ LB / RT       ││ w r      save/reload profile │
-╰──────────────────────────────────────────────╯│ p        profiles            │
-                                                │ U        update the tool     │
-                                                │ q        quit                │
+│ Right  0.60  ███░░░░░░░  dead zone 0.25      ││ o        on at load on/off   │
+╰──────────────────────────────────────────────╯│ w r      save/reload profile │
+╭─ Swaps ──────────────────────────────────────╮│ p        profiles            │
+│ 1 ■ Sticks   2 ■ LT / RB   3 □ LB / RT       ││ q        quit                │
+╰──────────────────────────────────────────────╯│ ── with Shift ────────────── │
+                                                │ z x      left dead zone - +  │
+                                                │ c v      right dead zone - + │
+                                                │ u        update the tool     │
                                                 ╰──────────────────────────────╯
-
 
 
 
@@ -655,7 +655,7 @@ Wide layout at 80 × 24:
  ✔ Profile saved: /p/one-hand-right.toml
 ```
 
-Compact layout at 48 × 17, master switch off:
+Compact layout at 48 × 18, master switch off:
 
 ```
  ● 8BitDo Ultimate 2C Wire…  /dev/input/event28
@@ -671,6 +671,7 @@ Compact layout at 48 × 17, master switch off:
 ╭─ Swaps ──────────────────────── not applied ─╮
 │ 1 ■ Sticks   2 ■ LT / RB   3 □ LB / RT       │
 ╰──────────────────────────────────────────────╯
+
 
 
  ✔ Profile saved: /p/one-hand-right.toml
@@ -714,7 +715,7 @@ Wide layout, rows from the top (L = `width − 32`, the left column width):
 | 1–5 | panel `Profile`, columns 0 … L−19, 3 content rows; panel `Switch`, columns L−18 … L−1 |
 | 6–9 | panel `Stick speed`, columns 0 … L−1, 2 content rows |
 | 10 … | panel `Swaps`, columns 0 … L−1, at most `height − 13` content rows |
-| 1–15 | panel `Controls`, columns L … width−1, the key table (13 rows) |
+| 1–16 | panel `Controls`, columns L … width−1, the key table (14 rows) |
 | height−1 | message line |
 
 Compact layout, rows from the top:
@@ -772,7 +773,7 @@ swaps that fit beside `+<n> more` (`DIM`, 3 spaces after the last swap), where `
 shown; when none fits beside it, the row shows only `+<n> more`. Without swaps: `(no swaps in profile)`
 (`DIM`).
 
-Nine swaps in the compact layout at 48 × 17 (3 rows):
+Nine swaps in a `Swaps` panel with 3 rows:
 
 ```
 ╭─ Swaps ──────────────────────────────────────╮
@@ -782,8 +783,11 @@ Nine swaps in the compact layout at 48 × 17 (3 rows):
 ╰──────────────────────────────────────────────╯
 ```
 
-Key table (`controls(hold_ms)`), in the `Controls` panel and the `Keys` box: the key at column 0 (`KEY`), the
-description at column 9 (`NORMAL`), the hold time in seconds with 1 decimal:
+Key table (`controls(hold_ms)`), in the `Controls` panel and the `Keys` box: key rows with the key at column 0
+(`KEY`) and the description at column 9 (`NORMAL`), the hold time in seconds with 1 decimal. Letters are lower
+case, as printed on the keyboard; the keys below the section row `with Shift` are pressed with Shift. The
+section row is `── with Shift ` followed by `─` up to the width of the table (28 cells): the lines `BORDER`,
+`with Shift` `TITLE`.
 
 ```
 space    switch on/off
@@ -792,13 +796,14 @@ L3+R3    switch, hold 1.0 s
 s        stick speed on/off
 z x      left speed - +
 c v      right speed - +
-Z X      left dead zone - +
-C V      right dead zone - +
 o        on at load on/off
 w r      save/reload profile
 p        profiles
-U        update the tool
 q        quit
+── with Shift ──────────────
+z x      left dead zone - +
+c v      right dead zone - +
+u        update the tool
 ```
 
 While an overlay is open, every cell of the main screen is `DIM` and the overlay is drawn over it in the
@@ -1622,6 +1627,24 @@ COLOR_PAIRS: Mapping[int, tuple[int, int]]
 def style_attributes(*, colors: bool) -> Mapping[Style, tuple[int, int]]: ...   # (color pair, attribute bits)
 ```
 
+### Stage 24 contracts
+
+```python
+# view.py
+@dataclass(frozen=True, slots=True)
+class KeyRow:
+    key: str
+    description: str
+
+@dataclass(frozen=True, slots=True)
+class SectionRow:
+    title: str                                              # "with Shift"
+
+type ControlRow = KeyRow | SectionRow
+def controls(hold_ms: int) -> tuple[ControlRow, ...]: ...   # was tuple[tuple[str, str], ...]
+MIN_HEIGHT = 18                                             # was 17
+```
+
 ### Stage 23 contracts
 
 ```python
@@ -2130,6 +2153,20 @@ COLOR_PAIRS = {1: cyan, 2: green, 3: yellow, 4: red, 5: black on cyan}   # foreg
   `uv tool install --offline` into a temporary directory, with a fake `uv` first on `PATH`, runs `U`, `y`,
   shows the fake output and the prompt, and after Enter shows the screen again with a new virtual pad.
 
+### Stage 24: Controls panel with a Shift section
+
+- **AC125** `controls(hold_ms)` gives the 14 rows of section 14b in that order: 10 key rows, the section row
+  `with Shift`, 3 key rows; letters are lower case.
+- **AC126** The section row is drawn as section 14b says (`BORDER` lines, `TITLE` text, 28 cells); key rows
+  are drawn as before.
+- **AC127** The wide layout shows the `Controls` panel in rows 1–16 and fits 80 × 18 with the message in the
+  last row; the wide minimum stays 80 × 18.
+- **AC128** The `Keys` box has the 14 rows, the separator and `Esc close` (18 rows); the compact minimum is
+  48 × 18 and a smaller terminal shows `Terminal too small: <w> × <h>, needs 48 × 18`.
+- **AC129** The key mapping does not change: `Z`, `X`, `C`, `V` and `U` keep their actions.
+- **AC130** README lists the Shift keys as `Shift` + `z` / `x`, `Shift` + `c` / `v`, `Shift` + `u` and the
+  compact size 48 × 18; section 14b shows the new panel and sizes.
+
 ## 20. Test list (stage 2)
 
 All unit tests.
@@ -2352,6 +2389,19 @@ nodes by polling with a deadline. They do not write `BTN_MODE`.
 | 149 | render profile line and overlays | unit | AC74 |
 | 150 | main: preparation, start profile, exit statuses | unit | AC75 |
 | 151 | end to end: default profile at start, switch, set default | e2e | AC76 |
+
+## 20q. Test list (stage 24)
+
+| # | Test | Kind | AC |
+|---|---|---|---|
+| 222 | controls(): the rows and their order | unit | AC125 |
+| 223 | wide layout at 80 × 24 and 80 × 18: Controls panel with the section row, its styles, the message in the last row | unit | AC126, AC127 |
+| 224 | Keys box in both layouts; at 48 × 18 rows 0–17 | unit | AC128 |
+| 225 | size message at 48 × 17 and 47 × 18 (`needs 48 × 18`); 48 × 18 compact | unit | AC128 |
+| 226 | end to end: wide screen at 80 × 24 with the new panel; resize shows the new minimum | e2e | AC127, AC128 |
+
+The compact layout tests move from 48 × 17 to 48 × 18; the `CONTROLS` list of the view tests has the new rows.
+Checked outside the tests: the colors of the section row in the user's terminal.
 
 ## 20p. Test list (stage 23)
 
