@@ -3184,3 +3184,131 @@ dependencies from `pyproject.toml`; `uv.lock` is not part of the package.
 Known type gap: the `UInput` constructor in `evdev` 2.0.0 annotates `events` as `dict[int, Sequence[int]]`.
 At runtime it also accepts `(code, AbsInfo)` pairs for axes, which the virtual pad needs. `virtual_pad.py`
 contains one `# type: ignore[arg-type]` for this call. mypy reports it as unused once the annotation changes.
+
+## 22. Plan: background process and tray (stages 28 to 30)
+
+Overview of a planned change; not built. The work starts after the test period of `v0.5.0`; changes found in
+that period come first. Decisions so far (status.md Q46): a background process with a tray icon, the TUI
+attaches to it, no start at login, the tray icon through a small pure Python D-Bus library. The open questions
+at the end are answered before the stage that needs them.
+
+### Goal
+
+The tool keeps running when its window closes, like a program that minimizes to the tray: the virtual pad stays
+for the game, and the tray icon or the menu entry opens the window again with the same state. Today closing the
+window ends the tool and removes the virtual pad, and the game loses its controller.
+
+### Behavior
+
+| Action | Result |
+|---|---|
+| start the tool: menu entry, window preset action, `--open-window`, the command in a terminal | starts the background process when none runs, then the TUI attaches to it |
+| close the Konsole window | the TUI ends; the background process, the virtual pad and the tray icon stay |
+| left click on the tray icon | open question 2 |
+| tray menu | open question 3; Quit ends the background process, the attached TUI and the virtual pad |
+| Shift+q in the TUI | open question 1 |
+| L3+R3, notifications | as today, from the background process |
+| `--quit` | ends a running background process (the way out without a tray icon); exit status 0, also when none runs |
+
+Konsole has no tray mode: "to the tray" means the window closes, and opening it again starts a new Konsole
+window with the window preset, placed by KWin. The minimize button of Konsole minimizes to the task bar, as for
+every window. Raising an open window from another process is not planned.
+
+### Processes
+
+```
+Physical pad ──► background process ──► virtual pad ──► game
+                 Session, engine, profiles, notifier, tray icon
+                     ▲                │
+         key actions │   unix socket  │ screen models
+                     │                ▼
+                 TUI: curses in Konsole or any terminal
+```
+
+- Background process: `<python> -m controller_layout_swapper --background [--profile PATH] [--device PATH |
+  --name TEXT] [--no-notify]`, a hidden option that the TUI uses. It runs the main loop of today without curses:
+  `select` on the physical pad, the listening socket, the TUI connection and the D-Bus connection, 50 ms tick.
+  Standard input is `/dev/null`. Errors after the start go to notifications and to the message line of the
+  attached TUI.
+- Single instance: a Unix stream socket `$XDG_RUNTIME_DIR/controller-layout-swapper/socket` (directory mode
+  0700). A background process that finds a socket that answers exits; a socket nobody answers (connection
+  refused) is a leftover and is replaced. Without `XDG_RUNTIME_DIR` the tool says so and exits with status 2.
+- Start: the TUI connects to the socket. Without an answer it starts the background process (new session,
+  standard error to a pipe) and waits up to 5 s for the socket. When the background process ends before that
+  (profile load error, no access to `/dev/uinput`), the TUI prints its standard error and exits with its exit
+  status, so the messages and exit statuses of today stay.
+- One TUI at a time: a new TUI takes over, the earlier one gets `close` and ends, and its window closes.
+  Overlays (profile list, swap editor, boxes) are session state, so two views would share them.
+- When the TUI detaches, an open overlay closes; text typed into a box is dropped.
+- The TUI draws the screen model it receives and sends key actions. For `W` it measures its terminal (the
+  `TerminalMeter` of today) and sends the measure; `--window` and `--window-font` go with `hello`.
+
+### Protocol
+
+- A message is a 4-byte big-endian length and a UTF-8 JSON object with a `type`; at most 1 MiB. Each message
+  is parsed at the boundary into a typed message; an unknown or malformed message closes the connection.
+- TUI → background: `hello` (version label, window name and font, terminal size), `key` (one key action),
+  `measure` (columns, rows, cell size), `bye`.
+- Background → TUI: `screen` (the screen model) after each change, `close` with a reason (quit, taken over,
+  tray click, update), `refused` (other version, open question 6).
+
+### Tray icon
+
+- A StatusNotifierItem (`org.kde.StatusNotifierItem`) on the session bus, registered with
+  `org.kde.StatusNotifierWatcher`; its menu through `com.canonical.dbusmenu`.
+- Properties: `Id` `controller-layout-swapper`, `Title` `Controller Layout Swapper`, `Category` `Hardware`,
+  `Status` `Active`, the icon (open question 4), `ToolTip` with the profile name, ON or OFF and the controller.
+- `Activate` is the left click (open question 2); the right click shows the menu.
+- Without a `StatusNotifierWatcher` on the bus (a desktop without tray support), the background process runs
+  without the icon; the menu entry opens the window and `--quit` ends it.
+- Library: chosen at the start of stage 29 by type hints (`py.typed`), maintenance, and use from the `select`
+  loop without asyncio. Candidates: `jeepney`, `dbus-fast`. Tests run on a private session bus
+  (`dbus-run-session`; `dbus-daemon` is installed on this machine).
+
+### Update
+
+`U` in the TUI: after `y` the background process quits (the virtual pad is removed, as today), `uv tool upgrade`
+runs in the terminal of the TUI, and Enter starts the new version, background process and TUI. The prompt says
+that the virtual pad is removed during the update.
+
+### What stays
+
+The engine, profiles, `settings.toml`, window presets, the menu entry text (it runs `--open-window`),
+`--list-devices`, `--remove-launcher`, `--version`, the screen, the keys and the layouts (Shift+q per open
+question 1).
+
+### Stages
+
+| Stage | Content | Result |
+|---|---|---|
+| 28 | `--background`, the socket and the protocol, start and attach from the TUI, single instance, take-over, start errors passed to the TUI, `W` over the protocol, the update flow, `--quit` | closing the window keeps the tool and the virtual pad; the menu entry opens the window again with the same state; Shift+q quits everything (no tray yet) |
+| 29 | tray icon: StatusNotifierItem and dbusmenu, the icon and tooltip follow the state, left click, menu, Quit | the tool can be left in the tray |
+| 30 | Shift+q per open question 1, `Open window` with the window presets in the tray menu, README "Background and tray", check in KDE Plasma (user) | release |
+
+### Tests
+
+- Protocol: every message encoded and parsed, malformed and oversized input (unit).
+- Background process and TUI on a real socket in a temporary runtime directory, with the uinput test source pad
+  (integration).
+- End to end: a TUI in a pseudo-terminal starts the background process; closing the pseudo-terminal keeps the
+  virtual pad; a second TUI shows the same state; `--quit` removes the virtual pad.
+- Tray: a fake `StatusNotifierWatcher` on a private session bus; `Activate`, menu events and property changes.
+
+### Not planned
+
+Start at login (systemd user service, XDG autostart: status.md "Later"), raising an open window, more than one
+attached TUI, terminals other than Konsole for the window (the command in any terminal still attaches).
+
+### Open questions
+
+1. Shift+q in an attached TUI: close the window only (Quit in the tray ends the tool), or quit everything.
+2. Left click on the tray icon: open or close the window (like Steam), or switch the profile on or off.
+3. Tray menu items: open window (a submenu of the window presets), switch on/off, profiles, swaps, Quit.
+4. Tray icon for ON, OFF, waiting for the controller and no profile: the theme icon `input-gaming` with a state
+   overlay, or icons drawn by the tool.
+5. `--profile`, `--device`, `--name` or `--no-notify` given while a background process runs with other values:
+   ignored with a message, applied, or refused.
+6. A background process of another version (after `uv tool upgrade` outside the tool): the TUI offers to
+   restart it (the virtual pad is created again), or refuses with a message.
+7. A log file for errors of the background process besides notifications, for example
+   `$XDG_STATE_HOME/controller-layout-swapper/background.log`.

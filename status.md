@@ -31,6 +31,9 @@
 | 25 | Swap editor in the TUI: `e` opens the swap list; new swap, label, delete with a prompt; `w` writes the list (design.md sections 10 and 14, AC131–AC139, section 20r) | done; checked by the user in the installed tool; release `v0.4.0` |
 | 26 | Window presets: `--open-window` starts Konsole with a preset font and size from `settings.toml`; menu entry actions per preset; `W` saves the current window (design.md section 14d, AC140–AC149, section 20s) | done; checked by the user in KDE Plasma; release `v0.5.0` |
 | 27 | Quit with Shift+q: `Q` quits, `q` does nothing; `q  quit` below `with Shift` (design.md sections 14 and 14b, AC150–AC151, section 20t) | done; checked by the user; release `v0.5.0` |
+| 28 | Background process: the TUI attaches over a Unix socket; closing the window keeps the tool and the virtual pad (design.md section 22) | planned |
+| 29 | Tray icon: StatusNotifierItem and menu over D-Bus (design.md section 22) | planned |
+| 30 | Background and tray finished: Shift+q, tray `Open window`, README (design.md section 22) | planned |
 
 ## Handoff (2026-11-28)
 
@@ -258,11 +261,13 @@ test lists in design.md section 20 and its stage sections.
 
 ## Next
 
-- Choose the next feature from "Later" (user).
+- Test period of `v0.5.0` (user); changes found in it come first.
+- Then stages 28 to 30, background process and tray (design.md section 22, overview and open questions),
+  starting with stage 28, the split into the background process and the TUI.
 
 ## Later
 
-- Tray icon, systemd user service.
+- Start at login (systemd user service or XDG autostart); not part of stages 28 to 30.
 - Steam Input test in SnowRunner with Steam Input on (user), when the other features are done; until then
   README "Games" tells users to turn Steam Input off.
 
@@ -315,6 +320,7 @@ test lists in design.md section 20 and its stage sections.
 | Q43 | Room for `w  save window` in the key table | its own row; minimum 80 × 20 and 48 × 20 |
 | Q44 | Quit key | Shift+q (`Q`); `q` does nothing; Ctrl+C still quits; the compact key line shows `Q quit` |
 | Q45 | Steam Input | README tells users to turn it off for the game; the test with Steam Input on waits until the other features are done |
+| Q46 | Background and tray | like a program that minimizes to the tray: a background process holds the pads and the tray icon, the TUI attaches to it, no start at login, a small pure Python D-Bus library; plan in design.md section 22 |
 
 ## Needs hardware
 
