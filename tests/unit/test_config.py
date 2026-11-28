@@ -14,8 +14,10 @@ from controller_layout_swapper.config import (
     load_profile,
     save_state,
 )
+from controller_layout_swapper.controls import Button
 from controller_layout_swapper.profile import (
     ActiveOverlap,
+    ButtonSwap,
     DuplicateLabel,
     InvalidPair,
     MissingKey,
@@ -30,7 +32,7 @@ from controller_layout_swapper.profile import (
     UnknownKey,
     WrongType,
 )
-from controller_layout_swapper.profile_edit import ProfileState, with_state
+from controller_layout_swapper.profile_edit import ProfileState, SwapState, with_state
 
 
 class TestLoadProfile:
@@ -56,7 +58,7 @@ class TestLoadProfile:
 
 
 SPEED = SpeedSettings(enabled=True, left=StickSpeed(0.35, 0.3), right=StickSpeed(0.25, 0.35))
-STATE = ProfileState(on_load=True, swaps=(), speed=SPEED)
+STATE = ProfileState(on_load=True, base=(), swaps=(), speed=SPEED)
 PROFILE_TEXT = 'name = "Mine"   # comment\nswaps = []\n\n[speed.left_stick]\nfactor = 1.0 # left\n'
 
 
@@ -116,7 +118,8 @@ class TestSaveState:
     def test_writes_master_and_swap_toggles(self, tmp_path: Path) -> None:
         text = 'name = "Mine"\nenabled = true # on\n\n[[swaps]]\nlabel = "Bumpers"\npair = ["lb", "rb"]\n'
         path = profile_file(tmp_path, text)
-        state = ProfileState(on_load=False, swaps=(("Bumpers", True),), speed=SPEED)
+        bumpers = SwapState("Bumpers", ButtonSwap(Button.LB, Button.RB), enabled=True, origin=0)
+        state = ProfileState(on_load=False, base=("Bumpers",), swaps=(bumpers,), speed=SPEED)
         assert save_state(path, state) is None
         profile = load_profile(path)
         assert isinstance(profile, Profile)

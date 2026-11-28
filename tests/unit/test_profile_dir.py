@@ -4,13 +4,16 @@ from pathlib import Path
 import pytest
 
 from controller_layout_swapper.config import ProfileInvalid, ProfileNotFound, ProfileUnreadable
+from controller_layout_swapper.controls import Button, Trigger
 from controller_layout_swapper.profile import (
     DEFAULT_PROFILE_TEXT,
     DEFAULT_SPEED,
+    ButtonSwap,
     MissingKey,
     Profile,
     SpeedSettings,
     StickSpeed,
+    TriggerButtonSwap,
     parse_profile,
 )
 from controller_layout_swapper.profile_dir import (
@@ -34,9 +37,12 @@ from controller_layout_swapper.profile_dir import (
     write_default,
     write_launcher,
 )
-from controller_layout_swapper.profile_edit import ProfileState, with_name
+from controller_layout_swapper.profile_edit import ProfileState, SwapState, with_name
 
 NOW = datetime(2026, 11, 27, 22, 40, 5)
+
+
+X_SWAP = SwapState("X", ButtonSwap(Button.A, Button.B), enabled=True, origin=0)
 
 
 def profile_text(name: str, comment: str = "") -> str:
@@ -445,19 +451,21 @@ class TestFileProfileStore:
         store, directory = self.store(tmp_path)
         a = write(directory.profiles / "a.toml", profile_text("A"))
         speed = SpeedSettings(enabled=True, left=StickSpeed(0.5, 0.1), right=StickSpeed(1.0, 0.0))
-        assert store.save(a, ProfileState(on_load=False, swaps=(), speed=speed)) is None
+        assert store.save(a, ProfileState(on_load=False, base=(), swaps=(), speed=speed)) is None
         loaded = parse_profile(a.read_text(encoding="utf-8"))
         assert isinstance(loaded, Profile)
         assert (loaded.enabled, loaded.speed) == (False, speed)
-        assert store.save(a, ProfileState(on_load=False, swaps=(("X", True),), speed=speed)) == (
-            f"{a}: swaps differ from the loaded profile"
-        )
+        assert store.save(
+            a, ProfileState(on_load=False, base=("X",), swaps=(X_SWAP,), speed=speed)
+        ) == (f"{a}: swaps differ from the loaded profile")
 
     def test_create_copies_the_source_with_the_name_and_state(self, tmp_path: Path) -> None:
         store, directory = self.store(tmp_path)
         a = write(directory.profiles / "a.toml", profile_text("A", "  # copied comment"))
         speed = SpeedSettings(enabled=True, left=StickSpeed(0.5, 0.1), right=StickSpeed(1.0, 0.0))
-        created = store.create("Copy", a, ProfileState(on_load=False, swaps=(), speed=speed))
+        created = store.create(
+            "Copy", a, ProfileState(on_load=False, base=(), swaps=(), speed=speed)
+        )
         assert created == directory.profiles / "copy.toml"
         text = created.read_text(encoding="utf-8")
         assert 'name = "Copy"  # copied comment\n' in text
@@ -469,11 +477,63 @@ class TestFileProfileStore:
     def test_create_reports_a_source_that_differs_or_is_missing(self, tmp_path: Path) -> None:
         store, directory = self.store(tmp_path)
         a = write(directory.profiles / "a.toml", profile_text("A"))
-        state = ProfileState(on_load=True, swaps=(("X", True),), speed=DEFAULT_SPEED)
+        state = ProfileState(on_load=True, base=("X",), swaps=(X_SWAP,), speed=DEFAULT_SPEED)
         assert store.create("Copy", a, state) == f"{a}: swaps differ from the loaded profile"
         missing = directory.profiles / "missing.toml"
         assert store.create("Copy", missing, None) == f"{missing}: file not found"
         assert names(directory.profiles) == ["a.toml"]
+
+    EDITED_SOURCE = (
+        'name = "Edit"\nenabled = true\n\n'
+        "# bumpers swap\n"
+        '[[swaps]]\nlabel = "Bumpers"   # shoulders\npair = ["lb", "rb"]\nenabled = true\n\n'
+        '[[swaps]]\nlabel = "Face"\npair = ["a", "b"]\nenabled = false\n\n'
+        "[speed]\nenabled = false\n"
+    )
+    EDITED_STATE = ProfileState(
+        on_load=True,
+        base=("Bumpers", "Face"),
+        swaps=(
+            SwapState("Shoulders", ButtonSwap(Button.LB, Button.RB), enabled=False, origin=0),
+            SwapState(
+                "LB / RT", TriggerButtonSwap(Trigger.RT, Button.LB), enabled=True, origin=None
+            ),
+        ),
+        speed=DEFAULT_SPEED,
+    )
+    EDITED_TEXT = (
+        'name = "Edit"\nenabled = true\n\n'
+        "# bumpers swap\n"
+        '[[swaps]]\nlabel = "Shoulders"   # shoulders\npair = ["lb", "rb"]\nenabled = false\n\n'
+        '[[swaps]]\nlabel = "LB / RT"\npair = ["lb", "rt"]\nenabled = true\n\n'
+        "[speed]\nenabled = false\n"
+    )
+
+    def test_save_writes_an_edited_swap_list_into_the_file(self, tmp_path: Path) -> None:
+        store, directory = self.store(tmp_path)
+        path = write(directory.profiles / "edit.toml", self.EDITED_SOURCE)
+        assert store.save(path, self.EDITED_STATE) is None
+        text = path.read_text(encoding="utf-8")
+        assert text.startswith(self.EDITED_TEXT)
+        loaded = store.load(path)
+        assert isinstance(loaded, Profile)
+        assert [(entry.label, entry.enabled) for entry in loaded.swaps] == [
+            ("Shoulders", False),
+            ("LB / RT", True),
+        ]
+        assert (
+            store.save(path, self.EDITED_STATE) == f"{path}: swaps differ from the loaded profile"
+        )
+
+    def test_create_copies_an_edited_swap_list(self, tmp_path: Path) -> None:
+        store, directory = self.store(tmp_path)
+        source = write(directory.profiles / "edit.toml", self.EDITED_SOURCE)
+        created = store.create("Copy", source, self.EDITED_STATE)
+        assert created == directory.profiles / "copy.toml"
+        assert created.read_text(encoding="utf-8").startswith(
+            self.EDITED_TEXT.replace('name = "Edit"', 'name = "Copy"')
+        )
+        assert source.read_text(encoding="utf-8") == self.EDITED_SOURCE
 
     def test_create_without_a_source_uses_the_default_profile(self, tmp_path: Path) -> None:
         store, _ = self.store(tmp_path)

@@ -49,6 +49,25 @@ def swap_controls(swap: Swap) -> frozenset[SwapControl]:
             return frozenset({trigger, button})
 
 
+def make_swap(first: SwapControl, second: SwapControl) -> Swap | None:
+    """The swap of two controls; ``None`` when they are not a pair (design.md section 6)."""
+    if first == second:
+        return None
+    match first, second:
+        case Button(), Button():
+            return ButtonSwap(first, second)
+        case Trigger(), Trigger():
+            return TriggerSwap()
+        case Stick(), Stick():
+            return StickSwap()
+        case Trigger(), Button():
+            return TriggerButtonSwap(first, second)
+        case Button(), Trigger():
+            return TriggerButtonSwap(second, first)
+        case _:
+            return None
+
+
 @dataclass(frozen=True, slots=True)
 class SwapEntry:
     """A swap in a profile, with its label and toggle state."""
@@ -387,19 +406,10 @@ def _parse_pair(table: dict[str, object], path: str) -> Swap:
     second = _control(items[1], f"{path}[1]")
     if first == second:
         raise _Invalid(SelfSwap(path))
-    match first, second:
-        case Button(), Button():
-            return ButtonSwap(first, second)
-        case Trigger(), Trigger():
-            return TriggerSwap()
-        case Stick(), Stick():
-            return StickSwap()
-        case Trigger(), Button():
-            return TriggerButtonSwap(first, second)
-        case Button(), Trigger():
-            return TriggerButtonSwap(second, first)
-        case _:
-            raise _Invalid(InvalidPair(path))
+    swap = make_swap(first, second)
+    if swap is None:
+        raise _Invalid(InvalidPair(path))
+    return swap
 
 
 def _control(value: object, path: str) -> SwapControl:

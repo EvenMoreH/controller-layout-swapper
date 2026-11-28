@@ -28,7 +28,7 @@
 | 22 | Versions and updates: upper bounds, `--version`, release 0.2.0 with tag and GitHub release, README "Update" and `git` (design.md section 14c, AC113–AC116, section 20o) | done; release `v0.2.0` |
 | 23 | Update key `U` in the TUI: prompt, close, `uv tool upgrade`, start again (design.md section 14c, AC117–AC124, section 20p) | done; release `v0.3.0`; `U` checked by the user |
 | 24 | Controls panel with a `with Shift` section, lower case letters; compact layout from 48 × 18 (design.md section 14b, AC125–AC130, section 20q) | done; checked by the user in the installed tool |
-| 25 | Swap editor in the TUI: `e` opens the swap list; new swap, label, delete with a prompt; `w` writes the list (design.md sections 10 and 14, AC131–AC139, section 20r) | in progress |
+| 25 | Swap editor in the TUI: `e` opens the swap list; new swap, label, delete with a prompt; `w` writes the list (design.md sections 10 and 14, AC131–AC139, section 20r) | built; to be checked by the user in the installed tool |
 
 ## Handoff (2026-11-28)
 
@@ -42,7 +42,7 @@ State:
   helper over HTTPS). `main` is pushed to both remotes.
 - `uv tool install git+https://github.com/EvenMoreH/controller-layout-swapper.git` into a separate directory
   installs `evdev-binary` without a build and gives a working command.
-- `scripts/check.sh`: format, lint and strict type check clean; 774 tests pass (unit, integration with a uinput
+- `scripts/check.sh`: format, lint and strict type check clean; 919 tests pass (unit, integration with a uinput
   test source pad, end to end in a pseudo-terminal read with `pyte`; one end to end test installs a copy with
   `uv tool install --offline` into a temporary directory and runs `U` with a fake `uv`).
 - Stages 14–19 work with the real pads (stage 20).
@@ -210,10 +210,21 @@ test lists in design.md section 20 and its stage sections.
   `with Shift` row (`BORDER` lines, `TITLE` text); compact minimum 48 × 18 (`MIN_HEIGHT`). README: Shift +
   key notation, 48 × 18. Existing tests changed with the layout: `CONTROLS`, the compact tests at 48 × 18 (the
   compact `+N more` test uses 30-cell labels), the size messages, the e2e screen slices. 774 tests pass.
+- Stage 25: `swaps.py` (control names, pairs, partner lists, labels); `make_swap` in `profile.py` (the parser
+  uses it); `SwapState`, `ProfileState.base`, `saved_state`, `with_swaps` (replaces `with_switches`); session
+  swap list with origins, `OpenSwaps`, `NewSwap`, `ChooseSelected`, overlays `SwapEditor`, `ControlPicker`,
+  `LabelEntry`, `SwapDeletePrompt`; keys `e`, editor and control list maps; key table row `e`; minimum 80 × 19
+  and 48 × 19. README "Swap editor", sizes, `w`. Existing tests changed with the state type and the layout:
+  every `ProfileState` gets `base` and `SwapState` entries, the `with_switches` tests use `with_swaps`, the
+  layout tests at 80 × 19 and 48 × 19 (swap panel tests have one more row), the e2e screen slices. 919 tests
+  pass.
+- tomlkit: a table appended to `[[swaps]]` after a table that ends the file follows it without an empty line,
+  so the tool adds one; deleting every `[[swaps]]` table gives `swaps = []` before the other top-level keys.
 
 ## Next
 
-- Stage 25: build test-first (design.md section 20r).
+- Stage 25: the swap editor in the installed tool and a new swap in a game (user).
+- Release with stage 25 (`v0.4.0`), when the user asks.
 - Steam Input test in SnowRunner with Steam Input on (user); README "Steam" section from its result.
 
 ## Later

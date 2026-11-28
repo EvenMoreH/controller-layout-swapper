@@ -19,12 +19,15 @@ import pyte
 import pytest
 from evdev import InputDevice, UInput, ecodes, list_devices
 
+from controller_layout_swapper.controls import Button, Trigger
 from controller_layout_swapper.launcher import LAUNCHER_FILE, desktop_entry
 from controller_layout_swapper.profile import (
     NEUTRAL_SPEED,
+    ButtonSwap,
     Profile,
     SpeedSettings,
     StickSpeed,
+    TriggerButtonSwap,
     parse_profile,
 )
 from controller_layout_swapper.update import RECEIPT_FILE
@@ -35,11 +38,13 @@ from tests.unit.test_view import (
     BIG_ON,
     COMPACT_KEYS,
     CONTROLS,
+    EDITOR_KEYS,
     LIST_KEYS,
     bottom,
     boxed,
     entry_row,
     left,
+    swap_row,
     top,
     upper,
 )
@@ -382,6 +387,57 @@ def test_the_default_profile_is_loaded_at_start_and_the_list_switches_and_sets_t
         assert process.wait(timeout=STARTUP_S) == 0
 
 
+# curses turns on keypad transmit mode; the xterm-256color down key (kcud1) is then ESC O B.
+DOWN = "\x1bOB"
+ADDED_TABLE = '[[swaps]]\nlabel = "LB / RT"\npair = ["lb", "rt"]\nenabled = true\n'
+
+
+def test_the_swap_editor_adds_a_swap_that_the_pad_uses_and_w_writes_it(
+    tmp_path: Path, source_pad: UInput
+) -> None:
+    profile = tmp_path / "profile.toml"
+    profile.write_text(PROFILE_WITH_COMMENT, encoding="utf-8")
+    source_path = os.fsdecode(source_pad.device.path)
+    with running_tool(tmp_path, source_path, profile) as (process, terminal, virtual_path, _):
+        screen = ScreenReader(terminal)
+        reader = InputDevice(virtual_path)
+        try:
+            terminal.type("e")
+            terminal.type("n")
+            terminal.type(DOWN * 4 + "\n")
+            terminal.type(DOWN * 10 + "\n")
+            lines = screen.wait_for(
+                lambda lines: "Swap added: LB / RT" in lines[23], time.monotonic() + STARTUP_S
+            )
+            assert [line[10:70] for line in lines[9:15]] == [
+                top("Swaps", 60),
+                swap_row(" ", 1, "□", "Bumpers", "LB ↔ RB"),
+                swap_row("▶", 2, "■", "LB / RT", "LB ↔ RT"),
+                "├" + "─" * 58 + "┤",
+                boxed(EDITOR_KEYS, 56),
+                bottom(60),
+            ]
+            key(source_pad, ecodes.BTN_TL, 1)
+            assert read_raw(reader, 2) == [(ecodes.EV_ABS, ecodes.ABS_RZ, 255), SYN]
+            key(source_pad, ecodes.BTN_TL, 0)
+            assert read_raw(reader, 2) == [(ecodes.EV_ABS, ecodes.ABS_RZ, 0), SYN]
+        finally:
+            reader.close()
+        terminal.type("\x1b")
+        terminal.type("w")
+        saved = wait_for_change(profile, PROFILE_WITH_COMMENT, time.monotonic() + STARTUP_S)
+        result = parse_profile(saved)
+        assert isinstance(result, Profile)
+        assert [(entry.label, entry.swap, entry.enabled) for entry in result.swaps] == [
+            ("Bumpers", ButtonSwap(Button.LB, Button.RB), False),
+            ("LB / RT", TriggerButtonSwap(Trigger.RT, Button.LB), True),
+        ]
+        assert 'name = "E2E"   # kept comment\n' in saved
+        assert "enabled = false\n\n" + ADDED_TABLE + "\n[speed]\n" in saved
+        terminal.type("q")
+        assert process.wait(timeout=STARTUP_S) == 0
+
+
 PROFILE_A = PROFILE.replace('"E2E"', '"A"')
 CONTROLS_A = (
     [top("Controls", 32)]
@@ -397,6 +453,7 @@ SCREEN_LEFT = [
     top("Swaps", 48),
     left("1 ■ Bumpers"),
     bottom(48),
+    " " * 48,
     " " * 48,
     " " * 48,
     " " * 48,
@@ -428,14 +485,14 @@ def test_the_screen_shows_the_panels_in_colors_and_the_profile_list_box(
         assert lines[0].startswith(" Controller Layout Swapper ")
         assert "● controller-layout-swapper" in lines[0]
         assert lines[0].endswith(f"  {source_path} ")
-        assert lines[1:17] == SCREEN_PANELS
-        assert lines[17:23] == [" " * 80] * 6
+        assert lines[1:18] == SCREEN_PANELS
+        assert lines[18:23] == [" " * 80] * 5
         assert lines[23].startswith(" ✔ Controller connected: controller-layout-swapper")
         title = reader.screen.buffer[0][1]
         assert (title.data, title.fg, title.bold) == ("C", "cyan", True)
         letter = reader.screen.buffer[3][34]
         assert (letter.data, letter.fg, letter.bg, letter.bold) == ("█", "green", "default", True)
-        line, section = reader.screen.buffer[12][50], reader.screen.buffer[12][53]
+        line, section = reader.screen.buffer[13][50], reader.screen.buffer[13][53]
         assert (line.data, line.fg, line.bold) == ("─", "default", False)
         assert (section.data, section.fg, section.bold) == ("w", "cyan", True)
 
@@ -455,16 +512,16 @@ def test_the_screen_shows_the_panels_in_colors_and_the_profile_list_box(
         reader.wait_for(lambda lines: lines[9] == SCREEN_PANELS[8], time.monotonic() + STARTUP_S)
 
         terminal.type("?")
-        lines = reader.wait_for(lambda lines: "Keys" in lines[3], time.monotonic() + STARTUP_S)
-        assert [line[24:56] for line in lines[3:21]] == [
+        lines = reader.wait_for(lambda lines: "Keys" in lines[2], time.monotonic() + STARTUP_S)
+        assert [line[24:56] for line in lines[2:21]] == [
             top("Keys", 32),
-            *CONTROLS_A[1:15],
+            *CONTROLS_A[1:16],
             "├" + "─" * 30 + "┤",
             boxed("Esc close", 28),
             bottom(32),
         ]
         terminal.type("?")
-        reader.wait_for(lambda lines: lines[3] == SCREEN_PANELS[2], time.monotonic() + STARTUP_S)
+        reader.wait_for(lambda lines: lines[2] == SCREEN_PANELS[1], time.monotonic() + STARTUP_S)
         terminal.type("q")
         assert process.wait(timeout=STARTUP_S) == 0
 
@@ -480,7 +537,7 @@ def test_no_color_draws_with_attributes_only(tmp_path: Path, source_pad: UInput)
     ):
         reader = ScreenReader(terminal)
         lines = reader.wait_for(connected, time.monotonic() + STARTUP_S)
-        assert lines[1:17] == SCREEN_PANELS
+        assert lines[1:18] == SCREEN_PANELS
         letter = reader.screen.buffer[3][34]
         assert (letter.data, letter.fg, letter.bold, letter.reverse) == (
             "█",
@@ -523,17 +580,17 @@ def test_a_resize_redraws_the_screen_at_the_new_size(tmp_path: Path, source_pad:
             lambda lines: "Terminal too small" in lines[10], time.monotonic() + STARTUP_S
         )
         assert lines[10] == (
-            "  Terminal too small: 46 \N{MULTIPLICATION SIGN} 20, needs 48 \N{MULTIPLICATION SIGN} 18  "
+            "  Terminal too small: 46 \N{MULTIPLICATION SIGN} 20, needs 48 \N{MULTIPLICATION SIGN} 19  "
         )
-        terminal.resize(48, 17)
-        reader.resize(48, 17)
+        terminal.resize(48, 18)
+        reader.resize(48, 18)
         process.send_signal(signal.SIGWINCH)
         lines = reader.wait_for(
-            lambda lines: "Terminal too small" in lines[8], time.monotonic() + STARTUP_S
+            lambda lines: "Terminal too small" in lines[9], time.monotonic() + STARTUP_S
         )
         assert (
-            lines[8]
-            == "   Terminal too small: 48 \N{MULTIPLICATION SIGN} 17, needs 48 \N{MULTIPLICATION SIGN} 18   "
+            lines[9]
+            == "   Terminal too small: 48 \N{MULTIPLICATION SIGN} 18, needs 48 \N{MULTIPLICATION SIGN} 19   "
         )
         terminal.type("q")
         assert process.wait(timeout=STARTUP_S) == 0

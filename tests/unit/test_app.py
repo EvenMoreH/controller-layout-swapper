@@ -1,5 +1,5 @@
 import errno
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
 
@@ -7,11 +7,13 @@ import pytest
 
 from controller_layout_swapper.app import (
     NAME_LIMIT,
+    ChooseSelected,
     CloseOverlay,
     ConfirmDelete,
     ConfirmName,
     ConfirmUpdate,
     Connected,
+    ControlPicker,
     DeletePrompt,
     DeleteSelected,
     DeleteText,
@@ -22,14 +24,17 @@ from controller_layout_swapper.app import (
     FlipSwap,
     KeyAction,
     KeysHelp,
+    LabelEntry,
     ListEntry,
     Loaded,
     LoadSelected,
     MoveSelection,
     NameEntry,
     NewProfile,
+    NewSwap,
     NoProfile,
     OpenProfiles,
+    OpenSwaps,
     Overlay,
     ProfileList,
     Quit,
@@ -44,25 +49,31 @@ from controller_layout_swapper.app import (
     StartProfile,
     StepDeadzone,
     StepSpeed,
+    SwapDeletePrompt,
+    SwapEditor,
+    SwapListEntry,
     Tone,
     TypeText,
     UnsavedPrompt,
     UpdatePrompt,
     Waiting,
 )
-from controller_layout_swapper.controls import Button, Stick, StickAxis
+from controller_layout_swapper.controls import Button, Stick, StickAxis, Trigger
 from controller_layout_swapper.device import Disconnected
-from controller_layout_swapper.events import ButtonEvent, StickEvent
+from controller_layout_swapper.events import ButtonEvent, StickEvent, TriggerEvent
 from controller_layout_swapper.profile import (
     DEFAULT_SPEED,
+    MAX_SWAPS,
     ButtonSwap,
     Profile,
     SpeedSettings,
     StickSpeed,
     SwapEntry,
+    TriggerButtonSwap,
     TriggerThresholds,
 )
-from controller_layout_swapper.profile_edit import ProfileState
+from controller_layout_swapper.profile_edit import ProfileState, SwapState
+from controller_layout_swapper.swaps import ALL_CONTROLS, control_name
 
 from .fakes import (
     FakeFinder,
@@ -89,6 +100,19 @@ def make_profile(
         hold_ms=1000,
         thresholds=TriggerThresholds(press=0.5, release=0.4),
         swaps=swaps,
+        speed=speed,
+    )
+
+
+def state_of(on_load: bool, swaps: Sequence[SwapEntry], speed: SpeedSettings) -> ProfileState:
+    """The state of a profile file whose swaps are ``swaps``, with their toggles."""
+    return ProfileState(
+        on_load=on_load,
+        base=tuple(entry.label for entry in swaps),
+        swaps=tuple(
+            SwapState(entry.label, entry.swap, entry.enabled, index)
+            for index, entry in enumerate(swaps)
+        ),
         speed=speed,
     )
 
@@ -487,7 +511,7 @@ def test_save_key_writes_the_on_load_flag_swaps_and_speed_through_the_store() ->
     assert h.store.saves == [
         (
             PROFILE_PATH,
-            ProfileState(on_load=True, swaps=(("Bumpers", True), ("Face", True)), speed=speed),
+            state_of(True, [BUMPERS, replace(FACE, enabled=True)], speed),
         )
     ]
     assert h.session.screen.message == "Profile saved: /p/one-hand.toml"
@@ -505,7 +529,7 @@ def test_a_failed_save_shows_the_error_and_keeps_the_state() -> None:
     assert h.store.saves == [
         (
             PROFILE_PATH,
-            ProfileState(on_load=True, swaps=(("Bumpers", True),), speed=speed_settings()),
+            state_of(True, [BUMPERS], speed_settings()),
         )
     ]
     assert h.session.screen.message == "Save failed: /p/one-hand.toml: Permission denied"
@@ -603,7 +627,7 @@ class TestUnsaved:
         assert h.store.saves == [
             (
                 PROFILE_PATH,
-                ProfileState(on_load=False, swaps=(("Bumpers", False),), speed=DEFAULT_SPEED),
+                state_of(False, [replace(BUMPERS, enabled=False)], DEFAULT_SPEED),
             )
         ]
         assert unsaved_of(h) is False
@@ -729,7 +753,7 @@ class TestUnsavedPrompt:
         assert h.store.saves == [
             (
                 PROFILE_PATH,
-                ProfileState(on_load=True, swaps=(("Bumpers", False),), speed=DEFAULT_SPEED),
+                state_of(True, [replace(BUMPERS, enabled=False)], DEFAULT_SPEED),
             )
         ]
         assert h.session.screen.profile_file == "b.toml"
@@ -823,7 +847,7 @@ class TestNewProfile:
             (
                 "Snow",
                 PROFILE_PATH,
-                ProfileState(on_load=True, swaps=(("Bumpers", False),), speed=DEFAULT_SPEED),
+                state_of(True, [replace(BUMPERS, enabled=False)], DEFAULT_SPEED),
             )
         ]
         screen = h.session.screen
@@ -1171,6 +1195,22 @@ def broken_entry(_: Harness) -> tuple[str, Tone]:
     return tone_after(h, LoadSelected())
 
 
+def add_lb_rt(h: Harness) -> tuple[str, Tone]:
+    h.session.on_key(OpenSwaps(), 0)
+    return tone_after(h, *choose_pair(h, Button.LB, Trigger.RT))
+
+
+def nine_swaps_then_new() -> tuple[str, Tone]:
+    return tone_after(Harness(NINE), OpenSwaps(), NewSwap())
+
+
+def taken_label() -> tuple[str, Tone]:
+    h = Harness(make_profile(BUMPERS, FACE))
+    return tone_after(
+        h, OpenSwaps(), RenameSelected(), *[DeleteText()] * 7, TypeText("Face"), ConfirmName()
+    )
+
+
 TONES: list[tuple[str, Callable[[Harness], tuple[str, Tone]], str, Tone]] = [
     ("start", lambda h: tone_after(h), "", Tone.INFO),
     ("connected", lambda h: tone_after(connected(h)), "Controller connected: Pad", Tone.SUCCESS),
@@ -1199,6 +1239,28 @@ TONES: list[tuple[str, Callable[[Harness], tuple[str, Tone]], str, Tone]] = [
     ("save without profile", without_profile(SaveProfile()), "No profile loaded", Tone.ERROR),
     ("reload without profile", without_profile(Reload()), "No profile loaded", Tone.ERROR),
     ("on load without profile", without_profile(FlipOnLoad()), "No profile loaded", Tone.ERROR),
+    ("swaps without profile", without_profile(OpenSwaps()), "No profile loaded", Tone.ERROR),
+    ("swap added", lambda h: add_lb_rt(h), "Swap added: LB / RT", Tone.SUCCESS),
+    (
+        "swap renamed",
+        lambda h: tone_after(h, OpenSwaps(), RenameSelected(), TypeText("s"), ConfirmName()),
+        "Swap renamed: Bumperss",
+        Tone.SUCCESS,
+    ),
+    (
+        "swap deleted",
+        lambda h: tone_after(h, OpenSwaps(), DeleteSelected(), ConfirmDelete()),
+        "Swap deleted: Bumpers",
+        Tone.SUCCESS,
+    ),
+    ("at most 9 swaps", lambda h: nine_swaps_then_new(), "At most 9 swaps", Tone.ERROR),
+    (
+        "empty label",
+        lambda h: tone_after(h, OpenSwaps(), RenameSelected(), *[DeleteText()] * 7, ConfirmName()),
+        "Label is empty",
+        Tone.ERROR,
+    ),
+    ("taken label", lambda h: taken_label(), "Label already used: Face", Tone.ERROR),
     ("load failed", lambda h: load_b(h, "no"), "Load failed: no", Tone.ERROR),
     ("broken entry", broken_entry, "Load failed: /p/broken.toml: invalid TOML", Tone.ERROR),
     ("default failed", lambda h: set_default(h, "no"), "Default failed: no", Tone.ERROR),
@@ -1260,3 +1322,362 @@ def test_each_message_has_its_tone(
     scenario: Callable[[Harness], tuple[str, Tone]], message: str, tone: Tone
 ) -> None:
     assert scenario(with_b()) == (message, tone)
+
+
+LB_RT = TriggerButtonSwap(Trigger.RT, Button.LB)
+NINE = make_profile(
+    *(
+        SwapEntry(f"S{index}", ButtonSwap(Button.A, other), enabled=False)
+        for index, other in enumerate(list(Button)[1 : MAX_SWAPS + 1])
+    )
+)
+BUTTON_NAMES = ("A", "B", "X", "Y", "LB", "RB", "Back", "Start", "Guide", "L3", "R3")
+
+
+def choose_pair(
+    h: Harness, first: Button | Trigger | Stick, second: Button | Trigger | Stick
+) -> list[KeyAction]:
+    """The actions that add the swap of ``first`` and ``second`` from the open swap editor."""
+    h.session.on_key(NewSwap(), 0)
+    picker = overlay_of(h)
+    assert isinstance(picker, ControlPicker)
+    h.session.on_key(MoveSelection(picker.options.index(control_name(first))), 0)
+    h.session.on_key(ChooseSelected(), 0)
+    partner = overlay_of(h)
+    assert isinstance(partner, ControlPicker)
+    return [MoveSelection(partner.options.index(control_name(second))), ChooseSelected()]
+
+
+def add_swap(h: Harness, first: Button | Trigger | Stick, second: Button | Trigger | Stick) -> None:
+    for action in choose_pair(h, first, second):
+        h.session.on_key(action, 0)
+
+
+def act(h: Harness, *actions: KeyAction) -> None:
+    for action in actions:
+        h.session.on_key(action, 0)
+
+
+def editor_of(h: Harness) -> SwapEditor:
+    overlay = overlay_of(h)
+    assert isinstance(overlay, SwapEditor)
+    return overlay
+
+
+def two_swaps() -> Harness:
+    h = Harness(make_profile(BUMPERS, FACE))
+    h.session.on_tick(0)
+    h.session.on_key(OpenSwaps(), 0)
+    return h
+
+
+def pressed_outputs(h: Harness, *events: ButtonEvent) -> tuple[object, ...]:
+    h.pad.pending.append(events)
+    h.session.on_readable(10)
+    return tuple(h.sink.writes[-1])
+
+
+class TestSwapEditor:
+    def test_e_opens_the_editor_on_the_first_swap_and_close_closes_it(self) -> None:
+        h = two_swaps()
+        assert overlay_of(h) == SwapEditor(
+            entries=(
+                SwapListEntry("Bumpers", "LB ↔ RB", enabled=True),
+                SwapListEntry("Face", "A ↔ B", enabled=False),
+            ),
+            selected=0,
+        )
+        h.session.on_key(CloseOverlay(), 0)
+        assert overlay_of(h) is None
+
+    def test_without_a_profile_nothing_opens(self) -> None:
+        h = Harness(start=NoProfile(""))
+        h.session.on_key(CloseOverlay(), 0)
+        h.session.on_key(OpenSwaps(), 0)
+        assert overlay_of(h) is None
+        assert h.session.screen.message == "No profile loaded"
+
+    def test_the_selection_moves_inside_the_list(self) -> None:
+        h = two_swaps()
+        h.session.on_key(MoveSelection(5), 0)
+        assert editor_of(h).selected == 1
+        h.session.on_key(MoveSelection(-5), 0)
+        assert editor_of(h).selected == 0
+
+    def test_main_keys_do_nothing_while_the_editor_is_open_and_pad_input_works(self) -> None:
+        h = two_swaps()
+        h.session.on_key(FlipSwap(0), 0)
+        h.session.on_key(OpenProfiles(), 0)
+        h.session.on_key(Quit(), 0)
+        assert h.session.screen.swaps == (("Bumpers", True), ("Face", False))
+        assert isinstance(overlay_of(h), SwapEditor)
+        assert h.session.quit_requested is False
+        assert pressed_outputs(h, press(Button.LB)) == (press(Button.RB),)
+
+    def test_an_empty_list_has_no_rename_or_delete(self) -> None:
+        h = Harness(make_profile())
+        h.session.on_key(OpenSwaps(), 0)
+        h.session.on_key(RenameSelected(), 0)
+        h.session.on_key(DeleteSelected(), 0)
+        assert overlay_of(h) == SwapEditor(entries=(), selected=0)
+
+
+class TestNewSwap:
+    def test_the_first_list_has_every_control_with_a_partner(self) -> None:
+        h = two_swaps()
+        h.session.on_key(NewSwap(), 0)
+        assert overlay_of(h) == ControlPicker(
+            "New swap: first control",
+            tuple(control_name(control) for control in ALL_CONTROLS),
+            selected=0,
+        )
+
+    def test_the_partner_list_leaves_out_the_control_and_existing_pairs(self) -> None:
+        h = two_swaps()
+        h.session.on_key(NewSwap(), 0)
+        h.session.on_key(MoveSelection(4), 0)
+        h.session.on_key(ChooseSelected(), 0)
+        names = tuple(name for name in BUTTON_NAMES if name not in ("LB", "RB"))
+        assert overlay_of(h) == ControlPicker("New swap: LB with", (*names, "LT", "RT"), selected=0)
+
+    def test_choosing_the_partner_adds_the_swap_selected_and_enabled(self) -> None:
+        h = two_swaps()
+        add_swap(h, Button.X, Button.Y)
+        assert editor_of(h) == SwapEditor(
+            entries=(
+                SwapListEntry("Bumpers", "LB ↔ RB", enabled=True),
+                SwapListEntry("Face", "A ↔ B", enabled=False),
+                SwapListEntry("X / Y", "X ↔ Y", enabled=True),
+            ),
+            selected=2,
+        )
+        assert h.session.screen.message == "Swap added: X / Y"
+        assert h.session.screen.swaps == (("Bumpers", True), ("Face", False), ("X / Y", True))
+
+    def test_an_added_swap_turns_off_enabled_swaps_that_share_a_control(self) -> None:
+        h = two_swaps()
+        add_swap(h, Button.LB, Trigger.RT)
+        assert h.session.screen.swaps == (("Bumpers", False), ("Face", False), ("LB / RT", True))
+        assert pressed_outputs(h, press(Button.LB)) == (TriggerEvent(Trigger.RT, 255),)
+        assert pressed_outputs(h, press(Button.RB)) == (press(Button.RB),)
+
+    def test_a_taken_label_gets_a_number(self) -> None:
+        h = Harness(make_profile(replace(FACE, label="LB / RT")))
+        h.session.on_key(OpenSwaps(), 0)
+        add_swap(h, Trigger.RT, Button.LB)
+        assert editor_of(h).entries[-1].label == "LB / RT 2"
+
+    def test_esc_goes_back_one_box_and_keeps_the_selection(self) -> None:
+        h = two_swaps()
+        h.session.on_key(MoveSelection(1), 0)
+        h.session.on_key(NewSwap(), 0)
+        h.session.on_key(MoveSelection(4), 0)
+        h.session.on_key(ChooseSelected(), 0)
+        h.session.on_key(MoveSelection(99), 0)
+        partner = overlay_of(h)
+        assert isinstance(partner, ControlPicker)
+        assert partner.selected == len(partner.options) - 1
+        h.session.on_key(CloseOverlay(), 0)
+        first = overlay_of(h)
+        assert isinstance(first, ControlPicker)
+        assert (first.title, first.selected) == ("New swap: first control", 4)
+        h.session.on_key(CloseOverlay(), 0)
+        assert editor_of(h).selected == 1
+        assert len(editor_of(h).entries) == 2
+        assert unsaved_of(h) is False
+
+    def test_a_list_with_nine_swaps_refuses_a_new_swap(self) -> None:
+        h = Harness(NINE)
+        h.session.on_key(OpenSwaps(), 0)
+        h.session.on_key(NewSwap(), 0)
+        assert isinstance(overlay_of(h), SwapEditor)
+        assert h.session.screen.message == "At most 9 swaps"
+
+
+class TestRenameSwap:
+    def test_r_opens_the_label_entry_with_the_label(self) -> None:
+        h = two_swaps()
+        h.session.on_key(MoveSelection(1), 0)
+        h.session.on_key(RenameSelected(), 0)
+        assert overlay_of(h) == LabelEntry("Face")
+
+    def test_enter_renames_with_the_stripped_label_and_keeps_the_engine(self) -> None:
+        h = two_swaps()
+        writes = len(h.sink.writes)
+        h.session.on_key(RenameSelected(), 0)
+        act(h, *[DeleteText()] * 7, TypeText("  Shoulders "), ConfirmName())
+        assert editor_of(h).entries[0] == SwapListEntry("Shoulders", "LB ↔ RB", enabled=True)
+        assert h.session.screen.message == "Swap renamed: Shoulders"
+        assert h.session.screen.swaps[0] == ("Shoulders", True)
+        assert len(h.sink.writes) == writes
+        h.session.on_key(CloseOverlay(), 0)
+        h.session.on_key(FlipSwap(0), 0)
+        assert h.session.screen.message == "Swap 1 Shoulders: off"
+
+    @pytest.mark.parametrize(
+        ("actions", "message"),
+        [
+            ([*[DeleteText()] * 7, TypeText("  ")], "Label is empty"),
+            ([*[DeleteText()] * 7, TypeText("Face")], "Label already used: Face"),
+        ],
+    )
+    def test_an_empty_or_taken_label_keeps_the_entry(
+        self, actions: list[KeyAction], message: str
+    ) -> None:
+        h = two_swaps()
+        h.session.on_key(RenameSelected(), 0)
+        for action in [*actions, ConfirmName()]:
+            h.session.on_key(action, 0)
+        assert isinstance(overlay_of(h), LabelEntry)
+        assert h.session.screen.message == message
+        assert h.session.screen.swaps[0] == ("Bumpers", True)
+
+    def test_the_label_keeps_at_most_40_characters(self) -> None:
+        h = two_swaps()
+        h.session.on_key(RenameSelected(), 0)
+        h.session.on_key(TypeText("x" * 50), 0)
+        assert overlay_of(h) == LabelEntry(("Bumpers" + "x" * 50)[:40])
+
+    def test_esc_goes_back_without_a_change(self) -> None:
+        h = two_swaps()
+        h.session.on_key(RenameSelected(), 0)
+        h.session.on_key(TypeText("x"), 0)
+        h.session.on_key(CloseOverlay(), 0)
+        assert editor_of(h).entries[0].label == "Bumpers"
+
+
+class TestDeleteSwap:
+    def test_x_opens_the_prompt_and_y_deletes_the_swap(self) -> None:
+        h = two_swaps()
+        h.session.on_key(DeleteSelected(), 0)
+        assert overlay_of(h) == SwapDeletePrompt("Bumpers", "LB ↔ RB")
+        h.session.on_key(ConfirmDelete(), 0)
+        assert editor_of(h) == SwapEditor((SwapListEntry("Face", "A ↔ B", enabled=False),), 0)
+        assert h.session.screen.message == "Swap deleted: Bumpers"
+        assert pressed_outputs(h, press(Button.LB)) == (press(Button.LB),)
+
+    def test_deleting_the_last_row_selects_the_new_last_row(self) -> None:
+        h = two_swaps()
+        h.session.on_key(MoveSelection(1), 0)
+        h.session.on_key(DeleteSelected(), 0)
+        h.session.on_key(ConfirmDelete(), 0)
+        assert editor_of(h).selected == 0
+        h.session.on_key(DeleteSelected(), 0)
+        h.session.on_key(ConfirmDelete(), 0)
+        assert editor_of(h) == SwapEditor((), 0)
+        assert h.session.screen.swaps == ()
+
+    def test_esc_keeps_the_swap(self) -> None:
+        h = two_swaps()
+        h.session.on_key(DeleteSelected(), 0)
+        h.session.on_key(CloseOverlay(), 0)
+        assert len(editor_of(h).entries) == 2
+
+
+class TestEditedList:
+    def test_number_keys_follow_the_list(self) -> None:
+        h = two_swaps()
+        add_swap(h, Button.X, Button.Y)
+        h.session.on_key(CloseOverlay(), 0)
+        h.session.on_key(FlipSwap(2), 0)
+        assert h.session.screen.message == "Swap 3 X / Y: off"
+        assert pressed_outputs(h, press(Button.X)) == (press(Button.X),)
+
+    def test_unsaved_shows_while_the_list_differs_from_the_file(self) -> None:
+        h = two_swaps()
+        add_swap(h, Button.X, Button.Y)
+        assert unsaved_of(h) is True
+        h.session.on_key(DeleteSelected(), 0)
+        h.session.on_key(ConfirmDelete(), 0)
+        assert unsaved_of(h) is False
+
+    def test_a_rename_is_unsaved_until_the_label_is_back(self) -> None:
+        h = two_swaps()
+        for text in ("Shoulders", "Bumpers"):
+            h.session.on_key(RenameSelected(), 0)
+            act(h, *[DeleteText()] * 9, TypeText(text), ConfirmName())
+            assert unsaved_of(h) is (text != "Bumpers")
+
+    def test_the_edits_apply_with_the_master_switch_off(self) -> None:
+        h = two_swaps()
+        h.session.on_key(CloseOverlay(), 0)
+        h.session.on_key(FlipMaster(), 0)
+        h.session.on_key(OpenSwaps(), 0)
+        add_swap(h, Button.X, Button.Y)
+        assert master_of(h) is False
+        h.session.on_key(CloseOverlay(), 0)
+        h.session.on_key(FlipMaster(), 0)
+        assert pressed_outputs(h, press(Button.X)) == (press(Button.Y),)
+
+
+class TestSavingTheList:
+    def edited(self) -> Harness:
+        h = two_swaps()
+        add_swap(h, Button.LB, Trigger.RT)
+        h.session.on_key(CloseOverlay(), 0)
+        return h
+
+    def test_w_writes_the_list_and_makes_it_the_saved_state(self) -> None:
+        h = self.edited()
+        h.session.on_key(SaveProfile(), 0)
+        assert h.store.saves == [
+            (
+                PROFILE_PATH,
+                ProfileState(
+                    on_load=True,
+                    base=("Bumpers", "Face"),
+                    swaps=(
+                        SwapState("Bumpers", BUMPERS.swap, enabled=False, origin=0),
+                        SwapState("Face", FACE.swap, enabled=False, origin=1),
+                        SwapState("LB / RT", LB_RT, enabled=True, origin=None),
+                    ),
+                    speed=DEFAULT_SPEED,
+                ),
+            )
+        ]
+        assert unsaved_of(h) is False
+        h.session.on_key(SaveProfile(), 0)
+        second = h.store.saves[1][1]
+        assert second.base == ("Bumpers", "Face", "LB / RT")
+        assert [swap.origin for swap in second.swaps] == [0, 1, 2]
+
+    def test_a_failed_save_keeps_the_list_unsaved(self) -> None:
+        h = self.edited()
+        h.store.save_errors.append("/p/one-hand.toml: Permission denied")
+        h.session.on_key(SaveProfile(), 0)
+        assert unsaved_of(h) is True
+        assert len(h.session.screen.swaps) == 3
+
+    def test_reload_drops_the_edits(self) -> None:
+        h = self.edited()
+        h.session.on_key(Reload(), 0)
+        assert h.session.screen.swaps == (("Bumpers", True), ("Face", False))
+        assert unsaved_of(h) is False
+        assert pressed_outputs(h, press(Button.LB)) == (press(Button.RB),)
+
+    def test_loading_another_profile_asks_and_drops_the_edits(self) -> None:
+        h = self.edited()
+        h.store.profiles[B_PATH] = B
+        open_list_at_b(h)
+        h.session.on_key(LoadSelected(), 0)
+        assert isinstance(overlay_of(h), UnsavedPrompt)
+        h.session.on_key(DiscardAndSwitch(), 0)
+        assert h.session.screen.swaps == (("Face", False),)
+        h.session.on_key(OpenSwaps(), 0)
+        assert editor_of(h).entries == (SwapListEntry("Face", "A ↔ B", enabled=False),)
+
+    def test_a_new_profile_copies_the_edited_list(self) -> None:
+        h = self.edited()
+        new = Path("/p/snow.toml")
+        h.store.create_results.append(new)
+        h.store.profiles[new] = make_profile(name="Snow")
+        for action in (OpenProfiles(), NewProfile(), TypeText("Snow"), ConfirmName()):
+            h.session.on_key(action, 0)
+        state = h.store.creates[0][2]
+        assert state is not None
+        assert [(swap.label, swap.origin) for swap in state.swaps] == [
+            ("Bumpers", 0),
+            ("Face", 1),
+            ("LB / RT", None),
+        ]
+        assert state.base == ("Bumpers", "Face")

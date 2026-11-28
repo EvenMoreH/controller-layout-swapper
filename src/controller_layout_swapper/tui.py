@@ -10,10 +10,12 @@ from contextlib import suppress
 from typing import assert_never
 
 from controller_layout_swapper.app import (
+    ChooseSelected,
     CloseOverlay,
     ConfirmDelete,
     ConfirmName,
     ConfirmUpdate,
+    ControlPicker,
     DeletePrompt,
     DeleteSelected,
     DeleteText,
@@ -24,11 +26,14 @@ from controller_layout_swapper.app import (
     FlipSwap,
     KeyAction,
     KeysHelp,
+    LabelEntry,
     LoadSelected,
     MoveSelection,
     NameEntry,
     NewProfile,
+    NewSwap,
     OpenProfiles,
+    OpenSwaps,
     Overlay,
     ProfileList,
     Quit,
@@ -43,6 +48,8 @@ from controller_layout_swapper.app import (
     ShowKeys,
     StepDeadzone,
     StepSpeed,
+    SwapDeletePrompt,
+    SwapEditor,
     TypeText,
     UnsavedPrompt,
     UpdatePrompt,
@@ -81,6 +88,22 @@ _UPDATE_ACTIONS: Mapping[int | str, KeyAction] = {
     "n": CloseOverlay(),
     ESCAPE: CloseOverlay(),
 }
+_EDITOR_ACTIONS: Mapping[int | str, KeyAction] = {
+    curses.KEY_UP: MoveSelection(-1),
+    curses.KEY_DOWN: MoveSelection(1),
+    "n": NewSwap(),
+    "r": RenameSelected(),
+    "x": DeleteSelected(),
+    curses.KEY_DC: DeleteSelected(),
+    ESCAPE: CloseOverlay(),
+    "e": CloseOverlay(),
+}
+_PICKER_ACTIONS: Mapping[int | str, KeyAction] = {
+    curses.KEY_UP: MoveSelection(-1),
+    curses.KEY_DOWN: MoveSelection(1),
+    **dict.fromkeys(ENTER_KEYS, ChooseSelected()),
+    ESCAPE: CloseOverlay(),
+}
 _KEYS_ACTIONS: Mapping[int | str, KeyAction] = {
     ESCAPE: CloseOverlay(),
     "?": CloseOverlay(),
@@ -103,6 +126,7 @@ _LETTER_ACTIONS: Mapping[str, KeyAction] = {
     "p": OpenProfiles(),
     "?": ShowKeys(),
     "U": RequestUpdate(),
+    "e": OpenSwaps(),
 }
 TICK_S = 0.05
 
@@ -245,14 +269,18 @@ def key_action(key: int | str, overlay: Overlay | None) -> KeyAction | None:
             return _LIST_ACTIONS.get(key)
         case UnsavedPrompt():
             return _UNSAVED_ACTIONS.get(key)
-        case NameEntry():
+        case NameEntry() | LabelEntry():
             return _name_action(key)
-        case DeletePrompt():
+        case DeletePrompt() | SwapDeletePrompt():
             return _DELETE_ACTIONS.get(key)
         case KeysHelp():
             return _KEYS_ACTIONS.get(key)
         case UpdatePrompt():
             return _UPDATE_ACTIONS.get(key)
+        case SwapEditor():
+            return _EDITOR_ACTIONS.get(key)
+        case ControlPicker():
+            return _PICKER_ACTIONS.get(key)
         case _:
             assert_never(overlay)
 

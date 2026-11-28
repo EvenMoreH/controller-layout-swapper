@@ -357,7 +357,8 @@ The swaps are matched by position: the labels of the swaps in the file must be t
 the profile was loaded or last saved (`ProfileState.base`), in the same order. Otherwise nothing is written
 (`SwapsChanged`). A swap that comes from the file stays in its table with its comments: `label` changes when
 the swap was renamed, `enabled` is set. A deleted swap is removed. An added swap is appended after the last
-swap: a `[[swaps]]` table ending with an empty line when the file has `[[swaps]]` tables, an inline table in
+swap: a `[[swaps]]` table after an empty line, ending with an empty line when the last swap table did, when
+the file has `[[swaps]]` tables; an inline table in
 `swaps = [...]` otherwise. Its keys are `label`, `pair` and `enabled`. When the last `[[swaps]]` table is
 deleted, the file gets `swaps = []` before its other keys (tomlkit).
 
@@ -881,15 +882,16 @@ error (`DIM`) from column 2, shortened to the row. When the list keys do not fit
 two: `Enter load  d default  n new` and `r rename  x delete  Esc close`; then at most `height − 7` entries are
 visible.
 
-Swap editor rows: column 0 `▶` (`ACCENT`) for the selected swap; at column 2 the number (`KEY`), the toggle
-(`■` `ON` or `□` `OFF`) and the label (24 cells, shortened with `…`); the pair at column 32 (`DIM`). The selected
-row has the `SELECTED` style in every cell. Without swaps: `(no swaps)` (`DIM`). In a box with less than 56
-content cells the rows have no pair column and the label takes the rest of the row; the keys take two rows when
-they do not fit one: `n new  r rename` and `x delete  Esc close`.
+Swap editor rows: column 0 `▶` for the selected swap; the number at column 2 (`KEY`), the toggle at column 4
+(`■` `ON` or `□` `OFF`), the label at column 6 (24 cells, `NORMAL`, shortened with `…`), the pair at column 32
+(`DIM`). The selected row has the `SELECTED` style in every cell. Without swaps: `(no swaps)` (`DIM`). In a box
+with less than 56 content cells the rows have no pair column and the label takes the rest of the row. The keys
+take 36 cells and fit one row from the compact minimum.
 
-Control list rows: column 0 `▶` (`ACCENT`) for the selected control, the control name at column 2; the selected
-row has the `SELECTED` style. At most `height − 6` controls are visible; the first visible control is
-`max(0, selected − visible + 1)`.
+Control list rows: column 0 `▶` for the selected control, the control name at column 2 (`NORMAL`); the selected
+row has the `SELECTED` style in every cell. At most `height − 6` controls are visible; the first visible control
+is `max(0, selected − visible + 1)`. The title is shortened to the box. The label entry has the `Label:` row and
+the key row (height 4); its text keeps its end, as the name entry.
 
 Styles (`Style`) and their curses attributes:
 
@@ -1691,7 +1693,6 @@ def style_attributes(*, colors: bool) -> Mapping[Style, tuple[int, int]]: ...   
 ALL_CONTROLS: tuple[SwapControl, ...]                     # order of section 10
 LABEL_LIMIT = 40
 def control_name(control: SwapControl) -> str: ...       # "LB", "Left stick"
-def make_swap(first: SwapControl, second: SwapControl) -> Swap | None: ...   # None: not a pair (section 6)
 def pair_controls(swap: Swap) -> tuple[SwapControl, SwapControl]: ...       # in the order of ALL_CONTROLS
 def pair_names(swap: Swap) -> tuple[str, str]: ...       # file names: ("lb", "rt")
 def pair_text(swap: Swap) -> str: ...                    # "LB ↔ RT"
@@ -1707,7 +1708,9 @@ class LabelTaken:
 type LabelError = LabelEmpty | LabelTaken
 def check_label(text: str, taken: Collection[str]) -> str | LabelError: ...   # the stripped label
 
-# profile.py: _parse_pair uses make_swap
+# profile.py
+def make_swap(first: SwapControl, second: SwapControl) -> Swap | None: ...   # None: not a pair (section 6)
+# _parse_pair uses make_swap; swaps.py imports it from profile.py
 
 # profile_edit.py
 @dataclass(frozen=True, slots=True)
@@ -1724,8 +1727,11 @@ class ProfileState:
     swaps: tuple[SwapState, ...]   # swaps from the file in file order, then the added ones
     speed: SpeedSettings
 def saved_state(profile: Profile) -> ProfileState: ...      # origins 0 … n−1, base = the labels
-# with_state: SwapsDiffer when the file labels are not state.base; ValueError when the origins are not
-# increasing or an added swap comes before a swap from the file
+def with_swaps(
+    text: str, on_load: bool, base: tuple[str, ...], swaps: tuple[SwapState, ...]
+) -> str | EditError: ...      # replaces with_switches; section 10
+# with_swaps and with_state: SwapsDiffer when the file labels are not base; ValueError when the origins are not
+# increasing indices of base or an added swap comes before a swap from the file
 
 # app.py
 class OpenSwaps: ...          # MainAction (e)
@@ -2063,7 +2069,8 @@ COLOR_PAIRS = {1: cyan, 2: green, 3: yellow, 4: red, 5: black on cyan}   # foreg
 - **AC56** `with_switches` sets the top-level `enabled` and `swaps[].enabled`, in `[[swaps]]` tables and in an
   inline array; missing keys are added; other keys, comments and order stay.
 - **AC57** `with_switches` returns `SwapsDiffer` when the swap labels of the text differ from the given labels
-  (count, order or text), and the `ProfileError` of text that is not a valid profile.
+  (count, order or text), and the `ProfileError` of text that is not a valid profile. `with_switches` is
+  `with_swaps` from stage 25 (AC136).
 - **AC58** `with_state` applies the switches and the stick speed. `save_state` writes the file as `save_speed`
   did (AC52); `SwapsChanged` leaves the file unchanged; `describe_save_error` gives the section 10 messages.
 - **AC59** Key `w` maps to `SaveProfile`; the session passes the master switch, the swap labels and toggles and
@@ -2292,9 +2299,11 @@ COLOR_PAIRS = {1: cyan, 2: green, 3: yellow, 4: red, 5: black on cyan}   # foreg
 - **AC126** The section row is drawn as section 14b says (`BORDER` lines, `TITLE` text, 28 cells); key rows
   are drawn as before.
 - **AC127** The wide layout shows the `Controls` panel in rows 1–16 and fits 80 × 18 with the message in the
-  last row; the wide minimum stays 80 × 18.
+  last row; the wide minimum stays 80 × 18. From stage 25 the panel has 15 rows and the minimum is 80 × 19
+  (AC138).
 - **AC128** The `Keys` box has the 14 rows, the separator and `Esc close` (18 rows); the compact minimum is
-  48 × 18 and a smaller terminal shows `Terminal too small: <w> × <h>, needs 48 × 18`.
+  48 × 18 and a smaller terminal shows `Terminal too small: <w> × <h>, needs 48 × 18`. From stage 25 the box
+  has 15 rows and the minimum is 48 × 19 (AC138).
 - **AC129** The key mapping does not change: `Z`, `X`, `C`, `V` and `U` keep their actions.
 - **AC130** README lists the Shift keys as `Shift` + `z` / `x`, `Shift` + `c` / `v`, `Shift` + `u` and the
   compact size 48 × 18; section 14b shows the new panel and sizes.

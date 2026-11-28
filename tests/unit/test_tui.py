@@ -3,10 +3,12 @@ import curses
 import pytest
 
 from controller_layout_swapper.app import (
+    ChooseSelected,
     CloseOverlay,
     ConfirmDelete,
     ConfirmName,
     ConfirmUpdate,
+    ControlPicker,
     DeletePrompt,
     DeleteSelected,
     DeleteText,
@@ -17,11 +19,14 @@ from controller_layout_swapper.app import (
     FlipSwap,
     KeyAction,
     KeysHelp,
+    LabelEntry,
     LoadSelected,
     MoveSelection,
     NameEntry,
     NewProfile,
+    NewSwap,
     OpenProfiles,
+    OpenSwaps,
     Overlay,
     ProfileList,
     Quit,
@@ -34,6 +39,8 @@ from controller_layout_swapper.app import (
     ShowKeys,
     StepDeadzone,
     StepSpeed,
+    SwapDeletePrompt,
+    SwapEditor,
     TypeText,
     UnsavedPrompt,
     UpdatePrompt,
@@ -66,6 +73,7 @@ from controller_layout_swapper.view import Style
         ("p", OpenProfiles()),
         ("?", ShowKeys()),
         ("U", RequestUpdate()),
+        ("e", OpenSwaps()),
     ],
 )
 def test_key_action_maps_main_screen_keys(key: str, action: KeyAction) -> None:
@@ -85,6 +93,10 @@ ENTRY = NameEntry(text="", renaming=None, file="")
 DELETE = DeletePrompt(file="b.toml", name="B")
 KEYS = KeysHelp()
 UPDATE = UpdatePrompt(version="0.2.0 (dbd838a)")
+EDITOR = SwapEditor(entries=(), selected=0)
+PICKER = ControlPicker(title="New swap: first control", options=(), selected=0)
+LABEL = LabelEntry(text="")
+SWAP_DELETE = SwapDeletePrompt(label="Sticks", pair="Left stick ↔ Right stick")
 
 
 @pytest.mark.parametrize(
@@ -122,6 +134,30 @@ UPDATE = UpdatePrompt(version="0.2.0 (dbd838a)")
         (UPDATE, "y", ConfirmUpdate()),
         (UPDATE, "n", CloseOverlay()),
         (UPDATE, "\x1b", CloseOverlay()),
+        (EDITOR, curses.KEY_UP, MoveSelection(-1)),
+        (EDITOR, curses.KEY_DOWN, MoveSelection(1)),
+        (EDITOR, "n", NewSwap()),
+        (EDITOR, "r", RenameSelected()),
+        (EDITOR, "x", DeleteSelected()),
+        (EDITOR, curses.KEY_DC, DeleteSelected()),
+        (EDITOR, "\x1b", CloseOverlay()),
+        (EDITOR, "e", CloseOverlay()),
+        (PICKER, curses.KEY_UP, MoveSelection(-1)),
+        (PICKER, curses.KEY_DOWN, MoveSelection(1)),
+        (PICKER, "\n", ChooseSelected()),
+        (PICKER, "\r", ChooseSelected()),
+        (PICKER, curses.KEY_ENTER, ChooseSelected()),
+        (PICKER, "\x1b", CloseOverlay()),
+        (LABEL, "a", TypeText("a")),
+        (LABEL, "ł", TypeText("ł")),
+        (LABEL, " ", TypeText(" ")),
+        (LABEL, "e", TypeText("e")),
+        (LABEL, curses.KEY_BACKSPACE, DeleteText()),
+        (LABEL, "\n", ConfirmName()),
+        (LABEL, "\x1b", CloseOverlay()),
+        (SWAP_DELETE, "y", ConfirmDelete()),
+        (SWAP_DELETE, "n", CloseOverlay()),
+        (SWAP_DELETE, "\x1b", CloseOverlay()),
     ],
 )
 def test_key_action_maps_overlay_keys(overlay: Overlay, key: int | str, action: KeyAction) -> None:
@@ -150,6 +186,20 @@ def test_key_action_maps_overlay_keys(overlay: Overlay, key: int | str, action: 
         (UPDATE, "q"),
         (UPDATE, "\n"),
         (UPDATE, " "),
+        (EDITOR, "1"),
+        (EDITOR, " "),
+        (EDITOR, "q"),
+        (EDITOR, "w"),
+        (EDITOR, "p"),
+        (EDITOR, "\n"),
+        (PICKER, "n"),
+        (PICKER, "e"),
+        (PICKER, "q"),
+        (PICKER, " "),
+        (LABEL, "\t"),
+        (LABEL, curses.KEY_UP),
+        (SWAP_DELETE, "x"),
+        (SWAP_DELETE, "\n"),
     ],
 )
 def test_key_action_returns_none_for_other_overlay_keys(overlay: Overlay, key: int | str) -> None:

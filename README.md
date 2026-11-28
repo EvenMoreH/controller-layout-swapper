@@ -110,15 +110,15 @@ invalid command line, no terminal, or a `--remove-launcher` error.
 
 The screen shows the controller, the profile (name, file, `★ default`, the on-load flag, `● unsaved`), the
 profile switch in large block letters, the stick speed and the swaps in panels, and the last message (`✔`
-done, `✖` error). The profile list and the prompts open as boxes in the middle.
+done, `✖` error). The profile list, the swap editor and the prompts open as boxes in the middle.
 
 | Terminal size | Layout |
 |---|---|
-| 80 × 18 cells or more | the panels on the left, all keys in the `Controls` panel on the right |
-| 48 × 18 cells or more | the panels without the `Controls` panel, one line of keys; `?` shows all keys in a box |
+| 80 × 19 cells or more | the panels on the left, all keys in the `Controls` panel on the right |
+| 48 × 19 cells or more | the panels without the `Controls` panel, one line of keys; `?` shows all keys in a box |
 | smaller | the terminal size and the size needed |
 
-The text size is the font size of the terminal: a larger font gives fewer cells, and below 80 × 18 the compact
+The text size is the font size of the terminal: a larger font gives fewer cells, and below 80 × 19 the compact
 layout is shown. With `NO_COLOR` set to a non-empty value, the screen uses bold, dim and reverse text instead
 of colors.
 
@@ -129,12 +129,13 @@ of colors.
 | L3 + R3 held for `hold_ms` (default 1 s) | switch the profile on or off |
 | space | switch the profile on or off |
 | `1` … `9` | switch one swap on or off |
+| `e` | open the swap editor (see [Swap editor](#swap-editor)) |
 | `s` | switch stick speed on or off |
 | `z` / `x` | left stick `factor` − 0.05 / + 0.05 |
 | `c` / `v` | right stick `factor` − 0.05 / + 0.05 |
 | Shift + `z` / `x` | left stick `deadzone` − 0.05 / + 0.05 |
 | Shift + `c` / `v` | right stick `deadzone` − 0.05 / + 0.05 |
-| `w` | write the on-load flag, swap toggles and stick speed into the profile file |
+| `w` | write the on-load flag, the swaps and their toggles, and the stick speed into the profile file |
 | `r` | reload the profile file |
 | `o` | switch the on-load flag of the profile on or off |
 | `p` | open the profile list |
@@ -145,16 +146,40 @@ of colors.
 The `Controls` panel and the `?` box list the keys pressed with Shift below the line `with Shift`.
 
 `w` writes the current state of the tool into the profile file, so the next load begins with it: the on-load
-flag (`enabled`), the swap toggles (`swaps[].enabled`) and the stick speed (`speed.enabled`, and `factor` and
-`deadzone` of both sticks). Comments and all other content of the file stay; missing keys and `[speed]`
-tables are added. Nothing is written, and the error is shown, when the file is missing, is not a valid
-profile, or lists other swaps than the loaded profile (labels and their order; `r` loads them).
+flag (`enabled`), the swaps of the swap editor with their toggles (`swaps`, `swaps[].enabled`) and the stick
+speed (`speed.enabled`, and `factor` and `deadzone` of both sticks). Comments and all other content of the file
+stay; missing keys and `[speed]` tables are added. Nothing is written, and the error is shown, when the file
+is missing, is not a valid profile, or its swaps changed since the profile was loaded or written (labels and
+their order; `r` loads them).
 
 `r` reads the profile file again and applies it while the virtual pad stays; the profile switch keeps its
 current state. When the file has an error, the previous profile stays and the error is shown.
 
 The on-load flag (`enabled` in the profile file) is the state of the profile switch when the profile is
 loaded: at start and when the profile list loads it. `o` changes the flag, not the current switch state.
+
+### Swap editor
+
+`e` opens the swaps of the active profile in a box: the number, the toggle (`■` on, `□` off), the label and the
+pair of each swap.
+
+| Key | Action |
+|---|---|
+| ↑ / ↓ | move the selection |
+| `n` | new swap: choose the first control and press Enter, then the second control and Enter; Esc goes back one step |
+| `r` | rename the selected swap: edit the label, Enter renames it, Esc goes back |
+| `x`, Delete | delete the selected swap: `y` confirms, Esc goes back |
+| Esc, `e` | close the editor |
+
+- The second list shows the controls that make a pair with the first one (see the pairs in
+  [Profile file](#profile-file)) and are not already swapped with it.
+- A new swap is added at the end and switched on; swaps that share a control with it are switched off. Its
+  label is `<first> / <second>`, for example `LB / RT`, or `Sticks` for the stick swap; ` 2`, ` 3`, … is
+  added when the label is taken. A profile holds at most 9 swaps.
+- A label has up to 40 characters, and two swaps cannot have the same label.
+- Changes apply at once, also in the game, and `● unsaved` shows until `w` writes the swaps into the profile
+  file. `r` and loading another profile drop the changes; loading another profile asks first. The swaps kept
+  in the file keep their comments; a deleted swap is removed with its lines.
 
 ### Profiles
 
@@ -189,11 +214,11 @@ The list shows each file with its `name`; a file with an error is listed with th
 loaded. While the list is open, the other keys do nothing; the controller and the L3 + R3 combination work.
 
 - Loading a profile is a switch: the swaps, stick speed and the profile switch (by its on-load flag) come from
-  the file. With unsaved changes (on-load flag, swap toggles or stick speed different from the file as last
-  loaded or saved; the screen shows `● unsaved`), a prompt asks first: `w` saves and loads, `n`
+  the file. With unsaved changes (on-load flag, swaps, swap toggles or stick speed different from the file as
+  last loaded or saved; the screen shows `● unsaved`), a prompt asks first: `w` saves and loads, `n`
   discards the changes and loads, Esc goes back.
-- A new profile is a copy of the active profile file with the new name and the current on-load flag, swap
-  toggles and stick speed; comments stay. The active profile file is not changed. Without an active profile,
+- A new profile is a copy of the active profile file with the new name and the current on-load flag, swaps,
+  swap toggles and stick speed; comments stay. The active profile file is not changed. Without an active profile,
   the new file is the built-in profile (the one written to `one-hand-right.toml`) with the new name. The new
   profile becomes the active one.
 - The file name comes from the name: lower case, accents removed (`Zażółć gęślą` → `zazolc-gesla.toml`),

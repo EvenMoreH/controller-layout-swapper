@@ -9,13 +9,18 @@ from typing import assert_never
 
 from controller_layout_swapper.app import (
     Connected,
+    ControlPicker,
     DeletePrompt,
     KeysHelp,
+    LabelEntry,
     ListEntry,
     NameEntry,
     Overlay,
     ProfileList,
     ScreenModel,
+    SwapDeletePrompt,
+    SwapEditor,
+    SwapListEntry,
     Tone,
     UnsavedPrompt,
     UpdatePrompt,
@@ -24,9 +29,9 @@ from controller_layout_swapper.app import (
 from controller_layout_swapper.profile import SpeedSettings
 
 WIDE_MIN_WIDTH = 80
-WIDE_MIN_HEIGHT = 18
+WIDE_MIN_HEIGHT = 19
 MIN_WIDTH = 48
-MIN_HEIGHT = 18
+MIN_HEIGHT = 19
 TITLE = "Controller Layout Swapper"
 ELLIPSIS = "…"
 TIMES = "\N{MULTIPLICATION SIGN}"
@@ -54,6 +59,14 @@ LIST_TAGS_COLUMN = 50
 LIST_COLUMN_CELLS = 22
 LIST_FULL_CELLS = 66
 NAME_ENTRY_WIDTH = 56
+EDITOR_WIDTH = 60
+EDITOR_NUMBER_COLUMN = 2
+EDITOR_TOGGLE_COLUMN = 4
+EDITOR_LABEL_COLUMN = 6
+EDITOR_LABEL_CELLS = 24
+EDITOR_PAIR_COLUMN = 32
+EDITOR_FULL_CELLS = 56
+PICKER_WIDTH = 40
 PROMPT_MIN_WIDTH = 40
 OVERLAY_MARGIN = 8
 DEFAULT_MARK = "★ default"
@@ -72,6 +85,13 @@ COMPACT_KEYS = (
     ("?", "keys"),
     ("q", "quit"),
 )
+EDITOR_KEYS = (
+    ("n", "new"),
+    ("r", "rename"),
+    ("x", "delete"),
+    ("Esc", "close"),
+)
+PICKER_KEYS = (("Enter", "choose"), ("Esc", "back"))
 LIST_KEYS = (
     ("Enter", "load"),
     ("d", "default"),
@@ -142,6 +162,7 @@ def controls(hold_ms: int) -> tuple[ControlRow, ...]:
         KeyRow("space", "switch on/off"),
         KeyRow("L3+R3", f"switch, hold {hold_ms / 1000:.1f} s"),
         KeyRow("1-9", "swap on/off"),
+        KeyRow("e", "edit swaps"),
         KeyRow("s", "stick speed on/off"),
         KeyRow("z x", "left speed - +"),
         KeyRow("c v", "right speed - +"),
@@ -559,6 +580,22 @@ def _overlay(canvas: _Canvas, overlay: Overlay, hold_ms: int) -> None:
                     [("Esc", Style.KEY), ("  back", Style.NORMAL)],
                 ],
             )
+        case SwapEditor():
+            _swap_editor(canvas, overlay)
+        case ControlPicker():
+            _control_picker(canvas, overlay)
+        case LabelEntry(text=text):
+            _label_entry(canvas, text)
+        case SwapDeletePrompt(label=label, pair=pair):
+            _prompt(
+                canvas,
+                "Delete swap",
+                [
+                    [(f"{label} ({pair})", Style.NORMAL)],
+                    [("y", Style.KEY), ("  delete", Style.NORMAL)],
+                    [("Esc", Style.KEY), ("  back", Style.NORMAL)],
+                ],
+            )
         case _:
             assert_never(overlay)
 
@@ -591,6 +628,84 @@ def _name_entry(canvas: _Canvas, entry: NameEntry) -> None:
     canvas.put(row + 1, col, _fit(f"File: {entry.file}", inner), Style.DIM)
     action = "create" if entry.renaming is None else "rename"
     _keys(canvas, row + 2, col, (("Enter", action), ("Esc", "back")), inner)
+
+
+def _label_entry(canvas: _Canvas, text: str) -> None:
+    width = min(canvas.width - OVERLAY_MARGIN, NAME_ENTRY_WIDTH)
+    inner = width - 4
+    row, col = _box(canvas, (width, 4), "Rename swap")
+    end = canvas.put(row, col, "Label: ", Style.NORMAL)
+    end = canvas.put(row, end, _fit_end(text, inner - 8), Style.NORMAL)
+    canvas.put(row, end, "█", Style.KEY)
+    _keys(canvas, row + 1, col, (("Enter", "rename"), ("Esc", "back")), inner)
+
+
+def _swap_editor(canvas: _Canvas, editor: SwapEditor) -> None:
+    width = min(canvas.width - OVERLAY_MARGIN, EDITOR_WIDTH)
+    inner = width - 4
+    body = max(len(editor.entries), 1)
+    row, col = _box(canvas, (width, body + 4), "Swaps")
+    if not editor.entries:
+        canvas.put(row, col, "(no swaps)", Style.DIM)
+    for index, entry in enumerate(editor.entries):
+        _swap_editor_row(
+            canvas, row + index, col, inner, index, entry, selected=index == editor.selected
+        )
+    canvas.put(row + body, col - 2, "├" + "─" * (width - 2) + "┤", Style.BORDER)
+    _keys(canvas, row + body + 1, col, EDITOR_KEYS, inner)
+
+
+def _swap_editor_row(
+    canvas: _Canvas,
+    row: int,
+    col: int,
+    width: int,
+    index: int,
+    entry: SwapListEntry,
+    *,
+    selected: bool,
+) -> None:
+    def style(base: Style) -> Style:
+        return Style.SELECTED if selected else base
+
+    if selected:
+        canvas.put(row, col - 1, " " * (width + 2), Style.SELECTED)
+        canvas.put(row, col, "▶", Style.SELECTED)
+    canvas.put(row, col + EDITOR_NUMBER_COLUMN, str(index + 1), style(Style.KEY))
+    toggle = ("■", Style.ON) if entry.enabled else ("□", Style.OFF)
+    canvas.put(row, col + EDITOR_TOGGLE_COLUMN, toggle[0], style(toggle[1]))
+    if width < EDITOR_FULL_CELLS:
+        label = _fit(entry.label, width - EDITOR_LABEL_COLUMN)
+        canvas.put(row, col + EDITOR_LABEL_COLUMN, label, style(Style.NORMAL))
+        return
+    label = _fit(entry.label, EDITOR_LABEL_CELLS)
+    canvas.put(row, col + EDITOR_LABEL_COLUMN, label, style(Style.NORMAL))
+    pair = _fit(entry.pair, width - EDITOR_PAIR_COLUMN)
+    canvas.put(row, col + EDITOR_PAIR_COLUMN, pair, style(Style.DIM))
+
+
+def _control_picker(canvas: _Canvas, picker: ControlPicker) -> None:
+    options, selected = picker.options, picker.selected
+    width = min(canvas.width - OVERLAY_MARGIN, PICKER_WIDTH)
+    inner = width - 4
+    visible = min(len(options), canvas.height - 6)
+    first = max(0, selected - visible + 1)
+    body = max(visible, 1)
+    row, col = _box(canvas, (width, body + 4), _fit(picker.title, width - 6))
+    for offset in range(visible):
+        index = first + offset
+        if index == selected:
+            canvas.put(row + offset, col - 1, " " * (inner + 2), Style.SELECTED)
+            canvas.put(row + offset, col, "▶", Style.SELECTED)
+        name = _fit(options[index], inner - LIST_NAME_COLUMN)
+        name_style = Style.SELECTED if index == selected else Style.NORMAL
+        canvas.put(row + offset, col + LIST_NAME_COLUMN, name, name_style)
+    separator = row + body
+    canvas.put(separator, col - 2, "├" + "─" * (width - 2) + "┤", Style.BORDER)
+    if visible < len(options):
+        shown = f"{first + 1}{EN_DASH}{first + visible} of {len(options)}"
+        _right_title(canvas, separator, col - 2 + width, (shown, Style.BORDER))
+    _keys(canvas, separator + 1, col, PICKER_KEYS, inner)
 
 
 def _keys_box(canvas: _Canvas, table: Sequence[ControlRow]) -> None:

@@ -1,22 +1,30 @@
+from dataclasses import replace
+
 import pytest
 
+from controller_layout_swapper.controls import Button, Trigger
 from controller_layout_swapper.profile import (
     DEFAULT_PROFILE_TEXT,
+    ButtonSwap,
     MissingKey,
     OutOfRange,
     Profile,
     ProfileError,
     SpeedSettings,
     StickSpeed,
+    StickSwap,
     TomlSyntaxError,
+    TriggerButtonSwap,
     parse_profile,
 )
 from controller_layout_swapper.profile_edit import (
     ProfileState,
     SwapsDiffer,
+    SwapState,
+    saved_state,
     with_speed,
     with_state,
-    with_switches,
+    with_swaps,
 )
 
 SPEED = SpeedSettings(enabled=True, left=StickSpeed(0.35, 0.3), right=StickSpeed(0.25, 0.35))
@@ -166,16 +174,25 @@ enabled = true            # on start
 label = "LT / RB"
 pair = ["lt", "rb"]
 """
+TWO_BASE = ("Sticks", "LT / RB")
+LT_RB = TriggerButtonSwap(Trigger.LT, Button.RB)
+LB_RT = TriggerButtonSwap(Trigger.RT, Button.LB)
+STICKS_ON = SwapState("Sticks", StickSwap(), enabled=True, origin=0)
+LT_RB_OFF = SwapState("LT / RB", LT_RB, enabled=False, origin=1)
+LB_RT_NEW = SwapState("LB / RT", LB_RT, enabled=True, origin=None)
+LT_RB_WRITTEN = 'pair = ["lt", "rb"]\nenabled = false\n'
+NEW_TABLE = '[[swaps]]\nlabel = "LB / RT"\npair = ["lb", "rt"]\nenabled = true\n'
 
 
-def switched(text: str, master: bool, swaps: tuple[tuple[str, bool], ...]) -> str:
-    result = with_switches(text, master, swaps)
+def swapped(text: str, on_load: bool, base: tuple[str, ...], swaps: tuple[SwapState, ...]) -> str:
+    result = with_swaps(text, on_load, base, swaps)
     assert isinstance(result, str)
     return result
 
 
-def test_with_switches_updates_master_and_swap_toggles_and_keeps_comments() -> None:
-    assert switched(TWO_SWAPS, False, (("Sticks", False), ("LT / RB", True))) == (
+def test_with_swaps_updates_master_and_swap_toggles_and_keeps_comments() -> None:
+    swaps = (replace(STICKS_ON, enabled=False), replace(LT_RB_OFF, enabled=True))
+    assert swapped(TWO_SWAPS, False, TWO_BASE, swaps) == (
         TWO_SWAPS.replace(
             "enabled = true            # master", "enabled = false            # master"
         )
@@ -184,65 +201,159 @@ def test_with_switches_updates_master_and_swap_toggles_and_keeps_comments() -> N
     )
 
 
-def test_with_switches_adds_a_missing_master_key_before_the_tables() -> None:
+def test_with_swaps_adds_a_missing_master_key_before_the_tables() -> None:
     text = 'name = "Two"\n\n[[swaps]]\nlabel = "Sticks"\npair = ["left_stick", "right_stick"]\n'
-    result = switched(text, True, (("Sticks", True),))
+    result = swapped(text, True, ("Sticks",), (STICKS_ON,))
     profile = parsed(result)
     assert profile.enabled
     assert [entry.enabled for entry in profile.swaps] == [True]
     assert result.startswith('name = "Two"\n')
 
 
-def test_with_switches_updates_an_inline_swaps_array() -> None:
+def test_with_swaps_updates_an_inline_swaps_array() -> None:
     text = (
         'name = "Inline"\n'
         'swaps = [{ label = "A/B", pair = ["a", "b"] }, '
         '{ label = "X/Y", pair = ["x", "y"], enabled = true }]  # swaps\n'
     )
-    result = switched(text, False, (("A/B", True), ("X/Y", False)))
+    swaps = (
+        SwapState("A/B", ButtonSwap(Button.A, Button.B), enabled=True, origin=0),
+        SwapState("X/Y", ButtonSwap(Button.X, Button.Y), enabled=False, origin=1),
+    )
+    result = swapped(text, False, ("A/B", "X/Y"), swaps)
     assert "]  # swaps\n" in result
     profile = parsed(result)
     assert not profile.enabled
     assert [entry.enabled for entry in profile.swaps] == [True, False]
 
 
-def test_with_switches_keeps_a_profile_without_swaps() -> None:
+def test_with_swaps_keeps_a_profile_without_swaps() -> None:
     text = 'name = "None"\nenabled = false # off\nswaps = []\n'
-    assert switched(text, True, ()) == 'name = "None"\nenabled = true # off\nswaps = []\n'
+    assert swapped(text, True, (), ()) == 'name = "None"\nenabled = true # off\nswaps = []\n'
+
+
+def test_with_swaps_renames_a_swap_in_place() -> None:
+    swaps = (replace(STICKS_ON, label="Both"), LT_RB_OFF)
+    assert swapped(TWO_SWAPS, True, TWO_BASE, swaps) == TWO_SWAPS.replace(
+        'label = "Sticks"          # first', 'label = "Both"          # first'
+    ).replace('pair = ["lt", "rb"]\n', LT_RB_WRITTEN)
+
+
+def test_with_swaps_removes_a_deleted_swap_and_keeps_the_others() -> None:
+    assert swapped(TWO_SWAPS, True, TWO_BASE, (LT_RB_OFF,)) == (
+        'name = "Two"\nenabled = true            # master switch state on start\n\n'
+        '[[swaps]]\nlabel = "LT / RB"\n' + LT_RB_WRITTEN
+    )
+
+
+def test_with_swaps_appends_a_table_after_an_empty_line_at_the_end_of_the_file() -> None:
+    result = swapped(TWO_SWAPS, True, TWO_BASE, (STICKS_ON, LT_RB_OFF, LB_RT_NEW))
+    assert result == TWO_SWAPS.replace('pair = ["lt", "rb"]\n', LT_RB_WRITTEN) + "\n" + NEW_TABLE
+
+
+def test_with_swaps_appends_a_table_that_ends_with_an_empty_line_before_the_next_table() -> None:
+    text = BASE + "\n[speed]\nenabled = true\n"
+    result = swapped(text, True, ("Sticks",), (STICKS_ON, LB_RT_NEW))
+    assert result == (BASE + "enabled = true\n" + "\n" + NEW_TABLE + "\n[speed]\nenabled = true\n")
+
+
+def test_with_swaps_appends_an_inline_table_to_an_empty_inline_array() -> None:
+    result = swapped('name = "I"\nenabled = true\nswaps = []  # none\n', True, (), (LB_RT_NEW,))
+    assert result == (
+        'name = "I"\nenabled = true\nswaps = [{label = "LB / RT", pair = ["lb", "rt"], enabled = true}]  # none\n'
+    )
+
+
+def test_with_swaps_appends_an_inline_table_after_the_other_inline_tables() -> None:
+    text = 'name = "I"\nenabled = true\nswaps = [{ label = "A/B", pair = ["a", "b"] }]  # swaps\n'
+    kept = SwapState("A/B", ButtonSwap(Button.A, Button.B), enabled=False, origin=0)
+    result = swapped(text, True, ("A/B",), (kept, LB_RT_NEW))
+    assert result.startswith(
+        'name = "I"\nenabled = true\nswaps = [{ label = "A/B", pair = ["a", "b"]'
+    )
+    assert result.endswith("}]  # swaps\n")
+    profile = parsed(result)
+    assert [(entry.label, entry.swap, entry.enabled) for entry in profile.swaps] == [
+        ("A/B", ButtonSwap(Button.A, Button.B), False),
+        ("LB / RT", LB_RT, True),
+    ]
+
+
+def test_with_swaps_writes_an_empty_array_when_every_table_is_deleted() -> None:
+    result = swapped(TWO_SWAPS, True, TWO_BASE, ())
+    assert result.startswith("swaps = []\n")
+    assert "enabled = true            # master switch state on start\n" in result
+    assert parsed(result) == replace(parsed(TWO_SWAPS), swaps=())
+
+
+def test_with_swaps_keeps_the_tables_when_every_swap_is_replaced() -> None:
+    result = swapped(TWO_SWAPS, True, TWO_BASE, (LB_RT_NEW,))
+    assert result == (
+        'name = "Two"\nenabled = true            # master switch state on start\n\n' + NEW_TABLE
+    )
+
+
+@pytest.mark.parametrize(
+    "base",
+    [
+        ("Sticks",),
+        ("Sticks", "LT / RB", "LB / RT"),
+        ("LT / RB", "Sticks"),
+        ("Sticks", "LT/RB"),
+    ],
+)
+def test_with_swaps_returns_swaps_differ_when_the_file_has_other_swaps(
+    base: tuple[str, ...],
+) -> None:
+    assert with_swaps(TWO_SWAPS, True, base, ()) == SwapsDiffer()
 
 
 @pytest.mark.parametrize(
     "swaps",
     [
-        (("Sticks", True),),
-        (("Sticks", True), ("LT / RB", False), ("LB / RT", False)),
-        (("LT / RB", False), ("Sticks", True)),
-        (("Sticks", True), ("LT/RB", False)),
+        (LT_RB_OFF, STICKS_ON),
+        (STICKS_ON, STICKS_ON),
+        (LB_RT_NEW, STICKS_ON),
+        (replace(STICKS_ON, origin=2),),
+        (replace(STICKS_ON, origin=-1),),
     ],
 )
-def test_with_switches_returns_swaps_differ_for_other_swaps(
-    swaps: tuple[tuple[str, bool], ...],
-) -> None:
-    assert with_switches(TWO_SWAPS, True, swaps) == SwapsDiffer()
+def test_with_swaps_refuses_origins_out_of_order(swaps: tuple[SwapState, ...]) -> None:
+    with pytest.raises(ValueError, match="origins"):
+        with_swaps(TWO_SWAPS, True, TWO_BASE, swaps)
 
 
-def test_with_switches_returns_the_error_of_an_invalid_profile() -> None:
-    assert with_switches("swaps = []\n", True, ()) == MissingKey("name")
+def test_with_swaps_returns_the_error_of_an_invalid_profile() -> None:
+    assert with_swaps("swaps = []\n", True, (), ()) == MissingKey("name")
+
+
+def test_saved_state_has_the_swaps_of_the_file_in_order() -> None:
+    profile = parsed(TWO_SWAPS)
+    assert saved_state(profile) == ProfileState(
+        on_load=True,
+        base=TWO_BASE,
+        swaps=(STICKS_ON, LT_RB_OFF),
+        speed=profile.speed,
+    )
 
 
 def test_with_state_writes_switches_and_speed_into_the_default_profile() -> None:
-    swaps = (("Sticks", False), ("LT / RB", True), ("LB / RT", False))
-    state = ProfileState(on_load=False, swaps=swaps, speed=SPEED)
+    saved = saved_state(parsed(DEFAULT_PROFILE_TEXT))
+    toggles = (False, True, False)
+    swaps = tuple(
+        replace(swap, enabled=enabled) for swap, enabled in zip(saved.swaps, toggles, strict=True)
+    )
+    state = replace(saved, on_load=False, swaps=swaps, speed=SPEED)
     result = with_state(DEFAULT_PROFILE_TEXT, state)
     assert isinstance(result, str)
     profile = parsed(result)
     assert not profile.enabled
-    assert tuple((entry.label, entry.enabled) for entry in profile.swaps) == swaps
+    assert tuple(entry.enabled for entry in profile.swaps) == toggles
     assert profile.speed == SPEED
     assert "# master switch state on start\n" in result
     assert "# 0.1 to 2.0\n" in result
 
 
 def test_with_state_returns_swaps_differ() -> None:
-    state = ProfileState(on_load=True, swaps=(), speed=SPEED)
+    state = ProfileState(on_load=True, base=(), swaps=(), speed=SPEED)
     assert with_state(DEFAULT_PROFILE_TEXT, state) == SwapsDiffer()

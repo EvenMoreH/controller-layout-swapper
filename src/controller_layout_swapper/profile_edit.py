@@ -2,10 +2,30 @@
 
 from collections.abc import MutableMapping
 from dataclasses import dataclass
+from itertools import pairwise
 
 import tomlkit
+from tomlkit.items import AoT, Array
 
-from controller_layout_swapper.profile import Profile, ProfileError, SpeedSettings, parse_profile
+from controller_layout_swapper.profile import (
+    Profile,
+    ProfileError,
+    SpeedSettings,
+    Swap,
+    parse_profile,
+)
+from controller_layout_swapper.swaps import pair_names
+
+
+@dataclass(frozen=True, slots=True)
+class SwapState:
+    """A swap of the tool: its label, pair and toggle, and where it is in the profile file."""
+
+    label: str
+    swap: Swap
+    enabled: bool
+    origin: int | None
+    """Index of the swap in ``ProfileState.base``; ``None`` for a swap added in the TUI."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -14,9 +34,24 @@ class ProfileState:
 
     on_load: bool
     """The on-load flag: the master switch state when the profile is loaded."""
-    swaps: tuple[tuple[str, bool], ...]
-    """(label, enabled) of each swap, in profile order."""
+    base: tuple[str, ...]
+    """The swap labels of the profile file the state comes from, in file order."""
+    swaps: tuple[SwapState, ...]
+    """The swaps from the file in file order, then the added ones."""
     speed: SpeedSettings
+
+
+def saved_state(profile: Profile) -> ProfileState:
+    """The state that the file of ``profile`` stores."""
+    return ProfileState(
+        on_load=profile.enabled,
+        base=tuple(entry.label for entry in profile.swaps),
+        swaps=tuple(
+            SwapState(entry.label, entry.swap, entry.enabled, index)
+            for index, entry in enumerate(profile.swaps)
+        ),
+        speed=profile.speed,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,7 +64,7 @@ type EditError = ProfileError | SwapsDiffer
 
 def with_state(text: str, state: ProfileState) -> str | EditError:
     """Return ``text`` with the master switch, swap toggles and stick speed of ``state``."""
-    switched = with_switches(text, state.on_load, state.swaps)
+    switched = with_swaps(text, state.on_load, state.base, state.swaps)
     if not isinstance(switched, str):
         return switched
     return with_speed(switched, state.speed)
@@ -45,28 +80,77 @@ def with_name(text: str, name: str) -> str | ProfileError:
     return _checked(tomlkit.dumps(document))
 
 
-def with_switches(text: str, master: bool, swaps: tuple[tuple[str, bool], ...]) -> str | EditError:
-    """Return ``text`` with ``master`` as top-level ``enabled`` and the toggles of ``swaps``.
+def with_swaps(
+    text: str, on_load: bool, base: tuple[str, ...], swaps: tuple[SwapState, ...]
+) -> str | EditError:
+    """Return ``text`` with ``on_load`` as top-level ``enabled`` and the swap list ``swaps``.
 
-    The labels of ``swaps`` must be the swap labels of ``text``, in the same order.
+    The swap labels of ``text`` must be ``base``. Raises ``ValueError`` when the origins of ``swaps`` are not
+    increasing indices of ``base``, followed by the added swaps.
     """
+    _check_origins(len(base), swaps)
     current = parse_profile(text)
     if not isinstance(current, Profile):
         return current
-    if tuple(entry.label for entry in current.swaps) != tuple(label for label, _ in swaps):
+    if tuple(entry.label for entry in current.swaps) != base:
         return SwapsDiffer()
     document = tomlkit.parse(text)
-    document["enabled"] = master
-    if swaps:
-        entries = document["swaps"]
-        # parse_profile has checked that "swaps" is an array of tables.
-        if not isinstance(entries, list):
-            raise TypeError("swaps is not an array")
-        for entry, (_, enabled) in zip(entries, swaps, strict=True):
-            if not isinstance(entry, MutableMapping):
-                raise TypeError("a swap is not a table")
-            entry["enabled"] = enabled
+    document["enabled"] = on_load
+    entries = document["swaps"]
+    # parse_profile has checked that "swaps" is an array of tables.
+    if not isinstance(entries, AoT | Array):
+        raise TypeError("swaps is not an array")
+    ends_with_empty_line = isinstance(entries, AoT) and _ends_with_empty_line(entries)
+    kept = {swap.origin: swap for swap in swaps if swap.origin is not None}
+    for index in reversed(range(len(entries))):
+        swap = kept.get(index)
+        if swap is None:
+            del entries[index]
+            continue
+        entry = entries[index]
+        if not isinstance(entry, MutableMapping):
+            raise TypeError("a swap is not a table")
+        if entry["label"] != swap.label:
+            entry["label"] = swap.label
+        entry["enabled"] = swap.enabled
+    for swap in swaps:
+        if swap.origin is None:
+            _append(entries, swap, ends_with_empty_line)
     return _checked(tomlkit.dumps(document))
+
+
+def _check_origins(count: int, swaps: tuple[SwapState, ...]) -> None:
+    """Raise ``ValueError`` unless the origins are increasing indices below ``count``, then ``None``."""
+    origins = [swap.origin for swap in swaps]
+    from_file = [origin for origin in origins if origin is not None]
+    if (
+        origins[: len(from_file)] != from_file
+        or any(origin < 0 or origin >= count for origin in from_file)
+        or any(first >= second for first, second in pairwise(from_file))
+    ):
+        raise ValueError(f"swap origins {origins} do not follow {count} swaps of the file")
+
+
+def _ends_with_empty_line(entries: AoT) -> bool:
+    """Whether the last ``[[swaps]]`` table of ``entries`` ends with an empty line."""
+    return bool(entries.body) and entries.body[-1].as_string().endswith("\n\n")
+
+
+def _append(entries: AoT | Array, swap: SwapState, ends_with_empty_line: bool) -> None:
+    """Append ``swap`` to ``entries``: a ``[[swaps]]`` table, or an inline table in an array."""
+    first, second = pair_names(swap.swap)
+    if isinstance(entries, Array):
+        inline = tomlkit.inline_table()
+        inline.update({"label": swap.label, "pair": [first, second], "enabled": swap.enabled})
+        entries.append(inline)
+        return
+    if entries.body and not _ends_with_empty_line(entries):
+        entries.body[-1].add(tomlkit.nl())
+    table = tomlkit.table()
+    table.update({"label": swap.label, "pair": [first, second], "enabled": swap.enabled})
+    if ends_with_empty_line:
+        table.add(tomlkit.nl())
+    entries.append(table)
 
 
 def with_speed(text: str, speed: SpeedSettings) -> str | ProfileError:

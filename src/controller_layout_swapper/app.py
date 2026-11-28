@@ -15,9 +15,14 @@ from controller_layout_swapper.profile import (
     DEFAULT_HOLD_MS,
     DEFAULT_SPEED,
     DEFAULT_THRESHOLDS,
+    MAX_SWAPS,
     Profile,
     SpeedSettings,
     StickSpeed,
+    Swap,
+    SwapControl,
+    SwapEntry,
+    make_swap,
     stick_speed,
     valid_stick_speed,
 )
@@ -27,7 +32,18 @@ from controller_layout_swapper.profile_dir import (
     ProfileFile,
     profile_file_name,
 )
-from controller_layout_swapper.profile_edit import ProfileState
+from controller_layout_swapper.profile_edit import ProfileState, SwapState, saved_state
+from controller_layout_swapper.swaps import (
+    LABEL_LIMIT,
+    LabelEmpty,
+    LabelTaken,
+    auto_label,
+    check_label,
+    control_name,
+    first_controls,
+    pair_text,
+    partners,
+)
 
 RECONNECT_MS = 1000
 SPEED_STEP = 0.05
@@ -177,7 +193,7 @@ class ShowKeys:
 
 @dataclass(frozen=True, slots=True)
 class MoveSelection:
-    """Move the selection of the profile list by ``step`` entries."""
+    """Move the selection of the open list by ``step`` entries."""
 
     step: int
 
@@ -199,29 +215,29 @@ class NewProfile:
 
 @dataclass(frozen=True, slots=True)
 class RenameSelected:
-    """Open the name entry to rename the selected profile."""
+    """Open the name entry of the selected profile, or the label entry of the selected swap."""
 
 
 @dataclass(frozen=True, slots=True)
 class DeleteSelected:
-    """Open the delete prompt for the selected profile."""
+    """Open the delete prompt of the selected profile or swap."""
 
 
 @dataclass(frozen=True, slots=True)
 class TypeText:
-    """Add ``text`` to the name entry."""
+    """Add ``text`` to the name or label entry."""
 
     text: str
 
 
 @dataclass(frozen=True, slots=True)
 class DeleteText:
-    """Remove the last character of the name entry."""
+    """Remove the last character of the name or label entry."""
 
 
 @dataclass(frozen=True, slots=True)
 class ConfirmName:
-    """Create or rename the profile with the entered name."""
+    """Create or rename the profile with the entered name, or rename the swap with the entered label."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -236,7 +252,7 @@ class DiscardAndSwitch:
 
 @dataclass(frozen=True, slots=True)
 class ConfirmDelete:
-    """Move the profile of the delete prompt to the trash."""
+    """Move the profile of the delete prompt to the trash, or delete the swap of the swap delete prompt."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -247,6 +263,21 @@ class RequestUpdate:
 @dataclass(frozen=True, slots=True)
 class ConfirmUpdate:
     """End the TUI with an update request."""
+
+
+@dataclass(frozen=True, slots=True)
+class OpenSwaps:
+    """Open the swap editor."""
+
+
+@dataclass(frozen=True, slots=True)
+class NewSwap:
+    """Open the first control list of a new swap."""
+
+
+@dataclass(frozen=True, slots=True)
+class ChooseSelected:
+    """Choose the selected control of a control list."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -266,6 +297,7 @@ type MainAction = (
     | OpenProfiles
     | ShowKeys
     | RequestUpdate
+    | OpenSwaps
     | Quit
 )
 type OverlayAction = (
@@ -282,6 +314,8 @@ type OverlayAction = (
     | DiscardAndSwitch
     | ConfirmDelete
     | ConfirmUpdate
+    | NewSwap
+    | ChooseSelected
     | CloseOverlay
 )
 type KeyAction = MainAction | OverlayAction
@@ -359,7 +393,61 @@ class UpdatePrompt:
     version: str
 
 
-type Overlay = ProfileList | UnsavedPrompt | NameEntry | DeletePrompt | KeysHelp | UpdatePrompt
+@dataclass(frozen=True, slots=True)
+class SwapListEntry:
+    """A row of the swap editor."""
+
+    label: str
+    pair: str
+    """The pair as ``<first> ↔ <second>``."""
+    enabled: bool
+
+
+@dataclass(frozen=True, slots=True)
+class SwapEditor:
+    """The swap editor is open."""
+
+    entries: tuple[SwapListEntry, ...]
+    selected: int
+
+
+@dataclass(frozen=True, slots=True)
+class ControlPicker:
+    """A control of a new swap is being chosen."""
+
+    title: str
+    options: tuple[str, ...]
+    """The control names."""
+    selected: int
+
+
+@dataclass(frozen=True, slots=True)
+class LabelEntry:
+    """A swap label is being typed."""
+
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class SwapDeletePrompt:
+    """Deleting a swap waits for confirmation."""
+
+    label: str
+    pair: str
+
+
+type Overlay = (
+    ProfileList
+    | UnsavedPrompt
+    | NameEntry
+    | DeletePrompt
+    | KeysHelp
+    | UpdatePrompt
+    | SwapEditor
+    | ControlPicker
+    | LabelEntry
+    | SwapDeletePrompt
+)
 
 
 class Tone(Enum):
@@ -424,7 +512,59 @@ class _Updating:
     version: str
 
 
-type _Mode = _Picking | _Confirming | _Naming | _Deleting | _Keys | _Updating
+@dataclass(frozen=True, slots=True)
+class _Editing:
+    selected: int
+
+
+@dataclass(frozen=True, slots=True)
+class _ChoosingFirst:
+    editing: _Editing
+    options: tuple[SwapControl, ...]
+    selected: int
+
+
+@dataclass(frozen=True, slots=True)
+class _ChoosingPartner:
+    choosing: _ChoosingFirst
+    first: SwapControl
+    options: tuple[SwapControl, ...]
+    selected: int
+
+
+@dataclass(frozen=True, slots=True)
+class _Labeling:
+    editing: _Editing
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class _DeletingSwap:
+    editing: _Editing
+
+
+type _Mode = (
+    _Picking
+    | _Confirming
+    | _Naming
+    | _Deleting
+    | _Keys
+    | _Updating
+    | _Editing
+    | _ChoosingFirst
+    | _ChoosingPartner
+    | _Labeling
+    | _DeletingSwap
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _ListedSwap:
+    """A swap of the swap list; its toggle is in the engine."""
+
+    label: str
+    swap: Swap
+    origin: int | None
 
 
 class Session:
@@ -469,6 +609,7 @@ class Session:
                 assert_never(start)
         self._on_load = self._profile.enabled
         self._default = store.default()
+        self._listed = _listed_swaps(self._profile)
         self._engine = Engine(self._profile)
 
     def fileno(self) -> int | None:
@@ -506,6 +647,8 @@ class Session:
                 | DiscardAndSwitch()
                 | ConfirmDelete()
                 | ConfirmUpdate()
+                | NewSwap()
+                | ChooseSelected()
                 | CloseOverlay()
             ):
                 if self._mode is not None:
@@ -569,7 +712,7 @@ class Session:
                     return
                 self._apply(self._engine.set_swap(index, not toggles[index]))
                 state = "on" if self._engine.state.swaps[index] else "off"
-                label = self._profile.swaps[index].label
+                label = self._listed[index].label
                 self._say(f"Swap {index + 1} {label}: {state}", Tone.INFO)
             case FlipSpeed():
                 enabled = not self._engine.speed.enabled
@@ -594,6 +737,11 @@ class Session:
                     self._say(NOT_UV_TOOL, Tone.ERROR)
                 else:
                     self._mode = _Updating(self._update_version)
+            case OpenSwaps():
+                if self._path is None:
+                    self._say("No profile loaded", Tone.ERROR)
+                else:
+                    self._mode = _Editing(0)
             case Quit():
                 self._quit = True
             case _:
@@ -602,8 +750,7 @@ class Session:
     def _on_overlay(self, mode: _Mode, action: OverlayAction) -> None:
         match mode, action:
             case _Picking(), MoveSelection(step=step):
-                last = max(len(mode.entries) - 1, 0)
-                self._mode = replace(mode, selected=min(max(mode.selected + step, 0), last))
+                self._mode = replace(mode, selected=_moved(mode.selected, step, len(mode.entries)))
             case _Picking(), LoadSelected():
                 self._load_selected(mode)
             case _Picking(), SetDefaultSelected():
@@ -622,8 +769,44 @@ class Session:
                     self._say("The active profile cannot be deleted", Tone.ERROR)
                 elif selected is not None:
                     self._mode = _Deleting(mode, selected)
-            case _Picking() | _Keys() | _Updating(), CloseOverlay():
+            case _Picking() | _Keys() | _Updating() | _Editing(), CloseOverlay():
                 self._mode = None
+            case _Editing(), MoveSelection(step=step):
+                self._mode = _Editing(_moved(mode.selected, step, len(self._listed)))
+            case _Editing(), NewSwap():
+                if len(self._listed) >= MAX_SWAPS:
+                    self._say(f"At most {MAX_SWAPS} swaps", Tone.ERROR)
+                else:
+                    self._mode = _ChoosingFirst(mode, first_controls(self._swap_pairs()), 0)
+            case _Editing(), RenameSelected():
+                if self._listed:
+                    self._mode = _Labeling(mode, self._listed[mode.selected].label)
+            case _Editing(), DeleteSelected():
+                if self._listed:
+                    self._mode = _DeletingSwap(mode)
+            case _ChoosingFirst() | _ChoosingPartner(), MoveSelection(step=step):
+                self._mode = replace(mode, selected=_moved(mode.selected, step, len(mode.options)))
+            case _ChoosingFirst(), ChooseSelected():
+                if mode.options:
+                    first = mode.options[mode.selected]
+                    self._mode = _ChoosingPartner(
+                        mode, first, partners(first, self._swap_pairs()), 0
+                    )
+            case _ChoosingPartner(), ChooseSelected():
+                if mode.options:
+                    self._add_swap(mode.first, mode.options[mode.selected])
+            case _Labeling(), TypeText(text=text):
+                self._mode = replace(mode, text=(mode.text + text)[:LABEL_LIMIT])
+            case _Labeling(), DeleteText():
+                self._mode = replace(mode, text=mode.text[:-1])
+            case _Labeling(), ConfirmName():
+                self._relabel(mode)
+            case _DeletingSwap(), ConfirmDelete():
+                self._delete_swap(mode.editing)
+            case _ChoosingFirst() | _Labeling() | _DeletingSwap(), CloseOverlay():
+                self._mode = mode.editing
+            case _ChoosingPartner(), CloseOverlay():
+                self._mode = mode.choosing
             case _Naming(), TypeText(text=text):
                 self._mode = replace(mode, text=(mode.text + text)[:NAME_LIMIT])
             case _Naming(), DeleteText():
@@ -678,6 +861,7 @@ class Session:
         """Make ``profile`` at ``path`` the active profile; the master switch stays."""
         self._path = path
         self._profile = profile
+        self._listed = _listed_swaps(profile)
         self._on_load = profile.enabled
         self._apply(self._engine.set_profile(profile))
 
@@ -781,6 +965,18 @@ class Session:
                 return KeysHelp()
             case _Updating(version=version):
                 return UpdatePrompt(version)
+            case _Editing(selected=selected):
+                return SwapEditor(self._swap_entries(), selected)
+            case _ChoosingFirst(options=options, selected=selected):
+                return ControlPicker("New swap: first control", _names(options), selected)
+            case _ChoosingPartner(first=first, options=options, selected=selected):
+                title = f"New swap: {control_name(first)} with"
+                return ControlPicker(title, _names(options), selected)
+            case _Labeling(text=text):
+                return LabelEntry(text)
+            case _DeletingSwap(editing=editing):
+                listed = self._listed[editing.selected]
+                return SwapDeletePrompt(listed.label, pair_text(listed.swap))
             case _:
                 assert_never(self._mode)
 
@@ -802,12 +998,73 @@ class Session:
         self._say(f"On at load: {'on' if self._on_load else 'off'}", Tone.INFO)
 
     def _current_state(self) -> ProfileState:
-        return ProfileState(
-            on_load=self._on_load, swaps=self._swap_toggles(), speed=self._engine.speed
+        swaps = tuple(
+            SwapState(listed.label, listed.swap, enabled, listed.origin)
+            for listed, enabled in zip(self._listed, self._engine.state.swaps, strict=True)
+        )
+        saved = saved_state(self._profile)
+        return replace(saved, on_load=self._on_load, swaps=swaps, speed=self._engine.speed)
+
+    def _swap_pairs(self) -> tuple[Swap, ...]:
+        return tuple(listed.swap for listed in self._listed)
+
+    def _swap_entries(self) -> tuple[SwapListEntry, ...]:
+        return tuple(
+            SwapListEntry(listed.label, pair_text(listed.swap), enabled)
+            for listed, enabled in zip(self._listed, self._engine.state.swaps, strict=True)
         )
 
+    def _set_list(self, listed: tuple[_ListedSwap, ...], toggles: tuple[bool, ...]) -> None:
+        """Make ``listed`` the swap list with ``toggles``; the engine gets it as a state change."""
+        self._listed = listed
+        entries = tuple(
+            SwapEntry(swap.label, swap.swap, enabled)
+            for swap, enabled in zip(listed, toggles, strict=True)
+        )
+        profile = replace(self._profile, swaps=entries, speed=self._engine.speed)
+        self._apply(self._engine.set_profile(profile))
+
+    def _add_swap(self, first: SwapControl, second: SwapControl) -> None:
+        swap = make_swap(first, second)
+        if swap is None:
+            return
+        label = auto_label(swap, {listed.label for listed in self._listed})
+        listed = (*self._listed, _ListedSwap(label, swap, origin=None))
+        self._set_list(listed, (*self._engine.state.swaps, False))
+        index = len(listed) - 1
+        self._apply(self._engine.set_swap(index, True))
+        self._mode = _Editing(index)
+        self._say(f"Swap added: {label}", Tone.SUCCESS)
+
+    def _relabel(self, labeling: _Labeling) -> None:
+        index = labeling.editing.selected
+        others = {listed.label for i, listed in enumerate(self._listed) if i != index}
+        result = check_label(labeling.text, others)
+        match result:
+            case LabelEmpty():
+                self._say("Label is empty", Tone.ERROR)
+            case LabelTaken(label=label):
+                self._say(f"Label already used: {label}", Tone.ERROR)
+            case str():
+                listed = list(self._listed)
+                listed[index] = replace(listed[index], label=result)
+                self._listed = tuple(listed)
+                self._mode = labeling.editing
+                self._say(f"Swap renamed: {result}", Tone.SUCCESS)
+            case _:
+                assert_never(result)
+
+    def _delete_swap(self, editing: _Editing) -> None:
+        index = editing.selected
+        removed = self._listed[index]
+        toggles = self._engine.state.swaps
+        listed = self._listed[:index] + self._listed[index + 1 :]
+        self._set_list(listed, toggles[:index] + toggles[index + 1 :])
+        self._mode = _Editing(min(index, max(len(listed) - 1, 0)))
+        self._say(f"Swap deleted: {removed.label}", Tone.SUCCESS)
+
     def _unsaved(self) -> bool:
-        return self._path is not None and self._current_state() != _saved_state(self._profile)
+        return self._path is not None and self._current_state() != saved_state(self._profile)
 
     def _try_open(self, now_ms: int) -> None:
         self._next_attempt_ms = now_ms + RECONNECT_MS
@@ -852,12 +1109,10 @@ class Session:
         self._say(f"{label} stick dead zone: {deadzone:.2f}", Tone.INFO)
 
     def _swap_toggles(self) -> tuple[tuple[str, bool], ...]:
-        """(label, enabled) of each swap of the loaded profile."""
+        """(label, enabled) of each swap of the swap list."""
         return tuple(
-            (swap_entry.label, enabled)
-            for swap_entry, enabled in zip(
-                self._profile.swaps, self._engine.state.swaps, strict=True
-            )
+            (listed.label, enabled)
+            for listed, enabled in zip(self._listed, self._engine.state.swaps, strict=True)
         )
 
     def _save_profile(self) -> bool:
@@ -871,6 +1126,7 @@ class Session:
             self._say(f"Save failed: {error}", Tone.ERROR)
             return False
         self._profile = _with_state(self._profile, state)
+        self._listed = _listed_swaps(self._profile)
         self._say(f"Profile saved: {self._path}", Tone.SUCCESS)
         return True
 
@@ -883,6 +1139,7 @@ class Session:
             self._say(f"Reload failed: {result}", Tone.ERROR)
             return
         self._profile = result
+        self._listed = _listed_swaps(result)
         self._on_load = result.enabled
         self._apply(self._engine.set_profile(result))
         self._say(f"Profile reloaded: {result.name}", Tone.SUCCESS)
@@ -934,19 +1191,24 @@ def _selected(picking: _Picking) -> ProfileEntry | None:
     return picking.entries[picking.selected]
 
 
-def _saved_state(profile: Profile) -> ProfileState:
-    """The state that the profile file stores."""
-    return ProfileState(
-        on_load=profile.enabled,
-        swaps=tuple((entry.label, entry.enabled) for entry in profile.swaps),
-        speed=profile.speed,
+def _moved(selected: int, step: int, count: int) -> int:
+    """``selected`` moved by ``step`` inside a list of ``count`` entries."""
+    return min(max(selected + step, 0), max(count - 1, 0))
+
+
+def _names(controls: tuple[SwapControl, ...]) -> tuple[str, ...]:
+    return tuple(control_name(control) for control in controls)
+
+
+def _listed_swaps(profile: Profile) -> tuple[_ListedSwap, ...]:
+    """The swap list of ``profile`` as its file has it."""
+    return tuple(
+        _ListedSwap(entry.label, entry.swap, origin=index)
+        for index, entry in enumerate(profile.swaps)
     )
 
 
 def _with_state(profile: Profile, state: ProfileState) -> Profile:
-    """``profile`` with the on-load flag, swap toggles and stick speed of ``state``."""
-    swaps = tuple(
-        replace(entry, enabled=enabled)
-        for entry, (_, enabled) in zip(profile.swaps, state.swaps, strict=True)
-    )
+    """``profile`` with the on-load flag, swaps and stick speed of ``state``."""
+    swaps = tuple(SwapEntry(swap.label, swap.swap, swap.enabled) for swap in state.swaps)
     return replace(profile, enabled=state.on_load, swaps=swaps, speed=state.speed)
