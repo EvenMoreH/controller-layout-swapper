@@ -28,15 +28,17 @@
 | 22 | Versions and updates: upper bounds, `--version`, release 0.2.0 with tag and GitHub release, README "Update" and `git` (design.md section 14c, AC113–AC116, section 20o) | done; release `v0.2.0` |
 | 23 | Update key `U` in the TUI: prompt, close, `uv tool upgrade`, start again (design.md section 14c, AC117–AC124, section 20p) | done; release `v0.3.0`; `U` checked by the user |
 | 24 | Controls panel with a `with Shift` section, lower case letters; compact layout from 48 × 18 (design.md section 14b, AC125–AC130, section 20q) | done; checked by the user in the installed tool |
-| 25 | Swap editor in the TUI: `e` opens the swap list; new swap, label, delete with a prompt; `w` writes the list (design.md sections 10 and 14, AC131–AC139, section 20r) | done; checked by the user in the installed tool |
+| 25 | Swap editor in the TUI: `e` opens the swap list; new swap, label, delete with a prompt; `w` writes the list (design.md sections 10 and 14, AC131–AC139, section 20r) | done; checked by the user in the installed tool; release `v0.4.0` |
 
 ## Handoff (2026-11-28)
 
 State:
 
+- Release `v0.4.0` (commit `423aa52`, stages 24 and 25): tag on both remotes, GitHub release
+  `https://github.com/EvenMoreH/controller-layout-swapper/releases/tag/v0.4.0`. `uv tool install` from GitHub
+  into a separate directory gives `controller-layout-swapper 0.4.0 (423aa52)`.
 - Release `v0.3.0` (commit `01327e4`): tag on both remotes, GitHub release
-  `https://github.com/EvenMoreH/controller-layout-swapper/releases/tag/v0.3.0`. `uv tool install` from GitHub
-  into a separate directory gives `controller-layout-swapper 0.3.0 (01327e4)`; `uv tool list` shows `v0.3.0`.
+  `https://github.com/EvenMoreH/controller-layout-swapper/releases/tag/v0.3.0`.
 - The tool on this machine was updated with `uv tool upgrade`; `U` in it works (checked by the user).
 - Remote `github` is `https://github.com/EvenMoreH/controller-layout-swapper.git` (public; `gh` credential
   helper over HTTPS). `main` is pushed to both remotes.
@@ -223,7 +225,6 @@ test lists in design.md section 20 and its stage sections.
 
 ## Next
 
-- Release with stage 25 (`v0.4.0`), when the user asks.
 - Steam Input test in SnowRunner with Steam Input on (user); README "Steam" section from its result.
 
 ## Later
