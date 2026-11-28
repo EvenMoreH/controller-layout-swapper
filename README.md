@@ -43,7 +43,7 @@ From then on the tool also starts from the menu.
 
 | Task | Command |
 |---|---|
-| update | `U` in the tool, or `uv tool upgrade controller-layout-swapper` (see [Update](#update)) |
+| update | Shift + `u` in the tool, or `uv tool upgrade controller-layout-swapper` (see [Update](#update)) |
 | installed version | `controller-layout-swapper --version` |
 | uninstall | `controller-layout-swapper --remove-launcher`, then `uv tool uninstall controller-layout-swapper` |
 
@@ -51,11 +51,11 @@ In a copy of the repository, `uv run controller-layout-swapper` starts the tool 
 
 ### Update
 
-In the tool, press `U` (Shift + u). A prompt shows the installed version; `y` closes the tool and runs
+In the tool, press Shift + `u`. A prompt shows the installed version; `y` closes the tool and runs
 `uv tool upgrade controller-layout-swapper` in the same terminal, `n` or Esc goes back. The game loses the
 virtual pad until the tool runs again. After the output of uv, `Press Enter to start the tool again.` appears:
 Enter starts the tool with the same options; Ctrl+C ends it. When uv fails or is not found, the message stays
-above that line and Enter starts the version that is installed. `U` works in an installation made with
+above that line and Enter starts the version that is installed. Shift + `u` works in an installation made with
 `uv tool install`; in a copy of the repository it shows a message instead.
 
 Without the tool running, the same update is:
@@ -66,7 +66,7 @@ uv tool upgrade controller-layout-swapper
 
 It installs the latest version from the repository, or prints `Nothing to upgrade` when the installed one is
 the latest. Profiles, `settings.toml` and the menu entry stay. A tool that runs during the update keeps the
-version it started with until it is started again. An installed version without the `U` key is updated with
+version it started with until it is started again. An installed version without this key is updated with
 this command.
 
 `controller-layout-swapper --version` prints the version and the commit it was installed from, for example
@@ -115,7 +115,7 @@ done, `✖` error). The profile list and the prompts open as boxes in the middle
 | Terminal size | Layout |
 |---|---|
 | 80 × 18 cells or more | the panels on the left, all keys in the `Controls` panel on the right |
-| 48 × 17 cells or more | the panels without the `Controls` panel, one line of keys; `?` shows all keys in a box |
+| 48 × 18 cells or more | the panels without the `Controls` panel, one line of keys; `?` shows all keys in a box |
 | smaller | the terminal size and the size needed |
 
 The text size is the font size of the terminal: a larger font gives fewer cells, and below 80 × 18 the compact
@@ -132,15 +132,17 @@ of colors.
 | `s` | switch stick speed on or off |
 | `z` / `x` | left stick `factor` − 0.05 / + 0.05 |
 | `c` / `v` | right stick `factor` − 0.05 / + 0.05 |
-| `Z` / `X` (Shift) | left stick `deadzone` − 0.05 / + 0.05 |
-| `C` / `V` (Shift) | right stick `deadzone` − 0.05 / + 0.05 |
+| Shift + `z` / `x` | left stick `deadzone` − 0.05 / + 0.05 |
+| Shift + `c` / `v` | right stick `deadzone` − 0.05 / + 0.05 |
 | `w` | write the on-load flag, swap toggles and stick speed into the profile file |
 | `r` | reload the profile file |
 | `o` | switch the on-load flag of the profile on or off |
 | `p` | open the profile list |
 | `?` | show all keys in a box; Esc or `?` closes it |
-| `U` (Shift) | update the tool (see [Update](#update)) |
+| Shift + `u` | update the tool (see [Update](#update)) |
 | `q`, Ctrl+C | quit |
+
+The `Controls` panel and the `?` box list the keys pressed with Shift below the line `with Shift`.
 
 `w` writes the current state of the tool into the profile file, so the next load begins with it: the on-load
 flag (`enabled`), the swap toggles (`swaps[].enabled`) and the stick speed (`speed.enabled`, and `factor` and

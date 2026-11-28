@@ -2075,7 +2075,7 @@ COLOR_PAIRS = {1: cyan, 2: green, 3: yellow, 4: red, 5: black on cyan}   # foreg
 - **AC97** Panel `Profile`, 3 content rows: the name with `★ default`, the file name, `On at load` with
   `● unsaved`; its width is the left column width − 18.
 - **AC98** The wide layout from 80 × 18, the compact layout from 48 × 17, the size message below
-  (`needs 48 × 17`); 9 swaps fit both layouts.
+  (`needs 48 × 17`); 9 swaps fit both layouts. The compact minimum is 48 × 18 from stage 24 (AC128).
 - **AC99** End to end with `pyte`: the wide screen at 80 × 24, green bold block letters, bold without colors
   under `NO_COLOR`, the layouts after a resize to 100 × 30, 60 × 20 and 46 × 20.
 
@@ -2400,7 +2400,8 @@ nodes by polling with a deadline. They do not write `BTN_MODE`.
 | 225 | size message at 48 × 17 and 47 × 18 (`needs 48 × 18`); 48 × 18 compact | unit | AC128 |
 | 226 | end to end: wide screen at 80 × 24 with the new panel; resize shows the new minimum | e2e | AC127, AC128 |
 
-The compact layout tests move from 48 × 17 to 48 × 18; the `CONTROLS` list of the view tests has the new rows.
+The compact layout tests move from 48 × 17 to 48 × 18; the `CONTROLS` list of the view tests has the new rows;
+the compact `+N more` test uses labels of 30 cells, since nine short swaps fit the 4 rows at 48 × 18.
 Checked outside the tests: the colors of the section row in the user's terminal.
 
 ## 20p. Test list (stage 23)

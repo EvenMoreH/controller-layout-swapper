@@ -16,10 +16,19 @@ from controller_layout_swapper.app import (
     Waiting,
 )
 from controller_layout_swapper.profile import DEFAULT_SPEED, SpeedSettings, StickSpeed
-from controller_layout_swapper.view import Row, Style, big_text, cell_width, render
+from controller_layout_swapper.view import (
+    KeyRow,
+    Row,
+    SectionRow,
+    Style,
+    big_text,
+    cell_width,
+    controls,
+    render,
+)
 
 W, H = 80, 24
-CW, CH = 48, 17
+CW, CH = 48, 18
 BLANK = " " * W
 LIST_KEYS = "Enter load  d default  n new  r rename  x delete  Esc close"
 COMPACT_KEYS = " space switch  p profiles  ? keys  q quit"
@@ -30,13 +39,14 @@ CONTROLS = [
     "s        stick speed on/off",
     "z x      left speed - +",
     "c v      right speed - +",
-    "Z X      left dead zone - +",
-    "C V      right dead zone - +",
     "o        on at load on/off",
     "w r      save/reload profile",
     "p        profiles",
-    "U        update the tool",
     "q        quit",
+    "── with Shift " + "─" * 14,
+    "z x      left dead zone - +",
+    "c v      right dead zone - +",
+    "u        update the tool",
 ]
 BIG_ON = ("▄▀▀▄ █▄ █", "█  █ █▀▄█", "▀▄▄▀ █ ▀█")
 BIG_OFF = ("▄▀▀▄ █▀▀▀ █▀▀▀", "█  █ █▀▀  █▀▀ ", "▀▄▄▀ █    █   ")
@@ -87,6 +97,17 @@ def style_of(rows: tuple[Row, ...], row: int, needle: str) -> Style:
         if needle in span.text:
             return span.style
     pytest.fail(f"{needle!r} is not in one span of row {row}: {texts(rows)[row]!r}")
+
+
+def style_at(rows: tuple[Row, ...], row: int, column: int) -> Style:
+    """Style of the cell at ``column`` of ``row``."""
+    start = 0
+    for span in rows[row]:
+        end = start + cell_width(span.text)
+        if start <= column < end:
+            return span.style
+        start = end
+    pytest.fail(f"row {row} has no column {column}")
 
 
 def boxed(content: str, inner: int) -> str:
@@ -158,11 +179,12 @@ WIDE_LEFT = [
     " " * 48,
     " " * 48,
     " " * 48,
+    " " * 48,
 ]
 WIDE_SCREEN = [
     " Controller Layout Swapper" + " " * 3 + "● 8BitDo Ultimate 2C Wireless…  /dev/input/event28 ",
-    *[WIDE_LEFT[index] + control(index) for index in range(15)],
-    *[BLANK] * 7,
+    *[WIDE_LEFT[index] + control(index) for index in range(16)],
+    *[BLANK] * 6,
     " ✔ Profile saved: /p/one-hand-right.toml".ljust(W),
 ]
 COMPACT_SCREEN = [
@@ -175,6 +197,7 @@ COMPACT_SCREEN = [
     top("Swaps", CW, "not applied"),
     full("1 ■ Sticks   2 ■ LT / RB   3 □ LB / RT"),
     bottom(CW),
+    " " * CW,
     " " * CW,
     " " * CW,
     " ✔ Profile saved: /p/one-hand-right.toml".ljust(CW),
@@ -209,7 +232,8 @@ class TestCellWidth:
 
 class TestSize:
     @pytest.mark.parametrize(
-        ("width", "height"), [(80, 24), (80, 18), (120, 40), (48, 17), (60, 30), (79, 24)]
+        ("width", "height"),
+        [(80, 24), (80, 18), (120, 40), (48, 18), (48, 17), (60, 30), (79, 24)],
     )
     def test_every_row_has_the_width(self, width: int, height: int) -> None:
         rows = render(MAIN, width, height)
@@ -222,8 +246,8 @@ class TestSize:
         assert lines[1].endswith(top("Controls", 32))
         assert lines[-1] == " ✔ Profile saved: /p/one-hand-right.toml".ljust(width)
 
-    @pytest.mark.parametrize(("width", "height"), [(79, 24), (80, 17), (48, 17), (60, 30)])
-    def test_the_compact_layout_from_48_by_17(self, width: int, height: int) -> None:
+    @pytest.mark.parametrize(("width", "height"), [(79, 24), (79, 18), (48, 18), (60, 30)])
+    def test_the_compact_layout_from_48_by_18(self, width: int, height: int) -> None:
         lines = texts(render(MAIN, width, height))
         assert lines[1] == top("Profile", width - 18) + top("Switch", 18)
         assert lines[-2] == " ✔ Profile saved: /p/one-hand-right.toml".ljust(width)
@@ -242,15 +266,23 @@ class TestSize:
         [
             (
                 47,
-                17,
-                8,
-                "  Terminal too small: 47 \N{MULTIPLICATION SIGN} 17, needs 48 \N{MULTIPLICATION SIGN} 17   ",
+                18,
+                9,
+                "  Terminal too small: 47 \N{MULTIPLICATION SIGN} 18, needs 48 \N{MULTIPLICATION SIGN} 18   ",
             ),
             (
                 48,
-                16,
+                17,
                 8,
-                "   Terminal too small: 48 \N{MULTIPLICATION SIGN} 16, needs 48 \N{MULTIPLICATION SIGN} 17   ",
+                "   Terminal too small: 48 \N{MULTIPLICATION SIGN} 17, needs 48 \N{MULTIPLICATION SIGN} 18   ",
+            ),
+            (
+                80,
+                17,
+                8,
+                " " * 19
+                + "Terminal too small: 80 \N{MULTIPLICATION SIGN} 17, needs 48 \N{MULTIPLICATION SIGN} 18"
+                + " " * 19,
             ),
             (10, 3, 1, "Terminal… "),
         ],
@@ -264,9 +296,40 @@ class TestSize:
         assert style_of(rows, row, "Terminal") is Style.WARN
 
 
+def test_controls_lists_the_shift_keys_below_the_section_row() -> None:
+    assert controls(1500) == (
+        KeyRow("space", "switch on/off"),
+        KeyRow("L3+R3", "switch, hold 1.5 s"),
+        KeyRow("1-9", "swap on/off"),
+        KeyRow("s", "stick speed on/off"),
+        KeyRow("z x", "left speed - +"),
+        KeyRow("c v", "right speed - +"),
+        KeyRow("o", "on at load on/off"),
+        KeyRow("w r", "save/reload profile"),
+        KeyRow("p", "profiles"),
+        KeyRow("q", "quit"),
+        SectionRow("with Shift"),
+        KeyRow("z x", "left dead zone - +"),
+        KeyRow("c v", "right dead zone - +"),
+        KeyRow("u", "update the tool"),
+    )
+
+
 class TestWideLayout:
     def test_connected_profile_with_swaps_and_speed(self) -> None:
         assert texts(render(MAIN, W, H)) == WIDE_SCREEN
+
+    def test_the_section_row_has_border_lines_and_a_title(self) -> None:
+        rows = render(MAIN, W, H)
+        styles = [style_at(rows, 12, column) for column in range(50, 78)]
+        assert styles == [Style.BORDER] * 3 + [Style.TITLE] * 10 + [Style.BORDER] * 15
+        assert style_at(rows, 13, 50) is Style.KEY
+        assert style_at(rows, 13, 59) is Style.NORMAL
+
+    def test_the_controls_panel_fits_80_by_18_above_the_message(self) -> None:
+        lines = texts(render(MAIN, W, 18))
+        assert [line[48:] for line in lines[1:17]] == [control(index) for index in range(16)]
+        assert lines[17] == " ✔ Profile saved: /p/one-hand-right.toml".ljust(W)
 
     def test_waiting_without_a_profile(self) -> None:
         lines = texts(render(NONE, W, H))
@@ -354,18 +417,17 @@ class TestCompactLayout:
     def test_profile_with_the_master_switch_off(self) -> None:
         assert texts(render(replace(MAIN, master=False), CW, CH)) == COMPACT_SCREEN
 
-    def test_nine_swaps_on_three_rows_count_the_rest_at_48_by_17(self) -> None:
-        rows = render(replace(MAIN, swaps=NINE_SWAPS), CW, CH)
-        assert texts(rows)[10:17] == [
+    def test_swaps_on_four_rows_count_the_rest_at_48_by_18(self) -> None:
+        rows = render(replace(MAIN, swaps=THIRTY), CW, CH)
+        assert texts(rows)[10:18] == [
             top("Swaps", CW),
-            full("1 ■ Swap 1   2 □ Swap 2   3 ■ Swap 3"),
-            full("4 □ Swap 4   5 ■ Swap 5   6 □ Swap 6"),
-            full("7 ■ Swap 7   8 □ Swap 8   +1 more"),
+            *[full(f"{n} ■ {n}" + "z" * 29) for n in range(1, 4)],
+            full("4 ■ 4" + "z" * 29 + "   +5 more"),
             bottom(CW),
             " ✔ Profile saved: /p/one-hand-right.toml".ljust(CW),
             COMPACT_KEYS.ljust(CW),
         ]
-        assert style_of(rows, 13, "+1 more") is Style.DIM
+        assert style_of(rows, 14, "+5 more") is Style.DIM
 
     def test_nine_swaps_wrap_into_lines_at_48_by_24(self) -> None:
         lines = texts(render(replace(MAIN, swaps=NINE_SWAPS), CW, 24))
@@ -401,10 +463,10 @@ class TestCompactLayout:
         rows = render(replace(MAIN, master=False), CW, CH)
         assert style_of(rows, 0, "●") is Style.ON
         assert style_of(rows, 2, BIG_OFF[0]) is Style.OFF
-        assert style_of(rows, 15, "✔ Profile saved") is Style.SUCCESS
-        assert style_of(rows, 16, "space") is Style.KEY
-        assert style_of(rows, 16, "?") is Style.KEY
-        assert style_of(rows, 16, " keys") is Style.NORMAL
+        assert style_of(rows, 16, "✔ Profile saved") is Style.SUCCESS
+        assert style_of(rows, 17, "space") is Style.KEY
+        assert style_of(rows, 17, "?") is Style.KEY
+        assert style_of(rows, 17, " keys") is Style.NORMAL
 
 
 class TestBigText:
@@ -503,7 +565,7 @@ class TestKeyTable:
     def test_a_box_in_the_middle_of_the_wide_layout(self) -> None:
         rows = render(replace(MAIN, overlay=KeysHelp()), W, H)
         lines = texts(rows)
-        assert [line[24:56] for line in lines[3:20]] == [
+        assert [line[24:56] for line in lines[3:21]] == [
             top("Keys", 32),
             *[boxed(text, 28) for text in CONTROLS],
             "├" + "─" * 30 + "┤",
@@ -514,17 +576,21 @@ class TestKeyTable:
         assert style_of(rows, 3, "Keys") is Style.TITLE
         assert style_of(rows, 4, "space") is Style.KEY
         assert style_of(rows, 4, "switch on/off") is Style.NORMAL
-        assert style_of(rows, 18, "Esc") is Style.KEY
+        assert style_of(rows, 19, "Esc") is Style.KEY
+        assert style_at(rows, 14, 26) is Style.BORDER
+        assert style_at(rows, 14, 29) is Style.TITLE
 
     def test_a_box_in_the_middle_of_the_compact_layout_with_the_hold_time(self) -> None:
         lines = texts(render(replace(MAIN, hold_ms=500, overlay=KeysHelp()), CW, CH))
         assert lines[0][8:40] == top("Keys", 32)
         assert lines[2][8:40] == boxed("L3+R3    switch, hold 0.5 s", 28)
-        assert lines[16][8:40] == bottom(32)
+        assert lines[17][8:40] == bottom(32)
 
     def test_the_compact_box_lists_every_key(self) -> None:
         lines = texts(render(replace(MAIN, overlay=KeysHelp()), CW, CH))
-        assert [line[8:40] for line in lines[1:14]] == [boxed(text, 28) for text in CONTROLS]
+        assert [line[8:40] for line in lines[1:15]] == [boxed(text, 28) for text in CONTROLS]
+        assert lines[15][8:40] == "├" + "─" * 30 + "┤"
+        assert lines[16][8:40] == boxed("Esc close", 28)
 
 
 ENTRIES = (
@@ -613,7 +679,7 @@ class TestNarrowProfileList:
     def test_names_and_marks_without_the_file_column_and_keys_in_two_rows(self) -> None:
         rows = render(replace(MAIN, overlay=ProfileList(ENTRIES, selected=2)), CW, CH)
         lines = texts(rows)
-        assert [line[4:44] for line in lines[4:12]] == [
+        assert [line[4:44] for line in lines[5:13]] == [
             top("Profiles", 40),
             boxed("  B".ljust(35) + "★", 36),
             boxed("  ! broken.toml  /p/broken.toml: in…", 36),
@@ -623,21 +689,21 @@ class TestNarrowProfileList:
             boxed("r rename  x delete  Esc close", 36),
             bottom(40),
         ]
-        assert style_of(rows, 5, "★") is Style.WARN
-        assert style_of(rows, 6, "! broken.toml") is Style.ERROR
-        assert style_of(rows, 6, "/p/broken.toml: in…") is Style.DIM
-        assert style_of(rows, 7, "active") is Style.SELECTED
-        assert style_of(rows, 10, "r") is Style.KEY
+        assert style_of(rows, 6, "★") is Style.WARN
+        assert style_of(rows, 7, "! broken.toml") is Style.ERROR
+        assert style_of(rows, 7, "/p/broken.toml: in…") is Style.DIM
+        assert style_of(rows, 8, "active") is Style.SELECTED
+        assert style_of(rows, 11, "r") is Style.KEY
 
     def test_a_long_name_is_shortened_before_both_marks(self) -> None:
         entry = ListEntry("a.toml", "A profile with a very long name", True, True, True)
-        line = texts(render(replace(MAIN, overlay=ProfileList((entry,), 0)), CW, CH))[6]
+        line = texts(render(replace(MAIN, overlay=ProfileList((entry,), 0)), CW, CH))[7]
         assert line[4:44] == boxed("▶ A profile with a very lo…" + " active ★", 36)
 
     def test_a_long_list_shows_fewer_entries_for_the_second_key_row(self) -> None:
         lines = texts(render(replace(MAIN, overlay=ProfileList(TWENTY, 0)), CW, CH))
         assert lines[1][4:44] == top("Profiles", 40)
-        assert lines[12][4:44] == "├" + "─" * 25 + " 1\N{EN DASH}10 of 20 ─┤"
+        assert lines[13][4:44] == "├" + "─" * 25 + " 1\N{EN DASH}11 of 20 ─┤"
 
     @pytest.mark.parametrize(
         ("width", "line"),
@@ -729,7 +795,7 @@ class TestPrompts:
 
     def test_update_prompt_in_the_compact_layout(self) -> None:
         lines = texts(render(replace(MAIN, overlay=UpdatePrompt(version="0.2.0")), CW, CH))
-        assert [line[4:44] for line in lines[4:12]] == [
+        assert [line[4:44] for line in lines[5:13]] == [
             top("Update", 40),
             boxed("Installed: 0.2.0", 36),
             *[boxed(text, 36) for text in self.UPDATE_LINES[1:]],
@@ -765,5 +831,5 @@ class TestCharacters:
     ) -> None:
         model = replace(MAIN, message=message, overlay=ProfileList(TWENTY, 0))
         rows = render(model, CW, CH)
-        assert texts(rows)[15] == line
-        assert widths(rows)[15] == CW
+        assert texts(rows)[16] == line
+        assert widths(rows)[16] == CW

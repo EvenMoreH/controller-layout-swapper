@@ -27,7 +27,7 @@
 | 21 | Installation: `evdev-binary` on x86_64, menu entry that adds itself, `--remove-launcher`, help for `/dev/uinput` errors, README "Installation" (design.md section 14c, AC103–AC112, section 20n) | done; checked in KDE Plasma |
 | 22 | Versions and updates: upper bounds, `--version`, release 0.2.0 with tag and GitHub release, README "Update" and `git` (design.md section 14c, AC113–AC116, section 20o) | done; release `v0.2.0` |
 | 23 | Update key `U` in the TUI: prompt, close, `uv tool upgrade`, start again (design.md section 14c, AC117–AC124, section 20p) | done; release `v0.3.0`; `U` checked by the user |
-| 24 | Controls panel with a `with Shift` section, lower case letters; compact layout from 48 × 18 (design.md section 14b, AC125–AC130, section 20q) | in progress |
+| 24 | Controls panel with a `with Shift` section, lower case letters; compact layout from 48 × 18 (design.md section 14b, AC125–AC130, section 20q) | built; colors of the section row to be checked by the user |
 | 25 | Swap editor in the TUI: `e` opens the swap list; new swap, label, delete with a prompt | planned |
 
 ## Handoff (2026-11-28)
@@ -42,7 +42,7 @@ State:
   helper over HTTPS). `main` is pushed to both remotes.
 - `uv tool install git+https://github.com/EvenMoreH/controller-layout-swapper.git` into a separate directory
   installs `evdev-binary` without a build and gives a working command.
-- `scripts/check.sh`: format, lint and strict type check clean; 769 tests pass (unit, integration with a uinput
+- `scripts/check.sh`: format, lint and strict type check clean; 774 tests pass (unit, integration with a uinput
   test source pad, end to end in a pseudo-terminal read with `pyte`; one end to end test installs a copy with
   `uv tool install --offline` into a temporary directory and runs `U` with a fake `uv`).
 - Stages 14–19 work with the real pads (stage 20).
@@ -206,10 +206,14 @@ test lists in design.md section 20 and its stage sections.
   `update_and_restart`, `TerminalIO`); `version_label`, `installed_label`; `RequestUpdate`, `ConfirmUpdate`,
   `UpdatePrompt`, `Session(update_version=…)`, `update_requested`; key `U`; key table rows `w r` and `U`;
   README "Update" and "Keys". The `CONTROLS` list of the view tests has the new rows. 769 tests pass.
+- Stage 24: `KeyRow`, `SectionRow`, `ControlRow`; `controls()` lists the Shift keys in lower case below the
+  `with Shift` row (`BORDER` lines, `TITLE` text); compact minimum 48 × 18 (`MIN_HEIGHT`). README: Shift +
+  key notation, 48 × 18. Existing tests changed with the layout: `CONTROLS`, the compact tests at 48 × 18 (the
+  compact `+N more` test uses 30-cell labels), the size messages, the e2e screen slices. 774 tests pass.
 
 ## Next
 
-- Stage 24: build test-first (design.md section 20q).
+- Stage 24: colors of the `with Shift` row in the user's terminal after Shift + `u` (user).
 - Stage 25: plan of the swap editor (Q26); the `e` row makes 15 key table rows, more than 80 × 18 and 48 × 18 hold.
 - Steam Input test in SnowRunner with Steam Input on (user); README "Steam" section from its result.
 

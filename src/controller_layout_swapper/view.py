@@ -26,7 +26,7 @@ from controller_layout_swapper.profile import SpeedSettings
 WIDE_MIN_WIDTH = 80
 WIDE_MIN_HEIGHT = 18
 MIN_WIDTH = 48
-MIN_HEIGHT = 17
+MIN_HEIGHT = 18
 TITLE = "Controller Layout Swapper"
 ELLIPSIS = "…"
 TIMES = "\N{MULTIPLICATION SIGN}"
@@ -34,6 +34,9 @@ EN_DASH = "\N{EN DASH}"
 HEADER_RIGHT_START = 28
 HEADER_NAME_MIN = 8
 CONTROLS_WIDTH = 32
+KEY_TABLE_WIDTH = CONTROLS_WIDTH - 4
+SHIFT_SECTION = "with Shift"
+SECTION_LEAD = "── "
 SWITCH_WIDTH = 18
 PROFILE_HEIGHT = 5
 SPEED_HEIGHT = 4
@@ -115,22 +118,41 @@ def big_text(text: str) -> tuple[str, str, str]:
     return first, second, third
 
 
-def controls(hold_ms: int) -> tuple[tuple[str, str], ...]:
-    """The key table: (key, description) rows, with the chord hold time."""
+@dataclass(frozen=True, slots=True)
+class KeyRow:
+    """A row of the key table: a key and what it does."""
+
+    key: str
+    description: str
+
+
+@dataclass(frozen=True, slots=True)
+class SectionRow:
+    """A row of the key table that starts a section."""
+
+    title: str
+
+
+type ControlRow = KeyRow | SectionRow
+
+
+def controls(hold_ms: int) -> tuple[ControlRow, ...]:
+    """The key table, with the chord hold time; the keys below the ``with Shift`` row are pressed with Shift."""
     return (
-        ("space", "switch on/off"),
-        ("L3+R3", f"switch, hold {hold_ms / 1000:.1f} s"),
-        ("1-9", "swap on/off"),
-        ("s", "stick speed on/off"),
-        ("z x", "left speed - +"),
-        ("c v", "right speed - +"),
-        ("Z X", "left dead zone - +"),
-        ("C V", "right dead zone - +"),
-        ("o", "on at load on/off"),
-        ("w r", "save/reload profile"),
-        ("p", "profiles"),
-        ("U", "update the tool"),
-        ("q", "quit"),
+        KeyRow("space", "switch on/off"),
+        KeyRow("L3+R3", f"switch, hold {hold_ms / 1000:.1f} s"),
+        KeyRow("1-9", "swap on/off"),
+        KeyRow("s", "stick speed on/off"),
+        KeyRow("z x", "left speed - +"),
+        KeyRow("c v", "right speed - +"),
+        KeyRow("o", "on at load on/off"),
+        KeyRow("w r", "save/reload profile"),
+        KeyRow("p", "profiles"),
+        KeyRow("q", "quit"),
+        SectionRow(SHIFT_SECTION),
+        KeyRow("z x", "left dead zone - +"),
+        KeyRow("c v", "right dead zone - +"),
+        KeyRow("u", "update the tool"),
     )
 
 
@@ -465,10 +487,19 @@ def _joined(items: Sequence[Sequence[Part]]) -> list[Part]:
     return parts
 
 
-def _key_table(canvas: _Canvas, row: int, col: int, table: Sequence[tuple[str, str]]) -> None:
-    for offset, (key, description) in enumerate(table):
-        canvas.put(row + offset, col, key, Style.KEY)
-        canvas.put(row + offset, col + DESCRIPTION_COLUMN, description, Style.NORMAL)
+def _key_table(canvas: _Canvas, row: int, col: int, table: Sequence[ControlRow]) -> None:
+    for offset, entry in enumerate(table):
+        match entry:
+            case KeyRow(key=key, description=description):
+                canvas.put(row + offset, col, key, Style.KEY)
+                canvas.put(row + offset, col + DESCRIPTION_COLUMN, description, Style.NORMAL)
+            case SectionRow(title=title):
+                end = canvas.put(row + offset, col, SECTION_LEAD, Style.BORDER)
+                end = canvas.put(row + offset, end, title, Style.TITLE)
+                fill = KEY_TABLE_WIDTH - (end - col) - 1
+                canvas.put(row + offset, end, " " + "─" * fill, Style.BORDER)
+            case _:
+                assert_never(entry)
 
 
 def _message(canvas: _Canvas, row: int, message: str, tone: Tone) -> None:
@@ -562,12 +593,12 @@ def _name_entry(canvas: _Canvas, entry: NameEntry) -> None:
     _keys(canvas, row + 2, col, (("Enter", action), ("Esc", "back")), inner)
 
 
-def _keys_box(canvas: _Canvas, table: Sequence[tuple[str, str]]) -> None:
+def _keys_box(canvas: _Canvas, table: Sequence[ControlRow]) -> None:
     row, col = _box(canvas, (CONTROLS_WIDTH, len(table) + 4), "Keys")
     _key_table(canvas, row, col, table)
     separator = row + len(table)
     canvas.put(separator, col - 2, "├" + "─" * (CONTROLS_WIDTH - 2) + "┤", Style.BORDER)
-    _keys(canvas, separator + 1, col, (("Esc", "close"),), CONTROLS_WIDTH - 4)
+    _keys(canvas, separator + 1, col, (("Esc", "close"),), KEY_TABLE_WIDTH)
 
 
 def _keys_cells(pairs: Sequence[tuple[str, str]]) -> int:

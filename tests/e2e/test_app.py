@@ -400,6 +400,7 @@ SCREEN_LEFT = [
     " " * 48,
     " " * 48,
     " " * 48,
+    " " * 48,
 ]
 SCREEN_PANELS = [left_row + right for left_row, right in zip(SCREEN_LEFT, CONTROLS_A, strict=True)]
 
@@ -427,13 +428,16 @@ def test_the_screen_shows_the_panels_in_colors_and_the_profile_list_box(
         assert lines[0].startswith(" Controller Layout Swapper ")
         assert "● controller-layout-swapper" in lines[0]
         assert lines[0].endswith(f"  {source_path} ")
-        assert lines[1:16] == SCREEN_PANELS
-        assert lines[16:23] == [" " * 80] * 7
+        assert lines[1:17] == SCREEN_PANELS
+        assert lines[17:23] == [" " * 80] * 6
         assert lines[23].startswith(" ✔ Controller connected: controller-layout-swapper")
         title = reader.screen.buffer[0][1]
         assert (title.data, title.fg, title.bold) == ("C", "cyan", True)
         letter = reader.screen.buffer[3][34]
         assert (letter.data, letter.fg, letter.bg, letter.bold) == ("█", "green", "default", True)
+        line, section = reader.screen.buffer[12][50], reader.screen.buffer[12][53]
+        assert (line.data, line.fg, line.bold) == ("─", "default", False)
+        assert (section.data, section.fg, section.bold) == ("w", "cyan", True)
 
         terminal.type("p")
         lines = reader.wait_for(lambda lines: "Profiles" in lines[9], time.monotonic() + STARTUP_S)
@@ -452,9 +456,9 @@ def test_the_screen_shows_the_panels_in_colors_and_the_profile_list_box(
 
         terminal.type("?")
         lines = reader.wait_for(lambda lines: "Keys" in lines[3], time.monotonic() + STARTUP_S)
-        assert [line[24:56] for line in lines[3:20]] == [
+        assert [line[24:56] for line in lines[3:21]] == [
             top("Keys", 32),
-            *CONTROLS_A[1:14],
+            *CONTROLS_A[1:15],
             "├" + "─" * 30 + "┤",
             boxed("Esc close", 28),
             bottom(32),
@@ -476,7 +480,7 @@ def test_no_color_draws_with_attributes_only(tmp_path: Path, source_pad: UInput)
     ):
         reader = ScreenReader(terminal)
         lines = reader.wait_for(connected, time.monotonic() + STARTUP_S)
-        assert lines[1:16] == SCREEN_PANELS
+        assert lines[1:17] == SCREEN_PANELS
         letter = reader.screen.buffer[3][34]
         assert (letter.data, letter.fg, letter.bold, letter.reverse) == (
             "█",
@@ -519,7 +523,17 @@ def test_a_resize_redraws_the_screen_at_the_new_size(tmp_path: Path, source_pad:
             lambda lines: "Terminal too small" in lines[10], time.monotonic() + STARTUP_S
         )
         assert lines[10] == (
-            "  Terminal too small: 46 \N{MULTIPLICATION SIGN} 20, needs 48 \N{MULTIPLICATION SIGN} 17  "
+            "  Terminal too small: 46 \N{MULTIPLICATION SIGN} 20, needs 48 \N{MULTIPLICATION SIGN} 18  "
+        )
+        terminal.resize(48, 17)
+        reader.resize(48, 17)
+        process.send_signal(signal.SIGWINCH)
+        lines = reader.wait_for(
+            lambda lines: "Terminal too small" in lines[8], time.monotonic() + STARTUP_S
+        )
+        assert (
+            lines[8]
+            == "   Terminal too small: 48 \N{MULTIPLICATION SIGN} 17, needs 48 \N{MULTIPLICATION SIGN} 18   "
         )
         terminal.type("q")
         assert process.wait(timeout=STARTUP_S) == 0
