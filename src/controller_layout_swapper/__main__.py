@@ -3,6 +3,7 @@
 import argparse
 import functools
 import os
+import shutil
 import signal
 import sys
 from collections.abc import Mapping, Sequence
@@ -14,7 +15,7 @@ from typing import assert_never
 
 from evdev.uinput import UInputError
 
-from controller_layout_swapper.app import Loaded, NoProfile, Session, StartProfile
+from controller_layout_swapper.app import Loaded, NoProfile, OpenedWindow, Session, StartProfile
 from controller_layout_swapper.config import describe_load_error, describe_save_error, load_profile
 from controller_layout_swapper.device import (
     PhysicalPad,
@@ -23,6 +24,7 @@ from controller_layout_swapper.device import (
     find_pads,
     matching_pads,
 )
+from controller_layout_swapper.konsole import FileWindowStore, open_window
 from controller_layout_swapper.launcher import (
     Added,
     LauncherFailed,
@@ -52,6 +54,7 @@ from controller_layout_swapper.tui import run
 from controller_layout_swapper.update import TerminalIO, update_and_restart, update_version
 from controller_layout_swapper.version import installed_version
 from controller_layout_swapper.virtual_pad import UinputAccess, VirtualPad, uinput_access
+from controller_layout_swapper.windows import KONSOLE, parse_font_text
 
 EXIT_OK = 0
 EXIT_VIRTUAL_PAD = 1
@@ -79,6 +82,10 @@ class Options:
     notify: bool
     list_devices: bool
     remove_launcher: bool = False
+    open_window: str | None = None
+    """``--open-window``: the preset name, ``""`` for the default preset."""
+    window: OpenedWindow | None = None
+    """``--window`` and ``--window-font``: the preset the window was opened with."""
 
 
 class _Terminated(Exception):
@@ -104,6 +111,15 @@ def parse_args(argv: Sequence[str]) -> Options:
         action="store_true",
         help="remove the menu entry, keep it from being added again, and exit",
     )
+    parser.add_argument(
+        "--open-window",
+        nargs="?",
+        const="",
+        metavar="NAME",
+        help="open Konsole with window preset NAME (default: the default preset) and the tool in it",
+    )
+    parser.add_argument("--window", help=argparse.SUPPRESS)
+    parser.add_argument("--window-font", help=argparse.SUPPRESS)
     parser.add_argument("--version", action="version", version=installed_version())
     values: dict[str, object] = vars(parser.parse_args(argv))
     profile = values["profile"]
@@ -112,6 +128,9 @@ def parse_args(argv: Sequence[str]) -> Options:
     list_devices = values["list_devices"]
     no_notify = values["no_notify"]
     remove_launcher = values["remove_launcher"]
+    open_window = values["open_window"]
+    window_name = values["window"]
+    window_font = values["window_font"]
     if profile is not None and not isinstance(profile, Path):
         raise TypeError(profile)
     if device is not None and not isinstance(device, str):
@@ -124,12 +143,35 @@ def parse_args(argv: Sequence[str]) -> Options:
         raise TypeError(no_notify)
     if not isinstance(remove_launcher, bool):
         raise TypeError(remove_launcher)
+    if open_window is not None and not isinstance(open_window, str):
+        raise TypeError(open_window)
+    if window_name is not None and not isinstance(window_name, str):
+        raise TypeError(window_name)
+    if window_font is not None and not isinstance(window_font, str):
+        raise TypeError(window_font)
     if name == "":
         parser.error("--name must not be empty")
     if list_devices and device is not None:
         parser.error("--list-devices cannot be used with --device")
     if remove_launcher and list_devices:
         parser.error("--remove-launcher cannot be used with --list-devices")
+    if open_window is not None:
+        for given, option in (
+            (list_devices, "--list-devices"),
+            (remove_launcher, "--remove-launcher"),
+            (window_name is not None, "--window"),
+            (window_font is not None, "--window-font"),
+        ):
+            if given:
+                parser.error(f"--open-window cannot be used with {option}")
+    window = None
+    if (window_name is None) != (window_font is None):
+        parser.error("--window and --window-font must be given together")
+    if window_name is not None and window_font is not None:
+        font = parse_font_text(window_font)
+        if font is None:
+            parser.error("--window-font must be <family>,<size> with a size from 4 to 100")
+        window = OpenedWindow(window_name, font)
     return Options(
         profile=profile,
         device=device,
@@ -137,6 +179,8 @@ def parse_args(argv: Sequence[str]) -> Options:
         notify=not no_notify,
         list_devices=list_devices,
         remove_launcher=remove_launcher,
+        open_window=open_window,
+        window=window,
     )
 
 
@@ -149,6 +193,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if options.list_devices:
         return _list_devices(options.name)
     directory = config_dir(os.environ)
+    if options.open_window is not None:
+        return _open_window(options, directory)
     start = start_profile(options.profile, directory)
     if isinstance(start, str):
         print(start, file=sys.stderr)
@@ -157,7 +203,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(NO_TERMINAL, file=sys.stderr)
         return EXIT_USAGE
     notifier: Notifier = DesktopNotifier() if options.notify else SilentNotifier()
-    update_launcher(directory, os.environ, sys.executable, notifier)
+    konsole = shutil.which(KONSOLE) is not None
+    update_launcher(directory, os.environ, sys.executable, notifier, konsole=konsole)
     try:
         virtual_pad = VirtualPad()
     except (OSError, UInputError) as error:
@@ -175,6 +222,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         options.device,
         store,
         update_version=update_version(Path(sys.prefix)),
+        window=options.window,
+        windows=FileWindowStore(
+            directory,
+            functools.partial(
+                update_launcher, directory, os.environ, sys.executable, notifier, konsole=konsole
+            ),
+        ),
     )
     previous = signal.signal(signal.SIGTERM, _raise_terminated)
     try:
@@ -191,8 +245,27 @@ def main(argv: Sequence[str] | None = None) -> int:
     return EXIT_OK
 
 
+def window_options(options: Options) -> list[str]:
+    """``--profile``, ``--device``, ``--name`` and ``--no-notify`` as given, for the tool in the window."""
+    arguments: list[str] = []
+    if options.profile is not None:
+        arguments += ["--profile", str(options.profile)]
+    if options.device is not None:
+        arguments += ["--device", options.device]
+    if options.name is not None:
+        arguments += ["--name", options.name]
+    if not options.notify:
+        arguments.append("--no-notify")
+    return arguments
+
+
 def update_launcher(
-    directory: ConfigDir, env: Mapping[str, str], python: str, notifier: Notifier
+    directory: ConfigDir,
+    env: Mapping[str, str],
+    python: str,
+    notifier: Notifier,
+    *,
+    konsole: bool = False,
 ) -> None:
     """Write the menu entry for ``python`` and show a notification when it is added or fails.
 
@@ -200,7 +273,8 @@ def update_launcher(
     """
     if not python:
         return
-    notice = launcher_notice(ensure_launcher(directory, applications_dir(env), Path(python)))
+    result = ensure_launcher(directory, applications_dir(env), Path(python), konsole=konsole)
+    notice = launcher_notice(result)
     if notice is not None:
         notifier.show(notice)
 
@@ -272,6 +346,21 @@ def _remove_launcher(directory: ConfigDir, applications: Path) -> int:
         case _:
             assert_never(result)
     return EXIT_OK
+
+
+def _open_window(options: Options, directory: ConfigDir) -> int:
+    notifier: Notifier = DesktopNotifier() if options.notify else SilentNotifier()
+    try:
+        return open_window(
+            options.open_window or None,
+            window_options(options),
+            directory,
+            os.environ,
+            sys.executable,
+            notifier,
+        )
+    finally:
+        notifier.close()
 
 
 def _list_devices(name: str | None) -> int:

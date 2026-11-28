@@ -176,3 +176,88 @@ class TestRemoveLauncher:
             target.parent.chmod(0o700)
         assert result == LauncherFailed(target, "Permission denied")
         assert target.exists()
+
+
+KONSOLE_ENTRY = """\
+[Desktop Entry]
+Type=Application
+Name=Controller Layout Swapper
+Comment=Swap gamepad inputs through a virtual Xbox 360 pad
+Icon=input-gaming
+TryExec=/home/u/.local/share/uv/tools/controller-layout-swapper/bin/python
+Exec="/home/u/.local/share/uv/tools/controller-layout-swapper/bin/python" -m controller_layout_swapper --open-window
+Terminal=false
+Categories=Game;
+"""
+PRESETS = (
+    'default_window = "Desk"\n\n'
+    '[windows."Side screen"]\nfont_size = 13\ncolumns = 93\nrows = 27\n\n'
+    "[windows.Desk]\nfont_size = 11\ncolumns = 120\nrows = 40\n"
+)
+
+
+class TestKonsoleEntry:
+    def test_without_presets(self) -> None:
+        assert desktop_entry(PYTHON, ()) == KONSOLE_ENTRY
+
+    def test_one_action_per_preset(self) -> None:
+        assert desktop_entry(PYTHON, ("Side screen", "Desk")) == (
+            KONSOLE_ENTRY
+            + "Actions=window-1;window-2;\n"
+            + "\n"
+            + "[Desktop Action window-1]\n"
+            + "Name=Side screen\n"
+            + f'Exec="{PYTHON}" -m controller_layout_swapper --open-window "Side screen"\n'
+            + "\n"
+            + "[Desktop Action window-2]\n"
+            + "Name=Desk\n"
+            + f'Exec="{PYTHON}" -m controller_layout_swapper --open-window "Desk"\n'
+        )
+
+    def test_names_are_quoted_in_exec_and_name(self) -> None:
+        text = desktop_entry(Path("/opt/py"), ('A "$`\\ 50%',))
+        assert isinstance(text, str)
+        assert entry_lines(text, "Name")[1:] == ['A "$`\\\\ 50%']
+        assert entry_lines(text, "Exec")[1:] == [
+            '"/opt/py" -m controller_layout_swapper --open-window "A \\\\"\\\\$\\\\`\\\\\\\\ 50%%"'
+        ]
+
+    def test_a_control_character_in_the_path(self) -> None:
+        assert desktop_entry(Path("/a\nb/python"), ("Desk",)) == ControlCharacterInPath(
+            Path("/a\nb/python")
+        )
+
+
+class TestEnsureLauncherWithKonsole:
+    def test_adds_the_konsole_entry_with_the_presets(self, tmp_path: Path) -> None:
+        directory = config(tmp_path)
+        write(directory.settings, PRESETS)
+        applications = tmp_path / "data" / "applications"
+        result = ensure_launcher(directory, applications, PYTHON, konsole=True)
+        target = applications / LAUNCHER_FILE
+        assert result == Added(target)
+        assert target.read_text(encoding="utf-8") == desktop_entry(PYTHON, ("Side screen", "Desk"))
+
+    def test_rewrites_the_terminal_entry(self, tmp_path: Path) -> None:
+        applications = tmp_path / "applications"
+        target = write(applications / LAUNCHER_FILE, ENTRY)
+        assert ensure_launcher(config(tmp_path), applications, PYTHON, konsole=True) == Updated(
+            target
+        )
+        assert target.read_text(encoding="utf-8") == KONSOLE_ENTRY
+
+    def test_a_windows_error_writes_nothing(self, tmp_path: Path) -> None:
+        directory = config(tmp_path)
+        write(directory.settings, "windows = 1\n")
+        applications = tmp_path / "applications"
+        assert ensure_launcher(directory, applications, PYTHON, konsole=True) == LauncherFailed(
+            directory.settings, "windows: expected table"
+        )
+        assert not applications.exists()
+
+    def test_turned_off_writes_nothing(self, tmp_path: Path) -> None:
+        directory = config(tmp_path)
+        write(directory.settings, "launcher = false\nwindows = 1\n")
+        applications = tmp_path / "applications"
+        assert ensure_launcher(directory, applications, PYTHON, konsole=True) == LauncherOff()
+        assert not applications.exists()

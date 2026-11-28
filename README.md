@@ -14,6 +14,7 @@ using the default layout.
   newer. Other processors: a C compiler and the kernel headers, to build `evdev`
 - Read access to the controller's `/dev/input/event*` node and read/write access to `/dev/uinput` (see
   [Permissions](#permissions))
+- Optional: Konsole, for window presets (see [Window presets](#window-presets))
 
 ## Installation
 
@@ -78,6 +79,7 @@ this command.
 ```sh
 controller-layout-swapper [--profile PATH] [--device PATH | --name TEXT] [--no-notify]
 controller-layout-swapper --list-devices [--name TEXT]
+controller-layout-swapper --open-window [NAME] [--profile PATH] [--device PATH | --name TEXT] [--no-notify]
 controller-layout-swapper --remove-launcher
 controller-layout-swapper --version
 ```
@@ -89,6 +91,7 @@ controller-layout-swapper --version
 | `--name TEXT` | the first connected pad whose name contains `TEXT`, ignoring case, for example `--name 8bitdo` |
 | `--list-devices` | print the connected pads (`<path>  <vendor>:<product>  <name>`) and exit; with `--name`, only the matching ones |
 | `--no-notify` | no desktop notifications |
+| `--open-window [NAME]` | open Konsole with window preset `NAME`, or the default preset, and the tool in it (see [Window presets](#window-presets)); no terminal needed |
 | `--remove-launcher` | delete the menu entry, keep the tool from adding it again, and exit (see [Menu entry](#menu-entry)) |
 | `--version` | print the version and the commit it was installed from, and exit |
 
@@ -103,8 +106,10 @@ stays and the tool reconnects when the controller is back. Buttons and sticks he
 controller connects reach the game at once.
 
 Exit status: 0 after quitting, `--list-devices`, `--remove-launcher` and `--version`; 1 when the virtual pad
-cannot be created; 2 for a `--profile` load error, a profile directory that cannot be created or written, an
-invalid command line, no terminal, or a `--remove-launcher` error.
+cannot be created, and for `--open-window` when `konsole` is not found, the Python path contains `=`, or
+Konsole cannot be started; 2 for a `--profile` load error, a profile directory that cannot be created or
+written, an invalid command line, no terminal, or a `--remove-launcher` error. `--open-window` replaces itself
+with Konsole, so after a start the exit status is the one of Konsole.
 
 ### Screen
 
@@ -114,11 +119,11 @@ done, `✖` error). The profile list, the swap editor and the prompts open as bo
 
 | Terminal size | Layout |
 |---|---|
-| 80 × 19 cells or more | the panels on the left, all keys in the `Controls` panel on the right |
-| 48 × 19 cells or more | the panels without the `Controls` panel, one line of keys; `?` shows all keys in a box |
+| 80 × 20 cells or more | the panels on the left, all keys in the `Controls` panel on the right |
+| 48 × 20 cells or more | the panels without the `Controls` panel, one line of keys; `?` shows all keys in a box |
 | smaller | the terminal size and the size needed |
 
-The text size is the font size of the terminal: a larger font gives fewer cells, and below 80 × 19 the compact
+The text size is the font size of the terminal: a larger font gives fewer cells, and below 80 × 20 the compact
 layout is shown. With `NO_COLOR` set to a non-empty value, the screen uses bold, dim and reverse text instead
 of colors.
 
@@ -140,6 +145,7 @@ of colors.
 | `o` | switch the on-load flag of the profile on or off |
 | `p` | open the profile list |
 | `?` | show all keys in a box; Esc or `?` closes it |
+| Shift + `w` | save the window as a window preset (see [Window presets](#window-presets)) |
 | Shift + `u` | update the tool (see [Update](#update)) |
 | `q`, Ctrl+C | quit |
 
@@ -316,6 +322,10 @@ in the terminal that the desktop uses for terminal programs, with the Python of 
 last. A desktop notification shows when the entry is added or cannot be written (not with `--no-notify`).
 Menus hide the entry when that Python no longer exists.
 
+When `konsole` is on `PATH`, the entry runs `--open-window` instead: it opens Konsole with the default window
+preset, and has one action per preset (in KDE Plasma, right-click the entry). Saving a preset writes the entry
+again, so the actions follow the presets.
+
 `--remove-launcher` deletes the entry and sets `launcher = false` in `settings.toml`, so the tool does not
 add it again:
 
@@ -325,6 +335,67 @@ launcher = false          # no menu entry
 ```
 
 `launcher = true`, or no `launcher` line, turns the entry on again at the next start.
+
+### Window presets
+
+A window preset is a Konsole window for the tool with a font and a size in cells, for example a small window
+for a side screen. `--open-window NAME` opens Konsole with preset `NAME` and the tool in it; without `NAME`, the
+default preset. The menu entry opens the presets (see [Menu entry](#menu-entry)). Only Konsole is supported.
+
+To make a preset:
+
+1. Start the tool from the menu.
+2. Change the font size with Ctrl+scroll and the window size with the mouse until the screen fits.
+3. Press Shift + `w`. The box `Save window` shows the name, the font, the size in cells and whether the preset
+   is the default.
+4. Edit the name, correct the font size with ↑ / ↓ if needed, and press Enter.
+
+| Key in `Save window` | Action |
+|---|---|
+| typing, Backspace | edit the name (up to 40 characters) |
+| ↑ / ↓ | font size + 1 / − 1 (4 to 100) |
+| Tab | make the preset the default, or not |
+| Enter | save the preset into `settings.toml` |
+| Esc | close the box without saving |
+
+The font size is estimated from the cell size that Konsole reports, at start and when Shift + `w` is pressed;
+the estimate can be one point off. Shift + `w` works only in a window opened with `--open-window`; elsewhere
+the message line shows `Open the tool from the menu to save its window`.
+
+Presets are tables in `settings.toml`; they can also be written by hand:
+
+```toml
+default_window = "Side screen"
+
+[windows."Side screen"]
+font = "Hack"
+font_size = 13
+columns = 93
+rows = 27
+```
+
+| Key | Value |
+|---|---|
+| `windows."<name>"` | a preset; at most 9; a name has 1 to 40 characters, no control characters and no space at either end |
+| `font` | optional: the font family; without it, the family of the default Konsole font |
+| `font_size` | font size in points, 4 to 100 |
+| `columns` | width in cells, 48 to 1000 |
+| `rows` | height in cells, 20 to 1000 |
+| `default_window` | optional: the default preset; without it, the first preset |
+
+Without presets, `--open-window` opens the preset `Default`: the default Konsole font, 100 × 30 cells. The
+default font is `Font` of the default Konsole profile, else the fixed font of KDE Plasma (`fixed` in
+`kdeglobals`), else Hack 10.
+
+Konsole remembers the size of a window when it closes and then ignores the size it is given. The tool keeps
+the Konsole state of its windows in `$XDG_STATE_HOME/controller-layout-swapper/konsole/`
+(`~/.local/state/...`) and removes the remembered size there before each start, so a preset always opens with
+its size; other Konsole windows are not affected. The monitor a window opens on is decided by the window
+manager.
+
+When a preset cannot be used, a desktop notification shows the reason: a settings error opens `Default`, an
+unknown `NAME` opens the default preset (`Window preset not found: <name>`), and `Konsole not found` or
+`Cannot start Konsole: <reason>` ends with exit status 1.
 
 ### Permissions
 

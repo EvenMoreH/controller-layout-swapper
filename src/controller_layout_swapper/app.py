@@ -30,6 +30,7 @@ from controller_layout_swapper.profile_dir import (
     BrokenProfileFile,
     ProfileEntry,
     ProfileFile,
+    TooManyWindows,
     profile_file_name,
 )
 from controller_layout_swapper.profile_edit import ProfileState, SwapState, saved_state
@@ -44,11 +45,21 @@ from controller_layout_swapper.swaps import (
     pair_text,
     partners,
 )
+from controller_layout_swapper.windows import (
+    FONT_SIZES,
+    MAX_WINDOWS,
+    WINDOW_NAME_LIMIT,
+    CellSize,
+    Font,
+    WindowPreset,
+    estimate_font_size,
+)
 
 RECONNECT_MS = 1000
 SPEED_STEP = 0.05
 DEADZONE_STEP = 0.05
 NOT_UV_TOOL = "Update works only for an installation made with uv tool install"
+NOT_A_PRESET_WINDOW = "Open the tool from the menu to save its window"
 
 
 class PadSource(Protocol):
@@ -97,6 +108,37 @@ class ProfileStore(Protocol):
     def rename(self, path: Path, name: str) -> Path | str: ...
 
     def delete(self, path: Path) -> str | None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class OpenedWindow:
+    """The preset name and the font a window was opened with (``--window``, ``--window-font``)."""
+
+    name: str
+    font: Font
+
+
+@dataclass(frozen=True, slots=True)
+class WindowMeasure:
+    """The terminal size in cells and the cell size in pixels (``None`` when the terminal does not tell)."""
+
+    columns: int
+    rows: int
+    cell: CellSize | None
+
+
+class WindowMeter(Protocol):
+    """Measures the terminal window."""
+
+    def measure(self) -> WindowMeasure: ...
+
+
+class WindowStore(Protocol):
+    """The window presets of the settings file."""
+
+    def is_default(self, name: str) -> bool: ...
+
+    def save(self, preset: WindowPreset, *, default: bool) -> TooManyWindows | str | None: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -281,6 +323,23 @@ class ChooseSelected:
 
 
 @dataclass(frozen=True, slots=True)
+class OpenWindowSave:
+    """Open the box that saves the window as a preset."""
+
+
+@dataclass(frozen=True, slots=True)
+class StepFontSize:
+    """Add 1 to the font size of the save window box, or take 1."""
+
+    up: bool
+
+
+@dataclass(frozen=True, slots=True)
+class FlipDefault:
+    """Flip the default flag of the save window box."""
+
+
+@dataclass(frozen=True, slots=True)
 class CloseOverlay:
     """Close the open list, entry, prompt or key table."""
 
@@ -298,6 +357,7 @@ type MainAction = (
     | ShowKeys
     | RequestUpdate
     | OpenSwaps
+    | OpenWindowSave
     | Quit
 )
 type OverlayAction = (
@@ -316,6 +376,8 @@ type OverlayAction = (
     | ConfirmUpdate
     | NewSwap
     | ChooseSelected
+    | StepFontSize
+    | FlipDefault
     | CloseOverlay
 )
 type KeyAction = MainAction | OverlayAction
@@ -436,6 +498,18 @@ class SwapDeletePrompt:
     pair: str
 
 
+@dataclass(frozen=True, slots=True)
+class WindowSaveBox:
+    """The window is being saved as a preset."""
+
+    name: str
+    family: str
+    font_size: int
+    columns: int
+    rows: int
+    default: bool
+
+
 type Overlay = (
     ProfileList
     | UnsavedPrompt
@@ -447,6 +521,7 @@ type Overlay = (
     | ControlPicker
     | LabelEntry
     | SwapDeletePrompt
+    | WindowSaveBox
 )
 
 
@@ -543,6 +618,15 @@ class _DeletingSwap:
     editing: _Editing
 
 
+@dataclass(frozen=True, slots=True)
+class _SavingWindow:
+    text: str
+    font_size: int
+    columns: int
+    rows: int
+    default: bool
+
+
 type _Mode = (
     _Picking
     | _Confirming
@@ -555,6 +639,7 @@ type _Mode = (
     | _ChoosingPartner
     | _Labeling
     | _DeletingSwap
+    | _SavingWindow
 )
 
 
@@ -581,8 +666,17 @@ class Session:
         store: ProfileStore,
         *,
         update_version: str | None = None,
+        window: OpenedWindow | None = None,
+        windows: WindowStore | None = None,
     ) -> None:
-        """``update_version`` is the installed version label; ``None`` outside a ``uv tool`` installation."""
+        """``update_version`` is the installed version label; ``None`` outside a ``uv tool`` installation.
+
+        ``window`` is the preset the window was opened with (``--window``); ``windows`` stores presets.
+        """
+        self._window = window
+        self._windows = windows
+        self._meter: WindowMeter | None = None
+        self._start_cell: CellSize | None = None
         self._store = store
         self._sink = sink
         self._notifier = notifier
@@ -649,6 +743,8 @@ class Session:
                 | ConfirmUpdate()
                 | NewSwap()
                 | ChooseSelected()
+                | StepFontSize()
+                | FlipDefault()
                 | CloseOverlay()
             ):
                 if self._mode is not None:
@@ -656,6 +752,12 @@ class Session:
             case _:
                 if self._mode is None:
                     self._on_main(action)
+
+    def on_screen(self, meter: WindowMeter) -> None:
+        """Take the window meter once the screen is set up; measure the start cell size in a preset window."""
+        self._meter = meter
+        if self._window is not None:
+            self._start_cell = meter.measure().cell
 
     def on_tick(self, now_ms: int) -> None:
         """Advance the chord timer and try to open a pad when none is open."""
@@ -742,6 +844,8 @@ class Session:
                     self._say("No profile loaded", Tone.ERROR)
                 else:
                     self._mode = _Editing(0)
+            case OpenWindowSave():
+                self._open_window_save()
             case Quit():
                 self._quit = True
             case _:
@@ -803,6 +907,20 @@ class Session:
                 self._relabel(mode)
             case _DeletingSwap(), ConfirmDelete():
                 self._delete_swap(mode.editing)
+            case _SavingWindow(), TypeText(text=text):
+                self._mode = replace(mode, text=(mode.text + text)[:WINDOW_NAME_LIMIT])
+            case _SavingWindow(), DeleteText():
+                self._mode = replace(mode, text=mode.text[:-1])
+            case _SavingWindow(), StepFontSize(up=up):
+                size = mode.font_size + (1 if up else -1)
+                if size in FONT_SIZES:
+                    self._mode = replace(mode, font_size=size)
+            case _SavingWindow(), FlipDefault():
+                self._mode = replace(mode, default=not mode.default)
+            case _SavingWindow(), ConfirmName():
+                self._save_window(mode)
+            case _SavingWindow(), CloseOverlay():
+                self._mode = None
             case _ChoosingFirst() | _Labeling() | _DeletingSwap(), CloseOverlay():
                 self._mode = mode.editing
             case _ChoosingPartner(), CloseOverlay():
@@ -931,6 +1049,41 @@ class Session:
         self._mode = self._refreshed(deleting.picking)
         self._say(f"Moved to trash: {deleting.target.path.name}", Tone.SUCCESS)
 
+    def _open_window_save(self) -> None:
+        if self._window is None or self._windows is None or self._meter is None:
+            self._say(NOT_A_PRESET_WINDOW, Tone.ERROR)
+            return
+        measure = self._meter.measure()
+        self._mode = _SavingWindow(
+            text=self._window.name,
+            font_size=estimate_font_size(self._window.font.size, self._start_cell, measure.cell),
+            columns=measure.columns,
+            rows=measure.rows,
+            default=self._windows.is_default(self._window.name),
+        )
+
+    def _save_window(self, mode: _SavingWindow) -> None:
+        if self._window is None or self._windows is None:
+            return
+        name = mode.text.strip()
+        if not name:
+            self._say("Name is empty", Tone.ERROR)
+            return
+        preset = WindowPreset(
+            name, self._window.font.family, mode.font_size, mode.columns, mode.rows
+        )
+        result = self._windows.save(preset, default=mode.default)
+        match result:
+            case None:
+                self._mode = None
+                self._say(f"Window saved: {name}", Tone.SUCCESS)
+            case TooManyWindows():
+                self._say(f"At most {MAX_WINDOWS} window presets", Tone.ERROR)
+            case str():
+                self._say(f"Save window failed: {result}", Tone.ERROR)
+            case _:
+                assert_never(result)
+
     def _picking(self) -> _Picking:
         entries = self._store.entries()
         active = next((i for i, e in enumerate(entries) if e.path == self._path), 0)
@@ -977,6 +1130,11 @@ class Session:
             case _DeletingSwap(editing=editing):
                 listed = self._listed[editing.selected]
                 return SwapDeletePrompt(listed.label, pair_text(listed.swap))
+            case _SavingWindow(
+                text=text, font_size=size, columns=columns, rows=rows, default=default
+            ):
+                family = "" if self._window is None else self._window.font.family
+                return WindowSaveBox(text, family, size, columns, rows, default)
             case _:
                 assert_never(self._mode)
 

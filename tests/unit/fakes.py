@@ -69,6 +69,7 @@ class RecordingNotifier:
         self.result = result
         self.calls: list[tuple[bool, str]] = []
         self.shown: list[str] = []
+        self.closed = 0
 
     def master_changed(self, enabled: bool, profile_name: str) -> str | None:
         self.calls.append((enabled, profile_name))
@@ -79,7 +80,7 @@ class RecordingNotifier:
         return self.result
 
     def close(self) -> None:
-        pass
+        self.closed += 1
 
 
 class FakeOpener:

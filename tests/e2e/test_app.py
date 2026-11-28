@@ -10,7 +10,7 @@ import sys
 import termios
 import threading
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from importlib.metadata import version
 from pathlib import Path
@@ -33,6 +33,7 @@ from controller_layout_swapper.profile import (
 from controller_layout_swapper.update import RECEIPT_FILE
 from controller_layout_swapper.version import DIST_NAME
 from controller_layout_swapper.virtual_pad import VIRTUAL_NAME, VIRTUAL_PHYS, create_uinput
+from controller_layout_swapper.windows import CELL_QUERY
 from tests.devices import SOURCE_SPEC, read_raw
 from tests.unit.test_view import (
     BIG_ON,
@@ -107,12 +108,17 @@ class ScreenReader:
 
 
 class Terminal:
-    """A pseudo-terminal of 80x24 whose output is drained in the background."""
+    """A pseudo-terminal of 80x24 whose output is drained in the background.
 
-    def __init__(self) -> None:
+    The first ``CSI 16 t`` queries in the output get ``cell_answers`` as input, one each, in order.
+    """
+
+    def __init__(self, cell_answers: Sequence[bytes] = ()) -> None:
         self.master, self.slave = pty.openpty()
         fcntl.ioctl(self.slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
         self.output = bytearray()
+        self._answers = list(cell_answers)
+        self._answered = 0
         self._reader = threading.Thread(target=self._drain, daemon=True)
         self._reader.start()
 
@@ -125,6 +131,10 @@ class Terminal:
             if not chunk:
                 return
             self.output.extend(chunk)
+            queries = bytes(self.output).count(CELL_QUERY)
+            while self._answered < queries and self._answers:
+                os.write(self.master, self._answers.pop(0))
+                self._answered += 1
 
     def type(self, text: str) -> None:
         os.write(self.master, text.encode())
@@ -219,26 +229,30 @@ def running_tool(
     profile: Path | None = None,
     extra_env: Mapping[str, str] | None = None,
     python: str = sys.executable,
+    arguments: Sequence[str] = (),
+    cell_answers: Sequence[bytes] = (),
 ) -> Iterator[Tool]:
     """Run the tool in a pseudo-terminal until it has created the virtual pad and grabbed the source.
 
-    ``home`` holds the configuration (``config``) and data (``data``) directories. Yields the process, the
-    terminal, the tool's virtual pad and the virtual pads that existed before.
+    ``home`` holds the configuration (``config``) and data (``data``) directories. ``PATH`` is an empty
+    directory unless ``extra_env`` sets it, so the menu entry does not depend on an installed Konsole. Yields
+    the process, the terminal, the tool's virtual pad and the virtual pads that existed before.
     """
     existing = frozenset(virtual_pad_paths())
-    terminal = Terminal()
+    terminal = Terminal(cell_answers)
     env = {
         **os.environ,
         "TERM": "xterm-256color",
         "XDG_CONFIG_HOME": str(home / "config"),
         "XDG_DATA_HOME": str(home / "data"),
+        "PATH": str(home / "empty-path"),
         **(extra_env or {}),
     }
     command = [python, "-m", "controller_layout_swapper"]
     if profile is not None:
         command += ["--profile", str(profile)]
     process = subprocess.Popen(
-        [*command, "--device", source_path, "--no-notify"],
+        [*command, "--device", source_path, "--no-notify", *arguments],
         stdin=terminal.slave,
         stdout=terminal.slave,
         stderr=terminal.slave,
@@ -458,6 +472,7 @@ SCREEN_LEFT = [
     " " * 48,
     " " * 48,
     " " * 48,
+    " " * 48,
 ]
 SCREEN_PANELS = [left_row + right for left_row, right in zip(SCREEN_LEFT, CONTROLS_A, strict=True)]
 
@@ -485,8 +500,8 @@ def test_the_screen_shows_the_panels_in_colors_and_the_profile_list_box(
         assert lines[0].startswith(" Controller Layout Swapper ")
         assert "● controller-layout-swapper" in lines[0]
         assert lines[0].endswith(f"  {source_path} ")
-        assert lines[1:18] == SCREEN_PANELS
-        assert lines[18:23] == [" " * 80] * 5
+        assert lines[1:19] == SCREEN_PANELS
+        assert lines[19:23] == [" " * 80] * 4
         assert lines[23].startswith(" ✔ Controller connected: controller-layout-swapper")
         title = reader.screen.buffer[0][1]
         assert (title.data, title.fg, title.bold) == ("C", "cyan", True)
@@ -513,9 +528,9 @@ def test_the_screen_shows_the_panels_in_colors_and_the_profile_list_box(
 
         terminal.type("?")
         lines = reader.wait_for(lambda lines: "Keys" in lines[2], time.monotonic() + STARTUP_S)
-        assert [line[24:56] for line in lines[2:21]] == [
+        assert [line[24:56] for line in lines[2:22]] == [
             top("Keys", 32),
-            *CONTROLS_A[1:16],
+            *CONTROLS_A[1:17],
             "├" + "─" * 30 + "┤",
             boxed("Esc close", 28),
             bottom(32),
@@ -537,7 +552,7 @@ def test_no_color_draws_with_attributes_only(tmp_path: Path, source_pad: UInput)
     ):
         reader = ScreenReader(terminal)
         lines = reader.wait_for(connected, time.monotonic() + STARTUP_S)
-        assert lines[1:18] == SCREEN_PANELS
+        assert lines[1:19] == SCREEN_PANELS
         letter = reader.screen.buffer[3][34]
         assert (letter.data, letter.fg, letter.bold, letter.reverse) == (
             "█",
@@ -580,17 +595,17 @@ def test_a_resize_redraws_the_screen_at_the_new_size(tmp_path: Path, source_pad:
             lambda lines: "Terminal too small" in lines[10], time.monotonic() + STARTUP_S
         )
         assert lines[10] == (
-            "  Terminal too small: 46 \N{MULTIPLICATION SIGN} 20, needs 48 \N{MULTIPLICATION SIGN} 19  "
+            "  Terminal too small: 46 \N{MULTIPLICATION SIGN} 20, needs 48 \N{MULTIPLICATION SIGN} 20  "
         )
-        terminal.resize(48, 18)
-        reader.resize(48, 18)
+        terminal.resize(48, 19)
+        reader.resize(48, 19)
         process.send_signal(signal.SIGWINCH)
         lines = reader.wait_for(
-            lambda lines: "Terminal too small" in lines[9], time.monotonic() + STARTUP_S
+            lambda lines: "48 \N{MULTIPLICATION SIGN} 19" in lines[9], time.monotonic() + STARTUP_S
         )
         assert (
             lines[9]
-            == "   Terminal too small: 48 \N{MULTIPLICATION SIGN} 18, needs 48 \N{MULTIPLICATION SIGN} 19   "
+            == "   Terminal too small: 48 \N{MULTIPLICATION SIGN} 19, needs 48 \N{MULTIPLICATION SIGN} 20   "
         )
         terminal.type("q")
         assert process.wait(timeout=STARTUP_S) == 0
@@ -602,6 +617,105 @@ def test_the_menu_entry_is_written_at_start(tmp_path: Path, source_pad: UInput) 
     entry = tmp_path / "data" / "applications" / LAUNCHER_FILE
     with running_tool(tmp_path, source_path) as (process, terminal, _, _):
         assert entry.read_text(encoding="utf-8") == desktop_entry(Path(sys.executable))
+        terminal.type("q")
+        assert process.wait(timeout=STARTUP_S) == 0
+
+
+def fake_konsole(home: Path) -> str:
+    """A directory for ``PATH`` with a ``konsole`` that does nothing."""
+    directory = home / "fake-konsole"
+    directory.mkdir()
+    (directory / "konsole").write_text("#!/bin/sh\n", encoding="utf-8")
+    (directory / "konsole").chmod(0o755)
+    return str(directory)
+
+
+def test_with_konsole_the_menu_entry_opens_the_window_presets(
+    tmp_path: Path, source_pad: UInput
+) -> None:
+    profile_home(tmp_path)
+    source_path = os.fsdecode(source_pad.device.path)
+    entry = tmp_path / "data" / "applications" / LAUNCHER_FILE
+    with running_tool(tmp_path, source_path, extra_env={"PATH": fake_konsole(tmp_path)}) as (
+        process,
+        terminal,
+        _,
+        _,
+    ):
+        assert entry.read_text(encoding="utf-8") == desktop_entry(Path(sys.executable), ())
+        terminal.type("q")
+        assert process.wait(timeout=STARTUP_S) == 0
+
+
+SIDE_SETTINGS = (
+    'default_profile = "a.toml"\n'
+    "\n"
+    '[windows."Side screen"]\n'
+    'font = "Hack"\n'
+    "font_size = 13\n"
+    "columns = 93\n"
+    "rows = 27\n"
+)
+SAVED_SETTINGS = (
+    'default_profile = "a.toml"\n'
+    'default_window = "Desk"\n'
+    "\n"
+    '[windows."Side screen"]\n'
+    'font = "Hack"\n'
+    "font_size = 13\n"
+    "columns = 93\n"
+    "rows = 27\n"
+    "\n"
+    "[windows.Desk]\n"
+    'font = "Hack"\n'
+    "font_size = 15\n"
+    "columns = 80\n"
+    "rows = 24\n"
+)
+
+
+def test_w_and_enter_save_the_window_with_the_estimated_font_size(
+    tmp_path: Path, source_pad: UInput
+) -> None:
+    profile_home(tmp_path)
+    settings = tmp_path / "config" / "controller-layout-swapper" / "settings.toml"
+    settings.write_text(SIDE_SETTINGS, encoding="utf-8")
+    source_path = os.fsdecode(source_pad.device.path)
+    with running_tool(
+        tmp_path,
+        source_path,
+        extra_env={"PATH": fake_konsole(tmp_path)},
+        arguments=["--window", "Side screen", "--window-font", "Hack,13"],
+        cell_answers=[b"\x1b[6;23;10t", b"\x1b[6;27;12t"],
+    ) as (process, terminal, _, _):
+        reader = ScreenReader(terminal)
+        reader.wait_for(connected, time.monotonic() + STARTUP_S)
+        terminal.type("W")
+        lines = reader.wait_for(
+            lambda lines: "Save window" in lines[8], time.monotonic() + STARTUP_S
+        )
+        assert [line[12:68] for line in lines[8:16]] == [
+            top("Save window", 56),
+            boxed("Name: Side screen█", 52),
+            boxed(f"{'Font: Hack 15':<50}↑↓", 52),
+            boxed("Size: 80 \N{MULTIPLICATION SIGN} 24", 52),
+            boxed(f"{'Default: yes':<49}Tab", 52),
+            "├" + "─" * 54 + "┤",
+            boxed("Enter save  Esc back", 52),
+            bottom(56),
+        ]
+        terminal.type("\x7f" * 11 + "Desk\n")
+        assert (
+            wait_for_change(settings, SIDE_SETTINGS, time.monotonic() + STARTUP_S) == SAVED_SETTINGS
+        )
+        reader.wait_for(
+            lambda lines: lines[23] == " ✔ Window saved: Desk".ljust(80),
+            time.monotonic() + STARTUP_S,
+        )
+        entry = tmp_path / "data" / "applications" / LAUNCHER_FILE
+        assert entry.read_text(encoding="utf-8") == desktop_entry(
+            Path(sys.executable), ("Side screen", "Desk")
+        )
         terminal.type("q")
         assert process.wait(timeout=STARTUP_S) == 0
 

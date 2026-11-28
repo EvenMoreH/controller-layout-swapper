@@ -29,7 +29,7 @@
 | 23 | Update key `U` in the TUI: prompt, close, `uv tool upgrade`, start again (design.md section 14c, AC117–AC124, section 20p) | done; release `v0.3.0`; `U` checked by the user |
 | 24 | Controls panel with a `with Shift` section, lower case letters; compact layout from 48 × 18 (design.md section 14b, AC125–AC130, section 20q) | done; checked by the user in the installed tool |
 | 25 | Swap editor in the TUI: `e` opens the swap list; new swap, label, delete with a prompt; `w` writes the list (design.md sections 10 and 14, AC131–AC139, section 20r) | done; checked by the user in the installed tool; release `v0.4.0` |
-| 26 | Window presets: `--open-window` starts Konsole with a preset font and size from `settings.toml`; menu entry actions per preset; `W` saves the current window (design.md section 14d, AC140–AC149, section 20s) | in progress |
+| 26 | Window presets: `--open-window` starts Konsole with a preset font and size from `settings.toml`; menu entry actions per preset; `W` saves the current window (design.md section 14d, AC140–AC149, section 20s) | done; to be checked by the user in KDE Plasma |
 
 ## Handoff (2026-11-28)
 
@@ -45,9 +45,11 @@ State:
   helper over HTTPS). `main` is pushed to both remotes.
 - `uv tool install git+https://github.com/EvenMoreH/controller-layout-swapper.git` into a separate directory
   installs `evdev-binary` without a build and gives a working command.
-- `scripts/check.sh`: format, lint and strict type check clean; 919 tests pass (unit, integration with a uinput
-  test source pad, end to end in a pseudo-terminal read with `pyte`; one end to end test installs a copy with
-  `uv tool install --offline` into a temporary directory and runs `U` with a fake `uv`).
+- Stage 26 (window presets) is built on `main`, not released; the installed tool is `0.4.0`.
+- `scripts/check.sh`: format, lint and strict type check clean; 1115 tests pass (unit, integration with a
+  uinput test source pad, end to end in a pseudo-terminal read with `pyte`; one end to end test installs a copy
+  with `uv tool install --offline` into a temporary directory and runs `U` with a fake `uv`; the window preset
+  end to end tests use a fake `konsole` on `PATH` and answer `CSI 16 t` from the test terminal).
 - Stages 14–19 work with the real pads (stage 20).
 - Installed on this machine with `uv tool install` from GitHub; the KDE Plasma menu lists the entry and it
   starts the tool, as does the command in a terminal (checked by the user). The entry runs
@@ -55,6 +57,20 @@ State:
 - `uv tool upgrade` from a git source installs a new commit of the default branch while the version stays
   `0.1.0` (checked with a local clone); the tool environment keeps its path, so the menu entry stays valid.
   Without a new commit it reports `Nothing to upgrade`.
+
+Facts for stage 26 (Konsole 26.08.3, KDE Plasma on Wayland; design.md section 14d):
+
+- `--separate` is needed; `-p Font=`, `-p TerminalColumns=` and `-p TerminalRows=` apply only when
+  `konsolestaterc` holds no window size (keys like `2 screens: Height=669`), which Konsole writes on close.
+  A separate `XDG_STATE_HOME` keeps that state apart from the user's other Konsole windows.
+- OSC 50 is ignored and there is no D-Bus call for the font. `CSI 16 t` gives `CSI 6 ; h ; w t`. Ctrl+scroll
+  changes the font by 1 point per step. Hack 10 has 15 × 8 pixel cells, Noto Sans Mono 10 18 × 8; the zoom
+  probe gave cell heights 23, 27, 28 and 32 for 13, 15, 16 and 17 points, so the estimate can be one point
+  off (32 pixels gives 18).
+- An earlier `-qwindowgeometry` probe changed `~/.local/state/konsolestaterc` (`2 screens`); it was set back
+  to Height=840, Width=1432.
+- `desktop-file-validate` accepts the Konsole entry without presets and with two presets (a path with a space,
+  a name with `"`, `$`, `\` and `%`).
 
 Facts for stages 21 to 23:
 
@@ -221,12 +237,23 @@ test lists in design.md section 20 and its stage sections.
   every `ProfileState` gets `base` and `SwapState` entries, the `with_switches` tests use `with_swaps`, the
   layout tests at 80 × 19 and 48 × 19 (swap panel tests have one more row), the e2e screen slices. 919 tests
   pass.
+- Stage 26: `windows.py` (presets, the Konsole command, `konsolestaterc` text, the `CSI 16 t` answer, the font
+  size estimate); `konsole.py` (default font, the Konsole state directory, `open_window`, `FileWindowStore`);
+  `read_windows`, `write_window`, `config_home`, `state_home` in `profile_dir.py`; the Konsole menu entry with
+  one action per preset; `--open-window`, `--window`, `--window-font`; `TerminalMeter` in `tui.py`; key `W`
+  and the box `Save window`; key table row `w`; minimum 80 × 20 and 48 × 20. README "Window presets", sizes,
+  `--open-window`, Shift + `w`. Existing tests changed with the layout and the new key: `CONTROLS`, the layout
+  tests at 80 × 20 and 48 × 20 and the row numbers of boxes in the compact layout, the size messages, the
+  e2e screen slices and the 48 × 19 resize step; `W` is no longer an unmapped key in `test_tui.py`; the e2e
+  tool runs with `PATH` set to an empty directory unless a test sets it. 1115 tests pass.
 - tomlkit: a table appended to `[[swaps]]` after a table that ends the file follows it without an empty line,
   so the tool adds one; deleting every `[[swaps]]` table gives `swaps = []` before the other top-level keys.
 
 ## Next
 
-- Stage 26 (window presets): plan approved; build test-first.
+- Stage 26 check in KDE Plasma (user): the menu entry opens Konsole with the default preset; right-click
+  shows one action per preset; Ctrl+scroll, a window resize, Shift + `w` and Enter save a preset that opens
+  with the same font size and size. A release (`v0.5.0`) when the user asks for it.
 - Steam Input test in SnowRunner with Steam Input on (user); README "Steam" section from its result.
 
 ## Later

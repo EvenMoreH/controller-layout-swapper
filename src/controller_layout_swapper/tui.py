@@ -7,7 +7,7 @@ import sys
 import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import suppress
-from typing import assert_never
+from typing import Protocol, assert_never
 
 from controller_layout_swapper.app import (
     ChooseSelected,
@@ -20,6 +20,7 @@ from controller_layout_swapper.app import (
     DeleteSelected,
     DeleteText,
     DiscardAndSwitch,
+    FlipDefault,
     FlipMaster,
     FlipOnLoad,
     FlipSpeed,
@@ -34,6 +35,7 @@ from controller_layout_swapper.app import (
     NewSwap,
     OpenProfiles,
     OpenSwaps,
+    OpenWindowSave,
     Overlay,
     ProfileList,
     Quit,
@@ -47,15 +49,19 @@ from controller_layout_swapper.app import (
     SetDefaultSelected,
     ShowKeys,
     StepDeadzone,
+    StepFontSize,
     StepSpeed,
     SwapDeletePrompt,
     SwapEditor,
     TypeText,
     UnsavedPrompt,
     UpdatePrompt,
+    WindowMeasure,
+    WindowSaveBox,
 )
 from controller_layout_swapper.controls import Stick
 from controller_layout_swapper.view import Style, cell_width, render
+from controller_layout_swapper.windows import CELL_QUERY, parse_cell_answer
 
 ESCAPE = "\x1b"
 ENTER_KEYS: frozenset[int | str] = frozenset({"\n", "\r", curses.KEY_ENTER})
@@ -104,6 +110,11 @@ _PICKER_ACTIONS: Mapping[int | str, KeyAction] = {
     **dict.fromkeys(ENTER_KEYS, ChooseSelected()),
     ESCAPE: CloseOverlay(),
 }
+_WINDOW_SAVE_ACTIONS: Mapping[int | str, KeyAction] = {
+    curses.KEY_UP: StepFontSize(up=True),
+    curses.KEY_DOWN: StepFontSize(up=False),
+    "\t": FlipDefault(),
+}
 _KEYS_ACTIONS: Mapping[int | str, KeyAction] = {
     ESCAPE: CloseOverlay(),
     "?": CloseOverlay(),
@@ -127,8 +138,65 @@ _LETTER_ACTIONS: Mapping[str, KeyAction] = {
     "?": ShowKeys(),
     "U": RequestUpdate(),
     "e": OpenSwaps(),
+    "W": OpenWindowSave(),
 }
 TICK_S = 0.05
+CELL_TIMEOUT_S = 0.2
+
+
+class _Sized(Protocol):
+    def getmaxyx(self) -> tuple[int, int]: ...
+
+
+def read_cell_answer(
+    fd: int, timeout_s: float, clock: Callable[[], float] = time.monotonic
+) -> bytes:
+    """Bytes read from ``fd`` until they hold a cell size answer, the input ends or ``timeout_s`` passes."""
+    data = b""
+    deadline = clock() + timeout_s
+    while True:
+        remaining = deadline - clock()
+        if remaining <= 0:
+            return data
+        readable, _, _ = select.select([fd], [], [], remaining)
+        if not readable:
+            return data
+        chunk = os.read(fd, 256)
+        if not chunk:
+            return data
+        data += chunk
+        if parse_cell_answer(data)[1] != data:
+            return data
+
+
+class TerminalMeter:
+    """Measures the terminal: the size from curses, the cell size from the answer to ``CSI 16 t``.
+
+    Bytes read with the answer that are not part of it go back to curses with ``push_back``, in order.
+    """
+
+    def __init__(
+        self,
+        window: _Sized,
+        stdin: int,
+        stdout: int,
+        push_back: Callable[[int], object] = curses.ungetch,
+        timeout_s: float = CELL_TIMEOUT_S,
+    ) -> None:
+        self._window = window
+        self._stdin = stdin
+        self._stdout = stdout
+        self._push_back = push_back
+        self._timeout_s = timeout_s
+
+    def measure(self) -> WindowMeasure:
+        """The size in cells and the cell size; ``None`` as the cell size without an answer."""
+        rows, columns = self._window.getmaxyx()
+        os.write(self._stdout, CELL_QUERY)
+        cell, rest = parse_cell_answer(read_cell_answer(self._stdin, self._timeout_s))
+        for byte in reversed(rest):
+            self._push_back(byte)
+        return WindowMeasure(columns, rows, cell)
 
 
 COLOR_PAIRS: Mapping[int, tuple[int, int]] = {
@@ -199,6 +267,7 @@ def _loop(window: curses.window, session: Session, clock: Callable[[], int]) -> 
     attributes = _start_colors()
     window.nodelay(True)
     stdin = sys.stdin.fileno()
+    session.on_screen(TerminalMeter(window, stdin, sys.stdout.fileno()))
     session.on_tick(clock())
     _draw(window, session.screen, attributes)
     while not session.quit_requested:
@@ -281,6 +350,8 @@ def key_action(key: int | str, overlay: Overlay | None) -> KeyAction | None:
             return _EDITOR_ACTIONS.get(key)
         case ControlPicker():
             return _PICKER_ACTIONS.get(key)
+        case WindowSaveBox():
+            return _WINDOW_SAVE_ACTIONS.get(key) or _name_action(key)
         case _:
             assert_never(overlay)
 

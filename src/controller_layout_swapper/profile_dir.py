@@ -5,7 +5,7 @@ import re
 import shutil
 import tomllib
 import unicodedata
-from collections.abc import Callable, Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping, MutableMapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -29,6 +29,15 @@ from controller_layout_swapper.config import (
 )
 from controller_layout_swapper.profile import DEFAULT_PROFILE_TEXT, Profile
 from controller_layout_swapper.profile_edit import ProfileState, SwapsDiffer, with_name, with_state
+from controller_layout_swapper.windows import (
+    DEFAULT_WINDOW_KEY,
+    MAX_WINDOWS,
+    WINDOWS_KEY,
+    WindowPreset,
+    WindowPresets,
+    find_preset,
+    parse_windows,
+)
 
 PROFILES_DIR = "profiles"
 SETTINGS_FILE = "settings.toml"
@@ -90,10 +99,19 @@ def config_dir(env: Mapping[str, str]) -> ConfigDir:
 
     ``$HOME/.config`` is used when ``XDG_CONFIG_HOME`` is unset or empty.
     """
-    config_home = env.get("XDG_CONFIG_HOME") or str(
-        Path(env.get("HOME") or Path.home()) / ".config"
+    return ConfigDir(config_home(env) / APP_DIR)
+
+
+def config_home(env: Mapping[str, str]) -> Path:
+    """Return ``$XDG_CONFIG_HOME``; ``$HOME/.config`` when it is unset or empty."""
+    return Path(env.get("XDG_CONFIG_HOME") or Path(env.get("HOME") or Path.home()) / ".config")
+
+
+def state_home(env: Mapping[str, str]) -> Path:
+    """Return ``$XDG_STATE_HOME``; ``$HOME/.local/state`` when it is unset or empty."""
+    return Path(
+        env.get("XDG_STATE_HOME") or Path(env.get("HOME") or Path.home()) / ".local" / "state"
     )
-    return ConfigDir(Path(config_home) / APP_DIR)
 
 
 def data_home(env: Mapping[str, str]) -> Path:
@@ -192,6 +210,64 @@ def write_launcher(
 ) -> ProfileUnreadable | SettingsInvalid | None:
     """Set the ``launcher`` key; the settings file and its directory are created when missing."""
     return _write_setting(directory, LAUNCHER_KEY, enabled)
+
+
+@dataclass(frozen=True, slots=True)
+class TooManyWindows:
+    """A new preset would be the tenth."""
+
+
+def read_windows(directory: ConfigDir) -> WindowPresets | SettingsInvalid:
+    """Return the window presets and ``default_window`` of the settings file (design.md section 14d)."""
+    settings = _load_settings(directory.settings)
+    if isinstance(settings, SettingsInvalid):
+        return settings
+    presets = parse_windows(settings.values)
+    if isinstance(presets, str):
+        return SettingsInvalid(directory.settings, presets)
+    return presets
+
+
+def write_window(
+    directory: ConfigDir, preset: WindowPreset, *, default: bool
+) -> ProfileUnreadable | SettingsInvalid | TooManyWindows | None:
+    """Write ``preset`` as ``[windows."<name>"]``, keeping other content; no ``font`` key without a family.
+
+    ``default`` sets ``default_window`` to the preset; without it, ``default_window`` is removed when it
+    names the preset. The configuration directory and the file are created when missing.
+    """
+    settings = _load_settings(directory.settings)
+    if isinstance(settings, SettingsInvalid):
+        return settings
+    presets = parse_windows(settings.values)
+    if isinstance(presets, str):
+        return SettingsInvalid(directory.settings, presets)
+    if find_preset(presets, preset.name) is None and len(presets.presets) >= MAX_WINDOWS:
+        return TooManyWindows()
+    document = tomlkit.parse(settings.text)
+    if WINDOWS_KEY not in document:
+        document[WINDOWS_KEY] = tomlkit.table(is_super_table=True)
+    windows = document[WINDOWS_KEY]
+    # parse_windows has checked that "windows" and every preset are tables.
+    if not isinstance(windows, MutableMapping):
+        raise TypeError("windows is not a table")
+    if preset.name not in windows:
+        windows[preset.name] = tomlkit.table()
+    table = windows[preset.name]
+    if not isinstance(table, MutableMapping):
+        raise TypeError("a window preset is not a table")
+    if preset.font is None:
+        table.pop("font", None)
+    else:
+        table["font"] = preset.font
+    table["font_size"] = preset.font_size
+    table["columns"] = preset.columns
+    table["rows"] = preset.rows
+    if default:
+        document[DEFAULT_WINDOW_KEY] = preset.name
+    elif presets.default == preset.name:
+        del document[DEFAULT_WINDOW_KEY]
+    return _write_document(directory, tomlkit.dumps(document))
 
 
 def describe_settings_error(error: SettingsInvalid) -> str:
@@ -428,12 +504,17 @@ def _write_setting(
         document.pop(key, None)
     else:
         document[key] = value
+    return _write_document(directory, tomlkit.dumps(document))
+
+
+def _write_document(directory: ConfigDir, text: str) -> ProfileUnreadable | None:
+    """Write ``text`` into the settings file; the directory and the file are created when missing."""
     try:
         directory.root.mkdir(parents=True, exist_ok=True)
         if directory.settings.exists():
-            replace_file(directory.settings, tomlkit.dumps(document))
+            replace_file(directory.settings, text)
         else:
-            _write_new(directory.settings, tomlkit.dumps(document))
+            _write_new(directory.settings, text)
     except OSError as error:
         return ProfileUnreadable(directory.settings, os_reason(error))
     return None

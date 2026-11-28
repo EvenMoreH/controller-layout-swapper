@@ -25,13 +25,14 @@ from controller_layout_swapper.app import (
     UnsavedPrompt,
     UpdatePrompt,
     Waiting,
+    WindowSaveBox,
 )
 from controller_layout_swapper.profile import SpeedSettings
 
 WIDE_MIN_WIDTH = 80
-WIDE_MIN_HEIGHT = 19
+WIDE_MIN_HEIGHT = 20
 MIN_WIDTH = 48
-MIN_HEIGHT = 19
+MIN_HEIGHT = 20
 TITLE = "Controller Layout Swapper"
 ELLIPSIS = "…"
 TIMES = "\N{MULTIPLICATION SIGN}"
@@ -59,6 +60,8 @@ LIST_TAGS_COLUMN = 50
 LIST_COLUMN_CELLS = 22
 LIST_FULL_CELLS = 66
 NAME_ENTRY_WIDTH = 56
+FONT_KEYS = "↑↓"
+DEFAULT_KEY = "Tab"
 EDITOR_WIDTH = 60
 EDITOR_NUMBER_COLUMN = 2
 EDITOR_TOGGLE_COLUMN = 4
@@ -173,6 +176,7 @@ def controls(hold_ms: int) -> tuple[ControlRow, ...]:
         SectionRow(SHIFT_SECTION),
         KeyRow("z x", "left dead zone - +"),
         KeyRow("c v", "right dead zone - +"),
+        KeyRow("w", "save window"),
         KeyRow("u", "update the tool"),
     )
 
@@ -596,6 +600,8 @@ def _overlay(canvas: _Canvas, overlay: Overlay, hold_ms: int) -> None:
                     [("Esc", Style.KEY), ("  back", Style.NORMAL)],
                 ],
             )
+        case WindowSaveBox():
+            _window_save_box(canvas, overlay)
         case _:
             assert_never(overlay)
 
@@ -638,6 +644,24 @@ def _label_entry(canvas: _Canvas, text: str) -> None:
     end = canvas.put(row, end, _fit_end(text, inner - 8), Style.NORMAL)
     canvas.put(row, end, "█", Style.KEY)
     _keys(canvas, row + 1, col, (("Enter", "rename"), ("Esc", "back")), inner)
+
+
+def _window_save_box(canvas: _Canvas, box: WindowSaveBox) -> None:
+    width = min(canvas.width - OVERLAY_MARGIN, NAME_ENTRY_WIDTH)
+    inner = width - 4
+    row, col = _box(canvas, (width, 8), "Save window")
+    end = canvas.put(row, col, "Name: ", Style.NORMAL)
+    end = canvas.put(row, end, _fit_end(box.name, inner - 7), Style.NORMAL)
+    canvas.put(row, end, "█", Style.KEY)
+    size = f" {box.font_size}"
+    family_room = inner - cell_width("Font: ") - cell_width(size) - 1 - cell_width(FONT_KEYS)
+    canvas.put(row + 1, col, f"Font: {_fit(box.family, family_room)}{size}", Style.NORMAL)
+    canvas.put(row + 1, col + inner - cell_width(FONT_KEYS), FONT_KEYS, Style.KEY)
+    canvas.put(row + 2, col, f"Size: {box.columns} {TIMES} {box.rows}", Style.NORMAL)
+    canvas.put(row + 3, col, f"Default: {'yes' if box.default else 'no'}", Style.NORMAL)
+    canvas.put(row + 3, col + inner - cell_width(DEFAULT_KEY), DEFAULT_KEY, Style.KEY)
+    canvas.put(row + 4, col - 2, "├" + "─" * (width - 2) + "┤", Style.BORDER)
+    _keys(canvas, row + 5, col, (("Enter", "save"), ("Esc", "back")), inner)
 
 
 def _swap_editor(canvas: _Canvas, editor: SwapEditor) -> None:

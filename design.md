@@ -1114,7 +1114,9 @@ passed on as given.
 |---|---|---|
 | settings error | `<path>: <reason>` | opens the built-in preset |
 | `NAME` is no preset | `Window preset not found: <name>` | opens the default preset |
+| the state directory or `konsolestaterc` cannot be read or written | `<path>: <reason>` | opens the window |
 | no `konsole` on `PATH` | `Konsole not found` | exit status 1 |
+| the Python path contains `=` (`env` would read it as a variable) | `Python path contains "="` | exit status 1 |
 | `os.execvpe` fails | `Cannot start Konsole: <error>` | exit status 1 |
 
 Konsole facts (Konsole 26.08.3, KDE Plasma on Wayland):
@@ -1861,6 +1863,10 @@ BUILT_IN_NAME = "Default"
 BUILT_IN_COLUMNS = 100
 BUILT_IN_ROWS = 30
 CELL_QUERY = b"\x1b[16t"
+KONSOLE = "konsole"
+WINDOW_TITLE = "Controller Layout Swapper"
+WINDOW_ICON = "input-gaming"
+STATE_VARIABLE = "XDG_STATE_HOME"
 
 @dataclass(frozen=True, slots=True)
 class Font:
@@ -1885,15 +1891,23 @@ class WindowPresets:
 NO_PRESETS = WindowPresets((), None)
 
 def parse_windows(values: Mapping[str, object]) -> WindowPresets | str: ...   # str: the settings error reason
+def valid_window_name(name: str) -> bool: ...
+def default_name(presets: WindowPresets) -> str | None: ...   # default_window, else the first preset's name
 def default_preset(presets: WindowPresets, font: Font) -> WindowPreset: ...   # default_window, first, built-in
 def find_preset(presets: WindowPresets, name: str) -> WindowPreset | None: ...
 def qt_font(text: str) -> Font | None: ...              # "<family>,<size>,…"; None without a usable value
+def parse_font_text(text: str) -> Font | None: ...      # "<family>,<size>" of --window-font, size 4 to 100
 def font_text(font: Font) -> str: ...                   # "<family>,<size>"
 def window_font(preset: WindowPreset, default: Font) -> Font: ...
 def konsole_command(
-    preset: WindowPreset, font: Font, python: str, options: Sequence[str], user_state: str | None
+    preset: WindowPreset,
+    font: Font,
+    tool: Sequence[str],                                 # [<python>, "-m", "controller_layout_swapper"]
+    options: Sequence[str],
+    user_state: str | None,
 ) -> list[str]: ...                                      # section 14d, step 3
 def without_window_size(text: str) -> str: ...          # konsolestaterc text, step 2
+def ini_value(text: str, group: str, key: str) -> str | None: ...   # INI text of KDE; the last value counts
 
 @dataclass(frozen=True, slots=True)
 class CellSize:
@@ -1914,10 +1928,13 @@ def write_window(
     directory: ConfigDir, preset: WindowPreset, *, default: bool
 ) -> ProfileUnreadable | SettingsInvalid | TooManyWindows | None: ...   # preset.font is a family here
 
+def config_home(env: Mapping[str, str]) -> Path: ...     # $XDG_CONFIG_HOME, ~/.config (config_dir uses it)
 def state_home(env: Mapping[str, str]) -> Path: ...      # $XDG_STATE_HOME, ~/.local/state
 
 # konsole.py (files and the process)
-KONSOLE = "konsole"
+STATE_FILE = "konsolestaterc"
+NO_KONSOLE = "Konsole not found"
+EQUALS_IN_PATH = 'Python path contains "="'
 def konsole_state_dir(env: Mapping[str, str]) -> Path: ...   # <state home>/controller-layout-swapper/konsole
 def default_font(env: Mapping[str, str]) -> Font: ...        # section 14d, "Default font"
 def open_window(
@@ -1928,8 +1945,12 @@ def open_window(
     python: str,
     notifier: Notifier,
     which: Callable[[str], str | None] = shutil.which,
-    execvpe: Callable[[str, Sequence[str], Mapping[str, str]], NoReturn] = os.execvpe,
+    execvpe: Callable[[str, list[str], Mapping[str, str]], NoReturn] = os.execvpe,
 ) -> int: ...                                              # returns only when Konsole does not start
+
+class FileWindowStore:                                     # the WindowStore of app.py on settings.toml
+    def __init__(self, directory: ConfigDir, after_save: Callable[[], None]) -> None: ...
+    # after_save runs after a preset is written: __main__ writes the menu entry again
 
 # launcher.py
 def desktop_entry(python: Path, windows: Sequence[str] | None = None) -> str | ControlCharacterInPath: ...
@@ -1937,6 +1958,7 @@ def desktop_entry(python: Path, windows: Sequence[str] | None = None) -> str | C
 def ensure_launcher(
     directory: ConfigDir, applications: Path, python: Path, *, konsole: bool = False
 ) -> LauncherResult: ...
+OPEN_WINDOW = "--open-window"
 WINDOW_ACTION = "window-{number}"
 
 # app.py
@@ -1956,7 +1978,8 @@ class WindowMeter(Protocol):
 
 class WindowStore(Protocol):
     def is_default(self, name: str) -> bool: ...          # no presets, the default preset, or unreadable settings
-    def save(self, preset: WindowPreset, *, default: bool) -> str | None: ...   # message on error
+    def save(self, preset: WindowPreset, *, default: bool) -> TooManyWindows | str | None: ...
+    # str: the settings or write error text
 
 # MainAction gains OpenWindowSave(); OverlayAction gains StepFontSize(up: bool), FlipDefault()
 # TypeText, DeleteText, ConfirmName and CloseOverlay also act in the save window box
@@ -1972,15 +1995,22 @@ class WindowSaveBox:
 # Overlay gains WindowSaveBox
 # Session(..., *, update_version=None, window: OpenedWindow | None = None, windows: WindowStore | None = None)
 # Session.on_screen(meter: WindowMeter) -> None    once after curses starts; measures the start cell size
-#                                                  when window is set
+#                                                  only when window is set, so a terminal outside a preset
+#                                                  window gets no query
 # messages: "Window saved: <name>" SUCCESS; "Save window failed: <message>", "At most 9 window presets",
 #           "Open the tool from the menu to save its window" ERROR; "Name is empty" as before
 
 # tui.py
 # "W" → OpenWindowSave() on the main screen; in WindowSaveBox: ↑ StepFontSize(True), ↓ StepFontSize(False),
 # Tab FlipDefault(), Enter ConfirmName(), Esc CloseOverlay(), Backspace DeleteText(), characters TypeText
-# run() calls session.on_screen(<meter>) before the loop; the meter writes CELL_QUERY to standard output, reads
-# standard input for up to 200 ms and passes the other bytes back to curses (ungetch, in order)
+CELL_TIMEOUT_S = 0.2
+def read_cell_answer(fd: int, timeout_s: float, clock: Callable[[], float] = time.monotonic) -> bytes: ...
+#   bytes read until they hold a cell size answer, the input ends or timeout_s passes
+class TerminalMeter:                                       # the WindowMeter of app.py
+    def __init__(self, window, stdin: int, stdout: int, push_back=curses.ungetch, timeout_s=CELL_TIMEOUT_S): ...
+    def measure(self) -> WindowMeasure: ...
+#   writes CELL_QUERY to stdout, reads stdin with read_cell_answer, passes the other bytes back (in order)
+# run() calls session.on_screen(TerminalMeter(...)) before the first tick
 
 # view.py: KeyRow("w", "save window") before KeyRow("u", ...); WIDE_MIN_HEIGHT = 20; MIN_HEIGHT = 20
 
@@ -1988,7 +2018,11 @@ class WindowSaveBox:
 # Options gains: open_window: str | None = None ("" for --open-window without NAME),
 #                window: OpenedWindow | None = None (from --window and --window-font)
 # main: --open-window runs open_window(...) before the terminal check and returns its status;
-#       update_launcher passes konsole=shutil.which("konsole") is not None
+#       update_launcher passes konsole=shutil.which("konsole") is not None; Session gets window=options.window
+#       and windows=FileWindowStore(directory, <update_launcher with the same arguments>)
+def update_launcher(
+    directory: ConfigDir, env: Mapping[str, str], python: str, notifier: Notifier, *, konsole: bool = False
+) -> None: ...
 def window_options(options: Options) -> list[str]: ...   # --profile, --device, --name, --no-notify as given
 ```
 

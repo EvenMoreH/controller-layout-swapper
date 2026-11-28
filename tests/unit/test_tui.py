@@ -13,6 +13,7 @@ from controller_layout_swapper.app import (
     DeleteSelected,
     DeleteText,
     DiscardAndSwitch,
+    FlipDefault,
     FlipMaster,
     FlipOnLoad,
     FlipSpeed,
@@ -27,6 +28,7 @@ from controller_layout_swapper.app import (
     NewSwap,
     OpenProfiles,
     OpenSwaps,
+    OpenWindowSave,
     Overlay,
     ProfileList,
     Quit,
@@ -38,12 +40,14 @@ from controller_layout_swapper.app import (
     SetDefaultSelected,
     ShowKeys,
     StepDeadzone,
+    StepFontSize,
     StepSpeed,
     SwapDeletePrompt,
     SwapEditor,
     TypeText,
     UnsavedPrompt,
     UpdatePrompt,
+    WindowSaveBox,
 )
 from controller_layout_swapper.controls import Stick
 from controller_layout_swapper.tui import COLOR_PAIRS, colors_enabled, key_action, style_attributes
@@ -74,6 +78,7 @@ from controller_layout_swapper.view import Style
         ("?", ShowKeys()),
         ("U", RequestUpdate()),
         ("e", OpenSwaps()),
+        ("W", OpenWindowSave()),
     ],
 )
 def test_key_action_maps_main_screen_keys(key: str, action: KeyAction) -> None:
@@ -81,7 +86,7 @@ def test_key_action_maps_main_screen_keys(key: str, action: KeyAction) -> None:
 
 
 @pytest.mark.parametrize(
-    "key", ["0", "a", "Q", "n", "m", "W", "u", "\n", "\x1b", curses.KEY_UP, 410]
+    "key", ["0", "a", "Q", "n", "m", "E", "u", "\n", "\x1b", curses.KEY_UP, 410]
 )
 def test_key_action_returns_none_for_other_main_screen_keys(key: int | str) -> None:
     assert key_action(key, None) is None
@@ -97,6 +102,7 @@ EDITOR = SwapEditor(entries=(), selected=0)
 PICKER = ControlPicker(title="New swap: first control", options=(), selected=0)
 LABEL = LabelEntry(text="")
 SWAP_DELETE = SwapDeletePrompt(label="Sticks", pair="Left stick ↔ Right stick")
+WINDOW_SAVE = WindowSaveBox("Side screen", "Hack", 13, 93, 27, default=True)
 
 
 @pytest.mark.parametrize(
@@ -158,6 +164,18 @@ SWAP_DELETE = SwapDeletePrompt(label="Sticks", pair="Left stick ↔ Right stick"
         (SWAP_DELETE, "y", ConfirmDelete()),
         (SWAP_DELETE, "n", CloseOverlay()),
         (SWAP_DELETE, "\x1b", CloseOverlay()),
+        (WINDOW_SAVE, curses.KEY_UP, StepFontSize(up=True)),
+        (WINDOW_SAVE, curses.KEY_DOWN, StepFontSize(up=False)),
+        (WINDOW_SAVE, "\t", FlipDefault()),
+        (WINDOW_SAVE, "\n", ConfirmName()),
+        (WINDOW_SAVE, curses.KEY_ENTER, ConfirmName()),
+        (WINDOW_SAVE, "\x1b", CloseOverlay()),
+        (WINDOW_SAVE, curses.KEY_BACKSPACE, DeleteText()),
+        (WINDOW_SAVE, "\x7f", DeleteText()),
+        (WINDOW_SAVE, "a", TypeText("a")),
+        (WINDOW_SAVE, "W", TypeText("W")),
+        (WINDOW_SAVE, "ł", TypeText("ł")),
+        (WINDOW_SAVE, " ", TypeText(" ")),
     ],
 )
 def test_key_action_maps_overlay_keys(overlay: Overlay, key: int | str, action: KeyAction) -> None:
@@ -200,6 +218,8 @@ def test_key_action_maps_overlay_keys(overlay: Overlay, key: int | str, action: 
         (LABEL, curses.KEY_UP),
         (SWAP_DELETE, "x"),
         (SWAP_DELETE, "\n"),
+        (WINDOW_SAVE, curses.KEY_LEFT),
+        (WINDOW_SAVE, curses.KEY_DC),
     ],
 )
 def test_key_action_returns_none_for_other_overlay_keys(overlay: Overlay, key: int | str) -> None:
