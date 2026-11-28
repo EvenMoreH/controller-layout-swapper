@@ -24,7 +24,7 @@
 | 18 | `Switch` box between `Profile` and `Controls`, 3-row block letters (design.md section 14b, AC96–AC99, section 20l) | done |
 | 19 | Swaps in lines from left to right, `+N more` when the rows run out (design.md section 14b, AC100–AC102, section 20m) | done |
 | 20 | Test of stages 14–19 with the real pads | done; no fixes needed |
-| 21 | Installation: `evdev-binary` on x86_64, menu entry that adds itself, `--remove-launcher`, help for `/dev/uinput` errors, README "Installation" (design.md section 14c, AC103–AC112, section 20n) | done; menu entry in KDE Plasma to check (user) |
+| 21 | Installation: `evdev-binary` on x86_64, menu entry that adds itself, `--remove-launcher`, help for `/dev/uinput` errors, README "Installation" (design.md section 14c, AC103–AC112, section 20n) | done; checked in KDE Plasma |
 | 22 | Swap editor in the TUI: `e` opens the swap list; new swap, label, delete with a prompt | planned |
 
 ## Handoff (2026-11-28)
@@ -35,22 +35,16 @@ State:
 - Remote `github` is `https://github.com/EvenMoreH/controller-layout-swapper.git` (public; `gh` credential
   helper over HTTPS). `main` is pushed to both remotes.
 - `uv tool install git+https://github.com/EvenMoreH/controller-layout-swapper.git` into a separate directory
-  installs `evdev-binary` without a build and gives a working command; `uv tool upgrade` then reports
-  `Nothing to upgrade`. An upgrade to a later commit is not checked yet.
+  installs `evdev-binary` without a build and gives a working command.
 - `scripts/check.sh`: format, lint and strict type check clean; 705 tests pass (unit, integration with a uinput
   test source pad, end to end in a pseudo-terminal read with `pyte`).
 - Stages 14–19 work with the real pads (stage 20).
-- The next start of the tool on this machine writes `~/.local/share/applications/controller-layout-swapper.desktop`
-  with the Python of the environment it runs in (`.venv/bin/python` for `uv run` in the repository).
-
-Menu entry check in KDE Plasma (user):
-
-1. Start the tool once in a terminal: a notification `Added to the application menu: Controller Layout
-   Swapper`.
-2. The application menu lists Controller Layout Swapper (category Games) with the gamepad icon; it opens the
-   tool in Konsole.
-3. `controller-layout-swapper --remove-launcher` (or `uv run controller-layout-swapper --remove-launcher`):
-   the entry leaves the menu and does not come back at the next start.
+- Installed on this machine with `uv tool install` from GitHub; the KDE Plasma menu lists the entry and it
+  starts the tool, as does the command in a terminal (checked by the user). The entry runs
+  `~/.local/share/uv/tools/controller-layout-swapper/bin/python`.
+- `uv tool upgrade` from a git source installs a new commit of the default branch while the version stays
+  `0.1.0` (checked with a local clone); the tool environment keeps its path, so the menu entry stays valid.
+  Without a new commit it reports `Nothing to upgrade`.
 
 Facts for stages 21 and 22:
 
@@ -195,7 +189,7 @@ test lists in design.md section 20 and its stage sections.
 
 ## Next
 
-- Menu entry check in KDE Plasma (checklist in "Handoff"), then fixes from its results.
+- Updates: decision on version numbers, `--version` and upper bounds for dependencies (open).
 - Stage 22: plan of the swap editor (Q26).
 - Steam Input test in SnowRunner with Steam Input on (user); README "Steam" section from its result.
 
