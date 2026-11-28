@@ -423,6 +423,9 @@ not exist.
 
 ### Games
 
+Turn Steam Input off for a game played with the tool: in Steam, the game's Properties → Controller →
+`Disable Steam Input`. The tool is tested only with Steam Input off.
+
 SnowRunner (Proton, Steam Input disabled for the game) with the BIGBIG WON and the 8BitDo 2.4 GHz dongle uses
 only the virtual pad, without launch options. With `deadzone = 0.0` the game does not respond to `factor = 0.3`
 and responds to `factor = 0.4` (8BitDo dongle): its dead zone lies between 0.3 and 0.4 of the stick range.

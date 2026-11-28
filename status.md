@@ -29,8 +29,8 @@
 | 23 | Update key `U` in the TUI: prompt, close, `uv tool upgrade`, start again (design.md section 14c, AC117–AC124, section 20p) | done; release `v0.3.0`; `U` checked by the user |
 | 24 | Controls panel with a `with Shift` section, lower case letters; compact layout from 48 × 18 (design.md section 14b, AC125–AC130, section 20q) | done; checked by the user in the installed tool |
 | 25 | Swap editor in the TUI: `e` opens the swap list; new swap, label, delete with a prompt; `w` writes the list (design.md sections 10 and 14, AC131–AC139, section 20r) | done; checked by the user in the installed tool; release `v0.4.0` |
-| 26 | Window presets: `--open-window` starts Konsole with a preset font and size from `settings.toml`; menu entry actions per preset; `W` saves the current window (design.md section 14d, AC140–AC149, section 20s) | done; to be checked by the user in KDE Plasma |
-| 27 | Quit with Shift+q: `Q` quits, `q` does nothing; `q  quit` below `with Shift` (design.md sections 14 and 14b, AC150–AC151, section 20t) | done; to be checked by the user |
+| 26 | Window presets: `--open-window` starts Konsole with a preset font and size from `settings.toml`; menu entry actions per preset; `W` saves the current window (design.md section 14d, AC140–AC149, section 20s) | done; checked by the user in KDE Plasma |
+| 27 | Quit with Shift+q: `Q` quits, `q` does nothing; `q  quit` below `with Shift` (design.md sections 14 and 14b, AC150–AC151, section 20t) | done; checked by the user |
 
 ## Handoff (2026-11-28)
 
@@ -257,14 +257,13 @@ test lists in design.md section 20 and its stage sections.
 
 ## Next
 
-- Stage 26 check in KDE Plasma (user): the menu entry opens Konsole with the default preset; right-click
-  shows one action per preset; Ctrl+scroll, a window resize, Shift + `w` and Enter save a preset that opens
-  with the same font size and size. A release (`v0.5.0`) when the user asks for it.
-- Steam Input test in SnowRunner with Steam Input on (user); README "Steam" section from its result.
+- Release `v0.5.0` (stages 26 and 27).
 
 ## Later
 
 - Tray icon, systemd user service.
+- Steam Input test in SnowRunner with Steam Input on (user), when the other features are done; until then
+  README "Games" tells users to turn Steam Input off.
 
 ## Resolved questions
 
@@ -314,6 +313,7 @@ test lists in design.md section 20 and its stage sections.
 | Q42 | Default preset when saving | `Default` row in the save window box, Tab flips it |
 | Q43 | Room for `w  save window` in the key table | its own row; minimum 80 × 20 and 48 × 20 |
 | Q44 | Quit key | Shift+q (`Q`); `q` does nothing; Ctrl+C still quits; the compact key line shows `Q quit` |
+| Q45 | Steam Input | README tells users to turn it off for the game; the test with Steam Input on waits until the other features are done |
 
 ## Needs hardware
 
