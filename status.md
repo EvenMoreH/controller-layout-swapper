@@ -29,13 +29,16 @@
 | 23 | Update key `U` in the TUI: prompt, close, `uv tool upgrade`, start again (design.md section 14c, AC117–AC124, section 20p) | done; release `v0.3.0`; `U` checked by the user |
 | 24 | Controls panel with a `with Shift` section, lower case letters; compact layout from 48 × 18 (design.md section 14b, AC125–AC130, section 20q) | done; checked by the user in the installed tool |
 | 25 | Swap editor in the TUI: `e` opens the swap list; new swap, label, delete with a prompt; `w` writes the list (design.md sections 10 and 14, AC131–AC139, section 20r) | done; checked by the user in the installed tool; release `v0.4.0` |
-| 26 | Window presets: `--open-window` starts Konsole with a preset font and size from `settings.toml`; menu entry actions per preset; `W` saves the current window (design.md section 14d, AC140–AC149, section 20s) | done; checked by the user in KDE Plasma |
-| 27 | Quit with Shift+q: `Q` quits, `q` does nothing; `q  quit` below `with Shift` (design.md sections 14 and 14b, AC150–AC151, section 20t) | done; checked by the user |
+| 26 | Window presets: `--open-window` starts Konsole with a preset font and size from `settings.toml`; menu entry actions per preset; `W` saves the current window (design.md section 14d, AC140–AC149, section 20s) | done; checked by the user in KDE Plasma; release `v0.5.0` |
+| 27 | Quit with Shift+q: `Q` quits, `q` does nothing; `q  quit` below `with Shift` (design.md sections 14 and 14b, AC150–AC151, section 20t) | done; checked by the user; release `v0.5.0` |
 
 ## Handoff (2026-11-28)
 
 State:
 
+- Release `v0.5.0` (commit `1533b1e`, stages 26 and 27): tag on both remotes, GitHub release
+  `https://github.com/EvenMoreH/controller-layout-swapper/releases/tag/v0.5.0`. `uv tool install` from GitHub
+  into a separate directory gives `controller-layout-swapper 0.5.0 (1533b1e)`.
 - Release `v0.4.0` (commit `423aa52`, stages 24 and 25): tag on both remotes, GitHub release
   `https://github.com/EvenMoreH/controller-layout-swapper/releases/tag/v0.4.0`. `uv tool install` from GitHub
   into a separate directory gives `controller-layout-swapper 0.4.0 (423aa52)`.
@@ -46,8 +49,6 @@ State:
   helper over HTTPS). `main` is pushed to both remotes.
 - `uv tool install git+https://github.com/EvenMoreH/controller-layout-swapper.git` into a separate directory
   installs `evdev-binary` without a build and gives a working command.
-- Stages 26 (window presets) and 27 (quit with Shift+q) are built on `main`, not released; the installed tool
-  is `0.4.0`.
 - `scripts/check.sh`: format, lint and strict type check clean; 1115 tests pass (unit, integration with a
   uinput test source pad, end to end in a pseudo-terminal read with `pyte`; one end to end test installs a copy
   with `uv tool install --offline` into a temporary directory and runs `U` with a fake `uv`; the window preset
@@ -257,7 +258,7 @@ test lists in design.md section 20 and its stage sections.
 
 ## Next
 
-- Release `v0.5.0` (stages 26 and 27).
+- Choose the next feature from "Later" (user).
 
 ## Later
 
