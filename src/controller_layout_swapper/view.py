@@ -99,6 +99,7 @@ EDITOR_KEYS = (
     ("n", "new"),
     ("r", "rename"),
     ("x", "delete"),
+    ("←→", "threshold"),
     ("Esc", "close"),
 )
 PICKER_KEYS = (("Enter", "choose"), ("Esc", "back"))
@@ -711,7 +712,11 @@ def _swap_editor(canvas: _Canvas, editor: SwapEditor) -> None:
     width = min(canvas.width - OVERLAY_MARGIN, EDITOR_WIDTH)
     inner = width - 4
     body = max(len(editor.entries), 1)
-    row, col = _box(canvas, (width, body + 4), "Swaps")
+    if _keys_cells(EDITOR_KEYS) <= inner:
+        key_lines: tuple[Sequence[tuple[str, str]], ...] = (EDITOR_KEYS,)
+    else:
+        key_lines = (EDITOR_KEYS[:3], EDITOR_KEYS[3:])
+    row, col = _box(canvas, (width, body + 3 + len(key_lines)), "Swaps")
     if not editor.entries:
         canvas.put(row, col, "(no swaps)", Style.DIM)
     for index, entry in enumerate(editor.entries):
@@ -719,7 +724,8 @@ def _swap_editor(canvas: _Canvas, editor: SwapEditor) -> None:
             canvas, row + index, col, inner, index, entry, selected=index == editor.selected
         )
     canvas.put(row + body, col - 2, "├" + "─" * (width - 2) + "┤", Style.BORDER)
-    _keys(canvas, row + body + 1, col, EDITOR_KEYS, inner)
+    for offset, pairs in enumerate(key_lines):
+        _keys(canvas, row + body + 1 + offset, col, pairs, inner)
 
 
 def _swap_editor_row(
@@ -742,8 +748,12 @@ def _swap_editor_row(
     toggle = ("■", Style.ON) if entry.enabled else ("□", Style.OFF)
     canvas.put(row, col + EDITOR_TOGGLE_COLUMN, toggle[0], style(toggle[1]))
     if width < EDITOR_FULL_CELLS:
-        label = _fit(entry.label, width - EDITOR_LABEL_COLUMN)
-        canvas.put(row, col + EDITOR_LABEL_COLUMN, label, style(Style.NORMAL))
+        room = width - EDITOR_LABEL_COLUMN
+        if entry.threshold is not None:
+            threshold = f"{entry.threshold}%"
+            room -= cell_width(threshold) + 1
+            canvas.put(row, col + width - cell_width(threshold), threshold, style(Style.DIM))
+        canvas.put(row, col + EDITOR_LABEL_COLUMN, _fit(entry.label, room), style(Style.NORMAL))
         return
     label = _fit(entry.label, EDITOR_LABEL_CELLS)
     canvas.put(row, col + EDITOR_LABEL_COLUMN, label, style(Style.NORMAL))

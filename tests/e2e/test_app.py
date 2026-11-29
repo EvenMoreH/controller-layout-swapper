@@ -27,6 +27,7 @@ from controller_layout_swapper.profile import (
     Profile,
     SpeedSettings,
     StickSpeed,
+    TriggerAsButton,
     TriggerButtonSwap,
     parse_profile,
 )
@@ -474,6 +475,54 @@ def test_the_swap_editor_adds_a_swap_that_the_pad_uses_and_w_writes_it(
         ]
         assert 'name = "E2E"   # kept comment\n' in saved
         assert "enabled = false\n\n" + ADDED_TABLE + "\n[speed]\n" in saved
+        terminal.type("Q")
+        assert process.wait(timeout=STARTUP_S) == 0
+
+
+RT_30 = 120  # 120 of 0 to 1023 is 30 of 0 to 255
+RT_10 = 40
+ENTRY_TABLE = '[[swaps]]\nlabel = "RT button"\nas_button = "rt"\nthreshold = 0.1\nenabled = true\n'
+
+
+def test_the_swap_editor_adds_rt_as_button_that_the_pad_uses_and_w_writes_it(
+    tmp_path: Path, source_pad: UInput
+) -> None:
+    profile = tmp_path / "profile.toml"
+    profile.write_text(PROFILE, encoding="utf-8")
+    source_path = os.fsdecode(source_pad.device.path)
+    with running_tool(tmp_path, source_path, profile) as (process, terminal, virtual_path, _):
+        screen = ScreenReader(terminal)
+        reader = InputDevice(virtual_path)
+        try:
+            terminal.type("e")
+            terminal.type("n")
+            terminal.type(DOWN * 12 + "\n")
+            terminal.type(DOWN * 12 + "\n")
+            lines = screen.wait_for(
+                lambda lines: "Swap added: RT button" in lines[23], time.monotonic() + STARTUP_S
+            )
+            assert [line[10:70] for line in lines[10:12]] == [
+                swap_row(" ", 1, "■", "Bumpers", "LB ↔ RB"),
+                swap_row("▶", 2, "■", "RT button", "RT as button, 10%"),
+            ]
+            source_pad.write(ecodes.EV_ABS, ecodes.ABS_RZ, RT_30)
+            source_pad.syn()
+            assert read_raw(reader, 2) == [(ecodes.EV_ABS, ecodes.ABS_RZ, 255), SYN]
+            source_pad.write(ecodes.EV_ABS, ecodes.ABS_RZ, RT_10)
+            source_pad.syn()
+            assert read_raw(reader, 2) == [(ecodes.EV_ABS, ecodes.ABS_RZ, 0), SYN]
+        finally:
+            reader.close()
+        terminal.type("\x1b")
+        terminal.type("w")
+        saved = wait_for_change(profile, PROFILE, time.monotonic() + STARTUP_S)
+        result = parse_profile(saved)
+        assert isinstance(result, Profile)
+        assert [(entry.label, entry.swap, entry.enabled) for entry in result.swaps] == [
+            ("Bumpers", ButtonSwap(Button.LB, Button.RB), True),
+            ("RT button", TriggerAsButton(Trigger.RT, 0.1), True),
+        ]
+        assert ENTRY_TABLE in saved
         terminal.type("Q")
         assert process.wait(timeout=STARTUP_S) == 0
 

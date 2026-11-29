@@ -179,13 +179,16 @@ pair of each swap.
 | `n` | new swap: choose the first control and press Enter, then the second control and Enter; Esc goes back one step |
 | `r` | rename the selected swap: edit the label, Enter renames it, Esc goes back |
 | `x`, Delete | delete the selected swap: `y` confirms, Esc goes back |
+| ← / → | threshold of the selected trigger-as-button entry − 0.05 / + 0.05 (see [Trigger as button](#trigger-as-button)) |
 | Esc, `e` | close the editor |
 
 - The second list shows the controls that make a pair with the first one (see the pairs in
-  [Profile file](#profile-file)) and are not already swapped with it.
+  [Profile file](#profile-file)) and are not already swapped with it. For LT and RT it ends with
+  `As button`, which adds a trigger-as-button entry, while that trigger has none.
 - A new swap is added at the end and switched on; swaps that share a control with it are switched off. Its
-  label is `<first> / <second>`, for example `LB / RT`, or `Sticks` for the stick swap; ` 2`, ` 3`, … is
-  added when the label is taken. A profile holds at most 9 swaps.
+  label is `<first> / <second>`, for example `LB / RT`, `Sticks` for the stick swap, or `RT button` for a
+  trigger-as-button entry; ` 2`, ` 3`, … is added when the label is taken. A profile holds at most 9 swaps,
+  trigger-as-button entries included.
 - A label has up to 40 characters, and two swaps cannot have the same label.
 - Changes apply at once, also in the game, and `● unsaved` shows until `w` writes the swaps into the profile
   file. `r` and loading another profile drop the changes; loading another profile asks first. The swaps kept
@@ -265,6 +268,12 @@ label = "LT / RB"
 pair = ["lt", "rb"]
 enabled = true
 
+[[swaps]]
+label = "RT button"
+as_button = "rt"          # lt or rt: the trigger acts as a button
+threshold = 0.1           # 0.05 to 0.95
+enabled = true
+
 [speed]
 enabled = true            # stick speed on start
 
@@ -296,8 +305,9 @@ Controls: `a`, `b`, `x`, `y`, `lb`, `rb`, `back`, `start`, `guide`, `l3`, `r3`, 
 | `left_stick` and `right_stick` | the sticks exchange axes and clicks (`l3` ↔ `r3`) |
 | a trigger and a button | the trigger acts as the button (by the `press` / `release` thresholds); the button acts as the trigger fully pressed |
 
-A profile holds at most 9 swaps. Only one enabled swap may use a given control; switching a swap on in the
-tool switches off the swaps that share a control with it. The L3 + R3 combination always reads the physical
+A swap has either `pair` or `as_button` (see [Trigger as button](#trigger-as-button)). A profile holds at
+most 9 swaps. Only one enabled swap may use a given control; switching a swap on in the tool switches off the
+swaps that share a control with it. The L3 + R3 combination always reads the physical
 buttons and is not sent to the game.
 
 ### Stick speed
@@ -327,6 +337,24 @@ Finding the game's dead zone while the game runs:
 
 The values belong to the game's sticks: with the `left_stick` / `right_stick` swap active, the physical left
 stick moves the game's right stick with the `right_stick` values. The direction of the stick is kept.
+
+### Trigger as button
+
+A trigger-as-button entry makes a game trigger act as a button: as soon as the trigger is pressed a little,
+the game receives it fully pressed. It is an entry of the swap list (`as_button = "lt"` or `"rt"`), switched
+on and off with `1` … `9` like a swap and applied only while the profile is on.
+
+- The game trigger is fully pressed from `threshold` of the trigger travel (default 0.1, 10 %) and released
+  below half of it; in between it stays as it is, so a trigger held near the threshold does not flicker.
+- In the swap editor: `n`, the trigger, `As button` adds the entry with `threshold = 0.1`; ← / → change the
+  threshold of the selected entry by 0.05, from 0.05 to 0.95. The editor shows the entry as
+  `RT as button, 10%`.
+- The entry acts on the game's trigger, whichever control drives it, so it combines with the swaps of that
+  trigger: with the `lt` / `rt` swap on, an `rt` entry makes the physical LT a button for the game's RT. A
+  button swapped with the trigger already gives full or nothing.
+- With the trigger booster on, the entry still gives only full or nothing; its threshold compares the trigger
+  value before the booster.
+- Only one enabled entry per trigger.
 
 ### Trigger booster
 

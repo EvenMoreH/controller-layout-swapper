@@ -16,6 +16,7 @@ from controller_layout_swapper.profile import (
     StickSpeed,
     StickSwap,
     TomlSyntaxError,
+    TriggerAsButton,
     TriggerButtonSwap,
     parse_profile,
 )
@@ -373,6 +374,61 @@ def test_with_swaps_appends_an_inline_table_after_the_other_inline_tables() -> N
         ("A/B", ButtonSwap(Button.A, Button.B), False),
         ("LB / RT", LB_RT, True),
     ]
+
+
+AS_BUTTON = """\
+name = "Race"
+enabled = true
+
+[[swaps]]
+label = "RT button"
+as_button = "rt"
+threshold = 0.1           # low
+enabled = true
+
+[[swaps]]
+label = "LT button"
+as_button = "lt"
+"""
+AS_BUTTON_BASE = ("RT button", "LT button")
+RT_ON = SwapState("RT button", TriggerAsButton(Trigger.RT, 0.1), enabled=True, origin=0)
+LT_OFF = SwapState("LT button", TriggerAsButton(Trigger.LT, 0.1), enabled=False, origin=1)
+
+
+def test_with_swaps_writes_the_threshold_of_a_kept_entry_and_keeps_its_comment() -> None:
+    swaps = (replace(RT_ON, swap=TriggerAsButton(Trigger.RT, 0.25)), LT_OFF)
+    assert swapped(AS_BUTTON, True, AS_BUTTON_BASE, swaps) == AS_BUTTON.replace(
+        "threshold = 0.1           # low", "threshold = 0.25           # low"
+    ).replace('as_button = "lt"\n', 'as_button = "lt"\nenabled = false\n')
+
+
+def test_with_swaps_adds_the_threshold_of_a_kept_entry_only_when_it_changed() -> None:
+    unchanged = swapped(AS_BUTTON, True, AS_BUTTON_BASE, (RT_ON, LT_OFF))
+    assert "threshold" not in unchanged.split('label = "LT button"')[1]
+    changed = (RT_ON, replace(LT_OFF, swap=TriggerAsButton(Trigger.LT, 0.5)))
+    profile = parsed(swapped(AS_BUTTON, True, AS_BUTTON_BASE, changed))
+    assert [entry.swap for entry in profile.swaps] == [
+        TriggerAsButton(Trigger.RT, 0.1),
+        TriggerAsButton(Trigger.LT, 0.5),
+    ]
+
+
+def test_with_swaps_appends_an_entry_as_a_table() -> None:
+    added = SwapState("RT button", TriggerAsButton(Trigger.RT, 0.1), enabled=True, origin=None)
+    result = swapped(TWO_SWAPS, True, TWO_BASE, (STICKS_ON, LT_RB_OFF, added))
+    assert result == (
+        TWO_SWAPS.replace('pair = ["lt", "rb"]\n', LT_RB_WRITTEN)
+        + '\n[[swaps]]\nlabel = "RT button"\nas_button = "rt"\nthreshold = 0.1\nenabled = true\n'
+    )
+
+
+def test_with_swaps_appends_an_entry_as_an_inline_table() -> None:
+    added = SwapState("LT button", TriggerAsButton(Trigger.LT, 0.35), enabled=False, origin=None)
+    result = swapped('name = "I"\nenabled = true\nswaps = []\n', True, (), (added,))
+    assert result == (
+        'name = "I"\nenabled = true\n'
+        'swaps = [{label = "LT button", as_button = "lt", threshold = 0.35, enabled = false}]\n'
+    )
 
 
 def test_with_swaps_writes_an_empty_array_when_every_table_is_deleted() -> None:

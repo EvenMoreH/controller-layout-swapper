@@ -156,6 +156,8 @@ BOOSTER = BoosterBox(DEFAULT_BOOSTER, Trigger.LT)
         (EDITOR, curses.KEY_DC, DeleteSelected()),
         (EDITOR, "\x1b", CloseOverlay()),
         (EDITOR, "e", CloseOverlay()),
+        (EDITOR, curses.KEY_LEFT, StepValue(up=False)),
+        (EDITOR, curses.KEY_RIGHT, StepValue(up=True)),
         (PICKER, curses.KEY_UP, MoveSelection(-1)),
         (PICKER, curses.KEY_DOWN, MoveSelection(1)),
         (PICKER, "\n", ChooseSelected()),
@@ -242,6 +244,8 @@ def test_key_action_maps_overlay_keys(overlay: Overlay, key: int | str, action: 
         (BOOSTER, "Q"),
         (BOOSTER, "\n"),
         (EDITOR, "t"),
+        (PICKER, curses.KEY_LEFT),
+        (PICKER, curses.KEY_RIGHT),
         (LIST, "T"),
     ],
 )

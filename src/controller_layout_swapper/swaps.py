@@ -6,10 +6,13 @@ from typing import assert_never
 
 from controller_layout_swapper.controls import Button, Stick, Trigger
 from controller_layout_swapper.profile import (
+    DEFAULT_THRESHOLD,
     ButtonSwap,
+    PairSwap,
     StickSwap,
     Swap,
     SwapControl,
+    TriggerAsButton,
     TriggerButtonSwap,
     TriggerSwap,
     make_swap,
@@ -54,6 +57,15 @@ class LabelTaken:
 type LabelError = LabelEmpty | LabelTaken
 
 
+@dataclass(frozen=True, slots=True)
+class AsButton:
+    """The ``As button`` partner of LT and RT: a trigger-as-button entry."""
+
+
+type Partner = SwapControl | AsButton
+AS_BUTTON_NAME = "As button"
+
+
 def control_name(control: SwapControl) -> str:
     """The name of ``control`` on the screen."""
     return _NAMES[control]
@@ -64,14 +76,14 @@ def percent(value: float) -> int:
     return round(value * 100)
 
 
-def pair_controls(swap: Swap) -> tuple[SwapControl, SwapControl]:
+def pair_controls(swap: PairSwap) -> tuple[SwapControl, SwapControl]:
     """The two controls of ``swap``, in the order of ``ALL_CONTROLS``."""
     pair = _controls_of(swap)
     first, second = sorted(pair, key=ALL_CONTROLS.index)
     return first, second
 
 
-def _controls_of(swap: Swap) -> tuple[SwapControl, SwapControl]:
+def _controls_of(swap: PairSwap) -> tuple[SwapControl, SwapControl]:
     match swap:
         case ButtonSwap(first=first, second=second):
             return first, second
@@ -85,14 +97,16 @@ def _controls_of(swap: Swap) -> tuple[SwapControl, SwapControl]:
             assert_never(swap)
 
 
-def pair_names(swap: Swap) -> tuple[str, str]:
+def pair_names(swap: PairSwap) -> tuple[str, str]:
     """The ``pair`` of ``swap`` in a profile file."""
     first, second = pair_controls(swap)
     return str(first), str(second)
 
 
 def pair_text(swap: Swap) -> str:
-    """``<first> ↔ <second>`` with the control names."""
+    """``<first> ↔ <second>`` with the control names; ``<trigger> as button, <p>%`` for an entry."""
+    if isinstance(swap, TriggerAsButton):
+        return f"{control_name(swap.trigger)} as button, {percent(swap.threshold)}%"
     first, second = pair_controls(swap)
     return f"{control_name(first)} ↔ {control_name(second)}"
 
@@ -102,20 +116,44 @@ def first_controls(swaps: Sequence[Swap]) -> tuple[SwapControl, ...]:
     return tuple(control for control in ALL_CONTROLS if partners(control, swaps))
 
 
-def partners(first: SwapControl, swaps: Sequence[Swap]) -> tuple[SwapControl, ...]:
-    """The controls that make a pair with ``first`` that is not yet in ``swaps``."""
+def partners(first: SwapControl, swaps: Sequence[Swap]) -> tuple[Partner, ...]:
+    """The controls that make a pair with ``first`` that is not yet in ``swaps``.
+
+    For a trigger without a trigger-as-button entry in ``swaps``, ``AsButton`` comes last.
+    """
     taken = {swap_controls(swap) for swap in swaps}
-    found: list[SwapControl] = []
+    found: list[Partner] = []
     for control in ALL_CONTROLS:
         swap = make_swap(first, control)
         if swap is not None and swap_controls(swap) not in taken:
             found.append(control)
+    as_button = new_swap(first, AsButton())
+    if as_button is not None and swap_controls(as_button) not in taken:
+        found.append(AsButton())
     return tuple(found)
 
 
+def partner_name(partner: Partner) -> str:
+    """The name of ``partner`` in the partner list."""
+    if isinstance(partner, AsButton):
+        return AS_BUTTON_NAME
+    return control_name(partner)
+
+
+def new_swap(first: SwapControl, partner: Partner) -> Swap | None:
+    """The swap of ``first`` with ``partner``; ``AsButton`` gives an entry with the default threshold."""
+    if not isinstance(partner, AsButton):
+        return make_swap(first, partner)
+    if isinstance(first, Trigger):
+        return TriggerAsButton(first, DEFAULT_THRESHOLD)
+    return None
+
+
 def auto_label(swap: Swap, taken: Collection[str]) -> str:
-    """``<first> / <second>``, or ``Sticks``; with `` 2``, `` 3`` … when the label is in ``taken``."""
-    if isinstance(swap, StickSwap):
+    """``<first> / <second>``, ``Sticks`` or ``<trigger> button``; `` 2``, `` 3`` … when in ``taken``."""
+    if isinstance(swap, TriggerAsButton):
+        base = f"{control_name(swap.trigger)} button"
+    elif isinstance(swap, StickSwap):
         base = STICKS_LABEL
     else:
         first, second = pair_controls(swap)

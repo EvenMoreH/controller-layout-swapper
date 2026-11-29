@@ -105,6 +105,8 @@ _EDITOR_ACTIONS: Mapping[int | str, KeyAction] = {
     "r": RenameSelected(),
     "x": DeleteSelected(),
     curses.KEY_DC: DeleteSelected(),
+    curses.KEY_LEFT: StepValue(up=False),
+    curses.KEY_RIGHT: StepValue(up=True),
     ESCAPE: CloseOverlay(),
     "e": CloseOverlay(),
 }

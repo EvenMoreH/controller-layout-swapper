@@ -436,7 +436,8 @@ changed value moves by the change in the value's length.
 The swaps are matched by position: the labels of the swaps in the file must be the labels of the swaps when
 the profile was loaded or last saved (`ProfileState.base`), in the same order. Otherwise nothing is written
 (`SwapsChanged`). A swap that comes from the file stays in its table with its comments: `label` changes when
-the swap was renamed, `enabled` is set, and `threshold` of a trigger-as-button entry is set. A deleted swap is
+the swap was renamed, `enabled` is set, and `threshold` of a trigger-as-button entry is set when it differs
+from the file (as `label`, so an unchanged entry without `threshold` keeps its default). A deleted swap is
 removed. An added swap is appended after the last
 swap: a `[[swaps]]` table after an empty line, ending with an empty line when the last swap table did, when
 the file has `[[swaps]]` tables; an inline table in
@@ -2028,13 +2029,13 @@ Engine.set_threshold(index: int, threshold: float) -> Step
 #   IndexError: no swap at index; ValueError: not a TriggerAsButton entry, or threshold outside 0.05 … 0.95
 #   not a state change: the game trigger is recomputed with the new levels
 
-# profile_edit.py: with_swaps sets threshold of a kept TriggerAsButton entry; an added one gets
-# label, as_button, threshold, enabled
+# profile_edit.py: with_swaps sets threshold of a kept TriggerAsButton entry when it changed; an added one
+# gets label, as_button, threshold, enabled
 
 # app.py
 # StepValue in the swap editor steps the threshold of the selected TriggerAsButton entry; nothing on others
 # _ChoosingPartner.options: tuple[Partner, ...]
-# SwapListEntry gains: threshold: int | None      # percent of a TriggerAsButton entry, None for a pair swap
+# SwapListEntry gains: threshold: int | None = None   # percent of a TriggerAsButton entry, None for a pair swap
 # messages: "<label>: threshold <p>%", with " (limit)" when the step does nothing; INFO
 
 # tui.py: in SwapEditor ← StepValue(False), → StepValue(True)

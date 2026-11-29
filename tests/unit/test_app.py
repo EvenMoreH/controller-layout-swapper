@@ -75,7 +75,9 @@ from controller_layout_swapper.profile import (
     SpeedSettings,
     StickSpeed,
     SwapEntry,
+    TriggerAsButton,
     TriggerButtonSwap,
+    TriggerSwap,
     TriggerThresholds,
 )
 from controller_layout_swapper.profile_edit import ProfileState, SwapState
@@ -1671,6 +1673,165 @@ class TestNewSwap:
         h.session.on_key(NewSwap(), 0)
         assert isinstance(overlay_of(h), SwapEditor)
         assert h.session.screen.message == "At most 9 swaps"
+
+
+RT_BUTTON = SwapEntry("RT button", TriggerAsButton(Trigger.RT, 0.1), enabled=True)
+
+
+def add_as_button(h: Harness, trigger: Trigger) -> None:
+    h.session.on_key(NewSwap(), 0)
+    first = overlay_of(h)
+    assert isinstance(first, ControlPicker)
+    h.session.on_key(MoveSelection(first.options.index(control_name(trigger))), 0)
+    h.session.on_key(ChooseSelected(), 0)
+    partner = overlay_of(h)
+    assert isinstance(partner, ControlPicker)
+    h.session.on_key(MoveSelection(partner.options.index("As button")), 0)
+    h.session.on_key(ChooseSelected(), 0)
+
+
+def with_entry(threshold: float) -> Harness:
+    """A connected session with Bumpers and an RT entry, the editor open on the entry."""
+    h = Harness(
+        make_profile(BUMPERS, replace(RT_BUTTON, swap=TriggerAsButton(Trigger.RT, threshold)))
+    )
+    h.session.on_tick(0)
+    h.session.on_key(OpenSwaps(), 0)
+    h.session.on_key(MoveSelection(1), 0)
+    return h
+
+
+def rt_output(h: Harness, value: int) -> tuple[object, ...]:
+    """The events written for physical RT at ``value``."""
+    before = len(h.sink.writes)
+    h.pad.pending.append((TriggerEvent(Trigger.RT, value),))
+    h.session.on_readable(10)
+    return tuple(event for write in h.sink.writes[before:] for event in write)
+
+
+class TestTriggerAsButtonEntry:
+    def test_as_button_ends_the_partner_list_of_a_trigger(self) -> None:
+        h = two_swaps()
+        h.session.on_key(NewSwap(), 0)
+        h.session.on_key(MoveSelection(ALL_CONTROLS.index(Trigger.RT)), 0)
+        h.session.on_key(ChooseSelected(), 0)
+        assert overlay_of(h) == ControlPicker(
+            "New swap: RT with", (*BUTTON_NAMES, "LT", "As button"), selected=0
+        )
+
+    def test_choosing_as_button_adds_the_entry_enabled_and_selected(self) -> None:
+        h = two_swaps()
+        add_as_button(h, Trigger.RT)
+        assert editor_of(h) == SwapEditor(
+            entries=(
+                SwapListEntry("Bumpers", "LB ↔ RB", enabled=True),
+                SwapListEntry("Face", "A ↔ B", enabled=False),
+                SwapListEntry("RT button", "RT as button, 10%", enabled=True, threshold=10),
+            ),
+            selected=2,
+        )
+        assert h.session.screen.message == "Swap added: RT button"
+        assert h.session.screen.swaps == (("Bumpers", True), ("Face", False), ("RT button", True))
+        assert rt_output(h, 30) == (TriggerEvent(Trigger.RT, 255),)
+
+    def test_the_partner_list_has_no_as_button_while_the_trigger_has_an_entry(self) -> None:
+        h = Harness(make_profile(RT_BUTTON))
+        h.session.on_key(OpenSwaps(), 0)
+        h.session.on_key(NewSwap(), 0)
+        h.session.on_key(MoveSelection(ALL_CONTROLS.index(Trigger.RT)), 0)
+        h.session.on_key(ChooseSelected(), 0)
+        partner = overlay_of(h)
+        assert isinstance(partner, ControlPicker)
+        assert partner.options == (*BUTTON_NAMES, "LT")
+        h.session.on_key(CloseOverlay(), 0)
+        h.session.on_key(MoveSelection(-1), 0)
+        h.session.on_key(ChooseSelected(), 0)
+        partner = overlay_of(h)
+        assert isinstance(partner, ControlPicker)
+        assert (partner.title, partner.options[-1]) == ("New swap: LT with", "As button")
+
+    def test_a_taken_label_gets_a_number(self) -> None:
+        h = Harness(make_profile(replace(RT_BUTTON, label="RT button", swap=TriggerSwap())))
+        h.session.on_key(OpenSwaps(), 0)
+        add_as_button(h, Trigger.RT)
+        assert editor_of(h).entries[-1].label == "RT button 2"
+
+    def test_the_delete_prompt_shows_the_entry(self) -> None:
+        h = Harness(make_profile(RT_BUTTON))
+        h.session.on_key(OpenSwaps(), 0)
+        h.session.on_key(DeleteSelected(), 0)
+        assert overlay_of(h) == SwapDeletePrompt("RT button", "RT as button, 10%")
+
+
+class TestThresholdSteps:
+    def test_steps_move_the_threshold_of_the_selected_entry_and_recompute_the_trigger(self) -> None:
+        h = with_entry(0.15)
+        h.pad.pending.append((TriggerEvent(Trigger.RT, 30),))
+        h.session.on_readable(10)
+        h.session.on_key(StepValue(up=False), 20)
+        assert editor_of(h).entries[1] == SwapListEntry(
+            "RT button", "RT as button, 10%", enabled=True, threshold=10
+        )
+        assert h.session.screen.message == "RT button: threshold 10%"
+        assert h.sink.writes[-1] == (TriggerEvent(Trigger.RT, 255),)
+        for _ in range(3):
+            h.session.on_key(StepValue(up=True), 30)
+        assert h.session.screen.message == "RT button: threshold 25%"
+        assert h.sink.writes[-1] == (TriggerEvent(Trigger.RT, 0),)
+        assert editor_of(h).selected == 1
+
+    @pytest.mark.parametrize(
+        ("threshold", "up", "message"),
+        [
+            (0.95, True, "RT button: threshold 95% (limit)"),
+            (0.05, False, "RT button: threshold 5% (limit)"),
+        ],
+    )
+    def test_a_step_outside_the_range_does_nothing(
+        self, threshold: float, up: bool, message: str
+    ) -> None:
+        h = with_entry(threshold)
+        h.session.on_key(StepValue(up=up), 0)
+        assert editor_of(h).entries[1].threshold == round(threshold * 100)
+        assert h.session.screen.message == message
+        assert unsaved_of(h) is False
+
+    def test_steps_keep_two_decimals_after_a_file_value(self) -> None:
+        h = with_entry(0.12)
+        h.session.on_key(StepValue(up=True), 0)
+        assert editor_of(h).entries[1].pair == "RT as button, 17%"
+        assert h.session.screen.message == "RT button: threshold 17%"
+
+    def test_steps_do_nothing_on_a_pair_swap(self) -> None:
+        h = with_entry(0.1)
+        h.session.on_key(MoveSelection(-1), 0)
+        message = h.session.screen.message
+        h.session.on_key(StepValue(up=True), 0)
+        h.session.on_key(StepValue(up=False), 0)
+        assert h.session.screen.message == message
+        assert unsaved_of(h) is False
+
+    def test_a_threshold_change_is_unsaved_until_it_is_back_and_w_writes_it(self) -> None:
+        h = with_entry(0.1)
+        h.session.on_key(StepValue(up=True), 0)
+        assert unsaved_of(h) is True
+        h.session.on_key(StepValue(up=False), 0)
+        assert unsaved_of(h) is False
+        h.session.on_key(StepValue(up=True), 0)
+        h.session.on_key(CloseOverlay(), 0)
+        h.session.on_key(SaveProfile(), 0)
+        entry = replace(RT_BUTTON, swap=TriggerAsButton(Trigger.RT, 0.15))
+        assert h.store.saves == [(PROFILE_PATH, state_of(True, [BUMPERS, entry], DEFAULT_SPEED))]
+        assert unsaved_of(h) is False
+
+    def test_a_state_change_keeps_the_new_threshold(self) -> None:
+        h = with_entry(0.1)
+        h.session.on_key(StepValue(up=True), 0)
+        h.session.on_key(CloseOverlay(), 0)
+        h.session.on_key(FlipMaster(), 0)
+        h.session.on_key(FlipMaster(), 0)
+        assert rt_output(h, 26) == ()
+        assert rt_output(h, 40) == (TriggerEvent(Trigger.RT, 255),)
 
 
 class TestRenameSwap:

@@ -16,10 +16,13 @@ from controller_layout_swapper.profile import (
     HOLD_MS_MAX,
     HOLD_MS_MIN,
     MAX_SWAPS,
+    THRESHOLD_MAX,
+    THRESHOLD_MIN,
     ActiveOverlap,
     DuplicateLabel,
     InvalidPair,
     MissingKey,
+    MixedSwap,
     OutOfRange,
     Profile,
     ProfileError,
@@ -156,6 +159,10 @@ _RANGES = {
         f"booster.{trigger}.full_at": f"must be {FULL_AT_MIN:g} to {FULL_AT_MAX:g}"
         for trigger in Trigger
     },
+    **{
+        f"swaps[{index}].threshold": f"must be {THRESHOLD_MIN:g} to {THRESHOLD_MAX:g}"
+        for index in range(MAX_SWAPS)
+    },
 }
 
 
@@ -188,6 +195,8 @@ def describe_profile_error(error: ProfileError) -> str:
                 f"{path}: shares a control with enabled swap {other};"
                 " only one of them can be enabled"
             )
+        case MixedSwap(path=path):
+            return f"{path}: a swap has either pair or as_button"
         case _:
             assert_never(error)
 

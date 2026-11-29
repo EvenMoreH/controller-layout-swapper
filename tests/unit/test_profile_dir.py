@@ -15,6 +15,7 @@ from controller_layout_swapper.profile import (
     Profile,
     SpeedSettings,
     StickSpeed,
+    TriggerAsButton,
     TriggerButtonSwap,
     parse_profile,
 )
@@ -541,6 +542,31 @@ class TestFileProfileStore:
         assert (
             store.save(path, self.EDITED_STATE) == f"{path}: swaps differ from the loaded profile"
         )
+
+    def test_save_writes_an_added_entry_and_a_changed_threshold(self, tmp_path: Path) -> None:
+        store, directory = self.store(tmp_path)
+        source = (
+            'name = "Race"\nenabled = true\n\n'
+            '[[swaps]]\nlabel = "LT button"\nas_button = "lt"\nthreshold = 0.1\n'
+        )
+        path = write(directory.profiles / "race.toml", source)
+        state = ProfileState(
+            on_load=True,
+            base=("LT button",),
+            swaps=(
+                SwapState("LT button", TriggerAsButton(Trigger.LT, 0.3), enabled=False, origin=0),
+                SwapState("RT button", TriggerAsButton(Trigger.RT, 0.1), enabled=True, origin=None),
+            ),
+            speed=DEFAULT_SPEED,
+            booster=DEFAULT_BOOSTER,
+        )
+        assert store.save(path, state) is None
+        loaded = store.load(path)
+        assert isinstance(loaded, Profile)
+        assert [(entry.label, entry.swap, entry.enabled) for entry in loaded.swaps] == [
+            ("LT button", TriggerAsButton(Trigger.LT, 0.3), False),
+            ("RT button", TriggerAsButton(Trigger.RT, 0.1), True),
+        ]
 
     def test_create_copies_an_edited_swap_list(self, tmp_path: Path) -> None:
         store, directory = self.store(tmp_path)

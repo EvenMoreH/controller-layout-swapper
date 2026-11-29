@@ -13,6 +13,7 @@ from controller_layout_swapper.profile import (
     ProfileError,
     SpeedSettings,
     Swap,
+    TriggerAsButton,
     parse_profile,
 )
 from controller_layout_swapper.swaps import pair_names
@@ -119,6 +120,8 @@ def with_swaps(
         if entry["label"] != swap.label:
             entry["label"] = swap.label
         entry["enabled"] = swap.enabled
+        if isinstance(swap.swap, TriggerAsButton) and swap.swap != current.swaps[index].swap:
+            entry["threshold"] = swap.swap.threshold
     for swap in swaps:
         if swap.origin is None:
             _append(entries, swap, ends_with_empty_line)
@@ -144,19 +147,34 @@ def _ends_with_empty_line(entries: AoT) -> bool:
 
 def _append(entries: AoT | Array, swap: SwapState, ends_with_empty_line: bool) -> None:
     """Append ``swap`` to ``entries``: a ``[[swaps]]`` table, or an inline table in an array."""
-    first, second = pair_names(swap.swap)
+    items = _swap_items(swap)
     if isinstance(entries, Array):
         inline = tomlkit.inline_table()
-        inline.update({"label": swap.label, "pair": [first, second], "enabled": swap.enabled})
+        inline.update(items)
         entries.append(inline)
         return
     if entries.body and not _ends_with_empty_line(entries):
         entries.body[-1].add(tomlkit.nl())
     table = tomlkit.table()
-    table.update({"label": swap.label, "pair": [first, second], "enabled": swap.enabled})
+    table.update(items)
     if ends_with_empty_line:
         table.add(tomlkit.nl())
     entries.append(table)
+
+
+def _swap_items(swap: SwapState) -> dict[str, object]:
+    """The keys of an added swap in the profile file, in file order."""
+    match swap.swap:
+        case TriggerAsButton(trigger=trigger, threshold=threshold):
+            return {
+                "label": swap.label,
+                "as_button": str(trigger),
+                "threshold": threshold,
+                "enabled": swap.enabled,
+            }
+        case pair:
+            first, second = pair_names(pair)
+            return {"label": swap.label, "pair": [first, second], "enabled": swap.enabled}
 
 
 def with_speed(text: str, speed: SpeedSettings) -> str | ProfileError:

@@ -23,11 +23,12 @@ from controller_layout_swapper.profile import (
     Swap,
     SwapControl,
     SwapEntry,
+    TriggerAsButton,
     full_at,
-    make_swap,
     stick_speed,
     valid_full_at,
     valid_stick_speed,
+    valid_threshold,
 )
 from controller_layout_swapper.profile_dir import (
     BrokenProfileFile,
@@ -41,11 +42,14 @@ from controller_layout_swapper.swaps import (
     LABEL_LIMIT,
     LabelEmpty,
     LabelTaken,
+    Partner,
     auto_label,
     check_label,
     control_name,
     first_controls,
+    new_swap,
     pair_text,
+    partner_name,
     partners,
     percent,
 )
@@ -63,6 +67,7 @@ RECONNECT_MS = 1000
 SPEED_STEP = 0.05
 DEADZONE_STEP = 0.05
 FULL_AT_STEP = 0.05
+THRESHOLD_STEP = 0.05
 NOT_UV_TOOL = "Update works only for an installation made with uv tool install"
 NOT_A_PRESET_WINDOW = "Open the tool from the menu to save its window"
 
@@ -486,8 +491,10 @@ class SwapListEntry:
 
     label: str
     pair: str
-    """The pair as ``<first> ↔ <second>``."""
+    """The pair as ``<first> ↔ <second>``, or ``<trigger> as button, <p>%``."""
     enabled: bool
+    threshold: int | None = None
+    """The threshold percentage of a trigger-as-button entry; ``None`` for a pair swap."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -638,7 +645,7 @@ class _ChoosingFirst:
 class _ChoosingPartner:
     choosing: _ChoosingFirst
     first: SwapControl
-    options: tuple[SwapControl, ...]
+    options: tuple[Partner, ...]
     selected: int
 
 
@@ -930,6 +937,8 @@ class Session:
                 self._mode = _Boosting(triggers[index])
             case _Boosting(selected=selected), StepValue(up=up):
                 self._step_full_at(selected, up=up)
+            case _Editing(selected=selected), StepValue(up=up):
+                self._step_threshold(selected, up=up)
             case _Editing(), MoveSelection(step=step):
                 self._mode = _Editing(_moved(mode.selected, step, len(self._listed)))
             case _Editing(), NewSwap():
@@ -1231,9 +1240,27 @@ class Session:
 
     def _swap_entries(self) -> tuple[SwapListEntry, ...]:
         return tuple(
-            SwapListEntry(listed.label, pair_text(listed.swap), enabled)
+            SwapListEntry(listed.label, pair_text(listed.swap), enabled, _threshold_percent(listed))
             for listed, enabled in zip(self._listed, self._engine.state.swaps, strict=True)
         )
+
+    def _step_threshold(self, index: int, *, up: bool) -> None:
+        """Step the threshold of the trigger-as-button entry at ``index``; nothing on a pair swap."""
+        if index >= len(self._listed):
+            return
+        listed = self._listed[index]
+        if not isinstance(listed.swap, TriggerAsButton):
+            return
+        current = listed.swap.threshold
+        value = round(current + (THRESHOLD_STEP if up else -THRESHOLD_STEP), 2)
+        if not valid_threshold(value):
+            self._say(f"{listed.label}: threshold {percent(current)}% (limit)", Tone.INFO)
+            return
+        self._apply(self._engine.set_threshold(index, value))
+        changed = list(self._listed)
+        changed[index] = replace(listed, swap=replace(listed.swap, threshold=value))
+        self._listed = tuple(changed)
+        self._say(f"{listed.label}: threshold {percent(value)}%", Tone.INFO)
 
     def _set_list(self, listed: tuple[_ListedSwap, ...], toggles: tuple[bool, ...]) -> None:
         """Make ``listed`` the swap list with ``toggles``; the engine gets it as a state change."""
@@ -1247,8 +1274,8 @@ class Session:
         )
         self._apply(self._engine.set_profile(profile))
 
-    def _add_swap(self, first: SwapControl, second: SwapControl) -> None:
-        swap = make_swap(first, second)
+    def _add_swap(self, first: SwapControl, partner: Partner) -> None:
+        swap = new_swap(first, partner)
         if swap is None:
             return
         label = auto_label(swap, {listed.label for listed in self._listed})
@@ -1429,13 +1456,17 @@ def _selected(picking: _Picking) -> ProfileEntry | None:
     return picking.entries[picking.selected]
 
 
+def _threshold_percent(listed: _ListedSwap) -> int | None:
+    return percent(listed.swap.threshold) if isinstance(listed.swap, TriggerAsButton) else None
+
+
 def _moved(selected: int, step: int, count: int) -> int:
     """``selected`` moved by ``step`` inside a list of ``count`` entries."""
     return min(max(selected + step, 0), max(count - 1, 0))
 
 
-def _names(controls: tuple[SwapControl, ...]) -> tuple[str, ...]:
-    return tuple(control_name(control) for control in controls)
+def _names(options: tuple[Partner, ...]) -> tuple[str, ...]:
+    return tuple(partner_name(option) for option in options)
 
 
 def _listed_swaps(profile: Profile) -> tuple[_ListedSwap, ...]:

@@ -18,6 +18,7 @@ from controller_layout_swapper.profile import (
     StickSwap,
     Swap,
     SwapEntry,
+    TriggerAsButton,
     TriggerButtonSwap,
     TriggerSwap,
     TriggerThresholds,
@@ -588,3 +589,110 @@ class TestSetProfile:
             )
         )
         assert engine.state == EngineState(master=False, swaps=(True, False))
+
+
+RT_BUTTON = TriggerAsButton(Trigger.RT, 0.1)
+
+
+def rt(value: int) -> TriggerEvent:
+    return TriggerEvent(Trigger.RT, value)
+
+
+def lt(value: int) -> TriggerEvent:
+    return TriggerEvent(Trigger.LT, value)
+
+
+class TestTriggerAsButton:
+    def test_full_from_the_threshold_zero_below_half_of_it_and_kept_between(self) -> None:
+        engine = make_engine(entry(RT_BUTTON))
+        assert outputs(engine, rt(25)) == ()
+        assert outputs(engine, rt(26)) == (rt(255),)
+        assert outputs(engine, rt(200), rt(20), rt(13)) == ()
+        assert outputs(engine, rt(12)) == (rt(0),)
+        assert outputs(engine, rt(20)) == ()
+        assert outputs(engine, lt(20)) == (lt(20),)
+
+    def test_with_the_trigger_swap_the_physical_lt_is_the_button_of_the_game_rt(self) -> None:
+        engine = make_engine(entry(TriggerSwap()), entry(RT_BUTTON))
+        assert outputs(engine, lt(30)) == (rt(255),)
+        assert outputs(engine, rt(30)) == (lt(30),)
+        assert outputs(engine, lt(5)) == (rt(0),)
+
+    def test_a_button_drives_the_game_trigger_and_the_trigger_drives_the_button_by_its_levels(
+        self,
+    ) -> None:
+        engine = make_engine(entry(TriggerButtonSwap(Trigger.RT, Button.RB)), entry(RT_BUTTON))
+        assert outputs(engine, press(Button.RB)) == (rt(255),)
+        assert outputs(engine, release(Button.RB)) == (rt(0),)
+        assert outputs(engine, rt(30)) == ()
+        assert outputs(engine, rt(128)) == (press(Button.RB),)
+        assert outputs(engine, rt(110)) == ()
+        assert outputs(engine, rt(90)) == (release(Button.RB),)
+
+    def test_with_the_master_switch_off_the_trigger_stays_analog(self) -> None:
+        engine = make_engine(entry(RT_BUTTON), master=False)
+        assert outputs(engine, rt(30), rt(5)) == (rt(30), rt(5))
+
+    def test_turning_the_entry_on_releases_and_mutes_a_held_trigger_until_rest(self) -> None:
+        engine = make_engine(entry(RT_BUTTON, enabled=False))
+        assert outputs(engine, rt(30)) == (rt(30),)
+        assert engine.set_swap(0, True) == Step(outputs=(rt(0),), master_changed=None)
+        assert outputs(engine, rt(40)) == ()
+        assert outputs(engine, rt(10)) == ()
+        assert outputs(engine, rt(30)) == (rt(255),)
+
+    def test_with_the_booster_the_levels_compare_the_value_before_it(self) -> None:
+        engine = Engine(booster_profile(entry(TriggerAsButton(Trigger.RT, 0.2)), rt=0.5))
+        assert outputs(engine, rt(40)) == ()
+        assert outputs(engine, rt(60)) == (rt(255),)
+        assert outputs(engine, rt(30)) == ()
+        assert outputs(engine, rt(20)) == (rt(0),)
+
+    def test_entries_of_both_triggers_act_together(self) -> None:
+        engine = make_engine(entry(RT_BUTTON), entry(TriggerAsButton(Trigger.LT, 0.5)))
+        assert outputs(engine, rt(30), lt(30)) == (rt(255),)
+        assert outputs(engine, lt(128)) == (lt(255),)
+
+
+class TestSetThreshold:
+    def test_recomputes_the_held_trigger_without_a_release_or_muting(self) -> None:
+        engine = make_engine(
+            entry(ButtonSwap(Button.A, Button.B)), entry(TriggerAsButton(Trigger.RT, 0.5))
+        )
+        assert outputs(engine, press(Button.A), rt(30)) == (press(Button.B),)
+        assert engine.set_threshold(1, 0.1) == Step(outputs=(rt(255),), master_changed=None)
+        assert engine.set_threshold(1, 0.3) == Step(outputs=(rt(0),), master_changed=None)
+        assert outputs(engine, release(Button.A)) == (release(Button.B),)
+        assert outputs(engine, rt(80)) == (rt(255),)
+
+    def test_the_new_threshold_stays_after_a_state_change(self) -> None:
+        engine = make_engine(entry(RT_BUTTON))
+        engine.set_threshold(0, 0.3)
+        engine.set_master(False)
+        engine.set_master(True)
+        assert outputs(engine, rt(50)) == ()
+        assert outputs(engine, rt(80)) == (rt(255),)
+
+    def test_a_disabled_entry_only_stores_the_threshold(self) -> None:
+        engine = make_engine(entry(RT_BUTTON, enabled=False))
+        assert outputs(engine, rt(30)) == (rt(30),)
+        assert engine.set_threshold(0, 0.5) == Step(outputs=(), master_changed=None)
+        engine.set_swap(0, True)
+        assert outputs(engine, rt(0), rt(100)) == ()
+        assert outputs(engine, rt(128)) == (rt(255),)
+
+    def test_raises_for_a_missing_index(self) -> None:
+        engine = make_engine(entry(RT_BUTTON))
+        with pytest.raises(IndexError, match="no swap at index 1"):
+            engine.set_threshold(1, 0.2)
+
+    def test_raises_for_a_pair_swap(self) -> None:
+        engine = make_engine(entry(TriggerSwap()))
+        with pytest.raises(ValueError, match="swap 0 is not a trigger-as-button entry"):
+            engine.set_threshold(0, 0.2)
+
+    @pytest.mark.parametrize("threshold", [0.04, 0.96, 0.0])
+    def test_raises_for_a_threshold_out_of_range(self, threshold: float) -> None:
+        engine = make_engine(entry(RT_BUTTON))
+        with pytest.raises(ValueError, match="invalid threshold"):
+            engine.set_threshold(0, threshold)

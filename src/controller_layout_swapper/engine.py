@@ -30,6 +30,7 @@ from controller_layout_swapper.profile import (
     StickSpeed,
     StickSwap,
     Swap,
+    TriggerAsButton,
     TriggerButtonSwap,
     TriggerSwap,
     full_at,
@@ -37,6 +38,7 @@ from controller_layout_swapper.profile import (
     swap_controls,
     valid_full_at,
     valid_stick_speed,
+    valid_threshold,
     with_full_at,
     with_stick_speed,
 )
@@ -99,11 +101,14 @@ class _Routes:
     sticks: dict[StickAxis, StickAxis]
     trigger_sources: dict[Trigger, Digital]
     """The physical control that drives each game trigger."""
+    as_button: dict[Trigger, float]
+    """The threshold of each game trigger that acts as a button."""
 
 
 def _build_routes(swaps: Iterable[Swap]) -> _Routes:
     digital: dict[Digital, Digital] = {control: control for control in [*Button, *Trigger]}
     sticks: dict[StickAxis, StickAxis] = {axis: axis for axis in StickAxis}
+    as_button: dict[Trigger, float] = {}
     for swap in swaps:
         match swap:
             case ButtonSwap(first=first, second=second):
@@ -116,10 +121,22 @@ def _build_routes(swaps: Iterable[Swap]) -> _Routes:
                 digital[Button.L3], digital[Button.R3] = Button.R3, Button.L3
                 sticks[StickAxis.LX], sticks[StickAxis.RX] = StickAxis.RX, StickAxis.LX
                 sticks[StickAxis.LY], sticks[StickAxis.RY] = StickAxis.RY, StickAxis.LY
+            case TriggerAsButton(trigger=trigger, threshold=threshold):
+                as_button[trigger] = threshold
             case _:
                 assert_never(swap)
     sources = {target: source for source, target in digital.items() if isinstance(target, Trigger)}
-    return _Routes(digital=digital, sticks=sticks, trigger_sources=sources)
+    return _Routes(digital=digital, sticks=sticks, trigger_sources=sources, as_button=as_button)
+
+
+def _button_level(value: int, threshold: float, current: int) -> int:
+    """A game trigger as a button: full from ``threshold`` of the travel, 0 below half of it, else ``current``."""
+    level = threshold * TRIGGER_FULL
+    if value >= level:
+        return TRIGGER_FULL
+    if value < level / 2:
+        return 0
+    return current
 
 
 class Engine:
@@ -255,6 +272,31 @@ class Engine:
         self._booster = with_full_at(self._booster, trigger, value)
         return Step(outputs=self._recompute_triggers(), master_changed=None)
 
+    def set_threshold(self, index: int, threshold: float) -> Step:
+        """Set the threshold of the trigger-as-button entry at ``index`` and recompute both game triggers.
+
+        Not a state change. Raises ``IndexError`` when ``index`` is outside the profile's swaps and
+        ``ValueError`` for a pair swap or a threshold outside 0.05 to 0.95.
+        """
+        if not 0 <= index < len(self._profile.swaps):
+            msg = f"no swap at index {index}"
+            raise IndexError(msg)
+        swap_entry = self._profile.swaps[index]
+        match swap_entry.swap:
+            case TriggerAsButton() as as_button:
+                changed = replace(as_button, threshold=threshold)
+            case _:
+                msg = f"swap {index} is not a trigger-as-button entry"
+                raise ValueError(msg)
+        if not valid_threshold(threshold):
+            msg = f"invalid threshold: {threshold}"
+            raise ValueError(msg)
+        swaps = list(self._profile.swaps)
+        swaps[index] = replace(swap_entry, swap=changed)
+        self._profile = replace(self._profile, swaps=tuple(swaps))
+        self._routes = self._active_routes()
+        return Step(outputs=self._recompute_triggers(), master_changed=None)
+
     def set_profile(self, profile: Profile) -> Step:
         """Replace the profile, keeping the master switch. This is a state change."""
         out = self._rest_outputs()
@@ -388,7 +430,10 @@ class Engine:
         self._emit_stick(out_y, y, out)
 
     def _drive_trigger(self, trigger: Trigger, value: int, out: list[PadEvent]) -> None:
-        """Emit game trigger ``trigger`` for the value routed to it, through the booster."""
+        """Emit game trigger ``trigger`` for the value routed to it, as a button or through the booster."""
+        threshold = self._routes.as_button.get(trigger)
+        if threshold is not None:
+            value = _button_level(value, threshold, self._triggers_out[trigger])
         if self._booster.enabled:
             value = boost(value, full_at(self._booster, trigger))
         self._emit_trigger(trigger, value, out)

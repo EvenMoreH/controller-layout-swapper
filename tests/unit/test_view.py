@@ -853,7 +853,13 @@ EDITED = (
     SwapListEntry("LT / RB", "LT ↔ RB", enabled=True),
     SwapListEntry("A very long label for the third swap", "LB ↔ RT", enabled=False),
 )
-EDITOR_KEYS = "n new  r rename  x delete  Esc close"
+EDITOR_KEYS = "n new  r rename  x delete  ←→ threshold  Esc close"
+EDITOR_KEYS_ROWS = ("n new  r rename  x delete", "←→ threshold  Esc close")
+WITH_ENTRY = (
+    SwapListEntry("Bumpers", "LB ↔ RB", enabled=True),
+    SwapListEntry("RT button", "RT as button, 10%", enabled=True, threshold=10),
+    SwapListEntry("A long label for the LT button", "LT as button, 95%", False, threshold=95),
+)
 CONTROL_NAMES = (
     "A",
     "B",
@@ -903,16 +909,18 @@ class TestSwapEditor:
         assert {style_at(rows, 10, column) for column in range(11, 69)} == {Style.SELECTED}
         assert style_of(rows, 13, "n") is Style.KEY
         assert style_of(rows, 13, " new") is Style.NORMAL
+        assert style_of(rows, 13, "←→") is Style.KEY
+        assert style_of(rows, 13, " threshold") is Style.NORMAL
 
     def test_a_narrow_box_has_no_pair_column(self) -> None:
         lines = texts(render(replace(MAIN, overlay=SwapEditor(EDITED, selected=0)), CW, CH))
-        assert [line[4:44] for line in lines[7:14]] == [
+        assert [line[4:44] for line in lines[7:15]] == [
             top("Swaps", 40),
             boxed("▶ 1 ■ Sticks", 36),
             boxed("  2 ■ LT / RB", 36),
             boxed("  3 □ A very long label for the thi…", 36),
             "├" + "─" * 38 + "┤",
-            boxed(EDITOR_KEYS, 36),
+            *[boxed(row, 36) for row in EDITOR_KEYS_ROWS],
             bottom(40),
         ]
 
@@ -920,6 +928,37 @@ class TestSwapEditor:
     def test_the_pair_column_shows_from_56_content_cells(self, width: int, shown: bool) -> None:
         lines = texts(render(replace(MAIN, overlay=SwapEditor(EDITED, selected=0)), width, H))
         assert ("Left stick ↔ Right stick" in lines[9]) is shown
+
+    @pytest.mark.parametrize(("width", "rows"), [(62, (EDITOR_KEYS,)), (61, EDITOR_KEYS_ROWS)])
+    def test_the_keys_take_two_rows_below_50_content_cells(
+        self, width: int, rows: tuple[str, ...]
+    ) -> None:
+        lines = texts(render(replace(MAIN, overlay=SwapEditor(EDITED, selected=0)), width, H))
+        inner = min(width - 8, 60) - 4
+        left_edge = (width - inner - 4) // 2
+        keys_row = (H - 3 - len(EDITED) - len(rows)) // 2 + 1 + len(EDITED) + 1
+        assert [
+            line[left_edge : left_edge + inner + 4]
+            for line in lines[keys_row : keys_row + len(rows) + 1]
+        ] == [*[boxed(row, inner) for row in rows], bottom(inner + 4)]
+
+    def test_entry_rows_in_the_wide_layout(self) -> None:
+        rows = render(replace(MAIN, overlay=SwapEditor(WITH_ENTRY, selected=1)), W, H)
+        assert [line[10:70] for line in texts(rows)[9:12]] == [
+            swap_row(" ", 1, "■", "Bumpers", "LB ↔ RB"),
+            swap_row("▶", 2, "■", "RT button", "RT as button, 10%"),
+            swap_row(" ", 3, "□", "A long label for the LT…", "LT as button, 95%"),
+        ]
+
+    def test_entry_rows_end_with_the_threshold_in_a_narrow_box(self) -> None:
+        rows = render(replace(MAIN, overlay=SwapEditor(WITH_ENTRY, selected=0)), CW, CH)
+        assert [line[4:44] for line in texts(rows)[8:11]] == [
+            boxed("▶ 1 ■ Bumpers", 36),
+            boxed("  2 ■ RT button".ljust(33) + "10%", 36),
+            boxed("  3 □ A long label for the LT b… 95%", 36),
+        ]
+        assert style_of(rows, 9, "10%") is Style.DIM
+        assert style_of(rows, 9, "RT button") is Style.NORMAL
 
     def test_an_empty_list(self) -> None:
         rows = render(replace(MAIN, overlay=SwapEditor((), selected=0)), W, H)

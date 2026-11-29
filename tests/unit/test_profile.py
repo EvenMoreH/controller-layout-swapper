@@ -7,12 +7,15 @@ from controller_layout_swapper.profile import (
     DEFAULT_BOOSTER,
     DEFAULT_PROFILE_TEXT,
     DEFAULT_SPEED,
+    DEFAULT_THRESHOLD,
     ActiveOverlap,
     BoosterSettings,
+    ButtonMode,
     ButtonSwap,
     DuplicateLabel,
     InvalidPair,
     MissingKey,
+    MixedSwap,
     OutOfRange,
     Profile,
     ProfileError,
@@ -22,6 +25,7 @@ from controller_layout_swapper.profile import (
     StickSwap,
     SwapEntry,
     TomlSyntaxError,
+    TriggerAsButton,
     TriggerButtonSwap,
     TriggerSwap,
     TriggerThresholds,
@@ -31,8 +35,10 @@ from controller_layout_swapper.profile import (
     full_at,
     parse_profile,
     stick_speed,
+    swap_controls,
     valid_full_at,
     valid_stick_speed,
+    valid_threshold,
     with_full_at,
     with_stick_speed,
 )
@@ -271,6 +277,61 @@ ERROR_CASES: list[tuple[str, str, ProfileError]] = [
         ),
         ActiveOverlap("swaps[2]", other="swaps[0]"),
     ),
+    (
+        "pair and as_button",
+        swap_text('label = "s"\npair = ["a", "b"]\nas_button = "rt"'),
+        MixedSwap("swaps[0]"),
+    ),
+    (
+        "threshold with pair",
+        swap_text('label = "s"\npair = ["a", "b"]\nthreshold = 0.2'),
+        UnknownKey("swaps[0].threshold"),
+    ),
+    (
+        "as_button a button",
+        swap_text('label = "s"\nas_button = "rb"'),
+        WrongType("swaps[0].as_button", '"lt" or "rt"'),
+    ),
+    (
+        "as_button not string",
+        swap_text('label = "s"\nas_button = 1'),
+        WrongType("swaps[0].as_button", '"lt" or "rt"'),
+    ),
+    (
+        "threshold not number",
+        swap_text('label = "s"\nas_button = "rt"\nthreshold = "low"'),
+        WrongType("swaps[0].threshold", "number"),
+    ),
+    (
+        "threshold zero",
+        swap_text('label = "s"\nas_button = "rt"\nthreshold = 0.0'),
+        OutOfRange("swaps[0].threshold"),
+    ),
+    (
+        "threshold one",
+        swap_text(
+            'label = "s"\npair = ["a", "b"]', 'label = "t"\nas_button = "lt"\nthreshold = 1.0'
+        ),
+        OutOfRange("swaps[1].threshold"),
+    ),
+    (
+        "threshold below the minimum",
+        swap_text('label = "s"\nas_button = "rt"\nthreshold = 0.04'),
+        OutOfRange("swaps[0].threshold"),
+    ),
+    (
+        "unknown key in an as_button swap",
+        swap_text('label = "s"\nas_button = "rt"\nfull_at = 0.5'),
+        UnknownKey("swaps[0].full_at"),
+    ),
+    (
+        "two enabled entries of one trigger",
+        swap_text(
+            'label = "s1"\nas_button = "rt"\nenabled = true',
+            'label = "s2"\nas_button = "rt"\nthreshold = 0.5\nenabled = true',
+        ),
+        ActiveOverlap("swaps[1]", other="swaps[0]"),
+    ),
 ]
 
 
@@ -292,6 +353,60 @@ def test_reports_the_error_and_its_key_path(text: str, expected: ProfileError) -
 
 
 BASE = 'name = "P"\nswaps = []\n'
+
+
+class TestTriggerAsButton:
+    def test_reads_entries_for_lt_and_rt_with_the_default_threshold(self) -> None:
+        text = swap_text(
+            'label = "RT button"\nas_button = "rt"\nthreshold = 0.25\nenabled = true',
+            'label = "LT button"\nas_button = "lt"',
+        )
+        profile = parse_profile(text)
+        assert isinstance(profile, Profile)
+        assert profile.swaps == (
+            SwapEntry("RT button", TriggerAsButton(Trigger.RT, 0.25), enabled=True),
+            SwapEntry("LT button", TriggerAsButton(Trigger.LT, DEFAULT_THRESHOLD), enabled=False),
+        )
+        assert DEFAULT_THRESHOLD == 0.1
+
+    @pytest.mark.parametrize("threshold", [0.05, 0.95])
+    def test_accepts_the_range_limits(self, threshold: float) -> None:
+        profile = parse_profile(
+            swap_text(f'label = "s"\nas_button = "rt"\nthreshold = {threshold}')
+        )
+        assert isinstance(profile, Profile)
+        assert profile.swaps[0].swap == TriggerAsButton(Trigger.RT, threshold)
+
+    def test_reads_an_inline_table(self) -> None:
+        profile = parse_profile('name = "P"\nswaps = [{ label = "s", as_button = "lt" }]')
+        assert isinstance(profile, Profile)
+        assert profile.swaps[0].swap == TriggerAsButton(Trigger.LT, 0.1)
+
+    @pytest.mark.parametrize("pair", ['["lt", "rt"]', '["lb", "rt"]', '["rt", "rb"]'])
+    def test_an_enabled_entry_combines_with_an_enabled_pair_of_its_trigger(self, pair: str) -> None:
+        text = swap_text(
+            'label = "s1"\nas_button = "rt"\nenabled = true',
+            f'label = "s2"\npair = {pair}\nenabled = true',
+        )
+        assert isinstance(parse_profile(text), Profile)
+
+    def test_enabled_entries_of_both_triggers_parse(self) -> None:
+        text = swap_text(
+            'label = "s1"\nas_button = "rt"\nenabled = true',
+            'label = "s2"\nas_button = "lt"\nenabled = true',
+        )
+        assert isinstance(parse_profile(text), Profile)
+
+    def test_an_entry_covers_only_the_button_mode_of_its_trigger(self) -> None:
+        assert swap_controls(TriggerAsButton(Trigger.RT, 0.1)) == {ButtonMode(Trigger.RT)}
+        assert swap_controls(TriggerAsButton(Trigger.LT, 0.5)) == {ButtonMode(Trigger.LT)}
+
+
+@pytest.mark.parametrize(
+    ("value", "valid"), [(0.05, True), (0.95, True), (0.5, True), (0.04, False), (0.96, False)]
+)
+def test_valid_threshold(value: float, valid: bool) -> None:
+    assert valid_threshold(value) is valid
 
 
 def speed_of(text: str) -> SpeedSettings:

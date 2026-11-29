@@ -22,6 +22,7 @@ from controller_layout_swapper.profile import (
     DuplicateLabel,
     InvalidPair,
     MissingKey,
+    MixedSwap,
     OutOfRange,
     Profile,
     ProfileError,
@@ -189,6 +190,13 @@ PROFILE_ERROR_MESSAGES: list[tuple[ProfileError, str]] = [
     (OutOfRange("speed.right_stick.factor"), "speed.right_stick.factor: must be 0.1 to 2"),
     (OutOfRange("booster.lt.full_at"), "booster.lt.full_at: must be 0.1 to 1"),
     (OutOfRange("booster.rt.full_at"), "booster.rt.full_at: must be 0.1 to 1"),
+    (OutOfRange("swaps[0].threshold"), "swaps[0].threshold: must be 0.05 to 0.95"),
+    (OutOfRange("swaps[8].threshold"), "swaps[8].threshold: must be 0.05 to 0.95"),
+    (MixedSwap("swaps[2]"), "swaps[2]: a swap has either pair or as_button"),
+    (
+        WrongType("swaps[0].as_button", '"lt" or "rt"'),
+        'swaps[0].as_button: expected "lt" or "rt"',
+    ),
     (
         OutOfRange("speed.left_stick.deadzone"),
         "speed.left_stick.deadzone: must be at least 0 and less than 1",

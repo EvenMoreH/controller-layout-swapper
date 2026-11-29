@@ -32,12 +32,40 @@ class TriggerButtonSwap:
     button: Button
 
 
-type Swap = ButtonSwap | StickSwap | TriggerSwap | TriggerButtonSwap
+@dataclass(frozen=True, slots=True)
+class TriggerAsButton:
+    """The game trigger ``trigger`` acts as a button: 255 from ``threshold`` of the travel (design.md section 6)."""
+
+    trigger: Trigger
+    threshold: float
+
+
+type PairSwap = ButtonSwap | StickSwap | TriggerSwap | TriggerButtonSwap
+type Swap = PairSwap | TriggerAsButton
 type SwapControl = Button | Trigger | Stick
 
 
-def swap_controls(swap: Swap) -> frozenset[SwapControl]:
-    """Return the controls a swap covers."""
+@dataclass(frozen=True, slots=True)
+class ButtonMode:
+    """The control a trigger-as-button entry covers: the button mode of game trigger ``trigger``."""
+
+    trigger: Trigger
+
+
+type SharedControl = SwapControl | ButtonMode
+
+THRESHOLD_MIN = 0.05
+THRESHOLD_MAX = 0.95
+DEFAULT_THRESHOLD = 0.1
+
+
+def valid_threshold(value: float) -> bool:
+    """Whether ``value`` is a threshold of a trigger-as-button entry: 0.05 to 0.95."""
+    return THRESHOLD_MIN <= value <= THRESHOLD_MAX
+
+
+def swap_controls(swap: Swap) -> frozenset[SharedControl]:
+    """Return the controls a swap covers; a trigger-as-button entry covers only its button mode."""
     match swap:
         case ButtonSwap(first=first, second=second):
             return frozenset({first, second})
@@ -47,9 +75,11 @@ def swap_controls(swap: Swap) -> frozenset[SwapControl]:
             return frozenset({Trigger.LT, Trigger.RT})
         case TriggerButtonSwap(trigger=trigger, button=button):
             return frozenset({trigger, button})
+        case TriggerAsButton(trigger=trigger):
+            return frozenset({ButtonMode(trigger)})
 
 
-def make_swap(first: SwapControl, second: SwapControl) -> Swap | None:
+def make_swap(first: SwapControl, second: SwapControl) -> PairSwap | None:
     """The swap of two controls; ``None`` when they are not a pair (design.md section 6)."""
     if first == second:
         return None
@@ -236,6 +266,13 @@ class OutOfRange:
 
 
 @dataclass(frozen=True, slots=True)
+class MixedSwap:
+    """A swap has both ``pair`` and ``as_button``."""
+
+    path: str
+
+
+@dataclass(frozen=True, slots=True)
 class ActiveOverlap:
     """Two enabled swaps share a control."""
 
@@ -254,6 +291,7 @@ type ProfileError = (
     | DuplicateLabel
     | OutOfRange
     | ActiveOverlap
+    | MixedSwap
 )
 
 MAX_SWAPS = 9
@@ -317,7 +355,7 @@ _BOOSTER_KEYS = frozenset({"enabled", "lt", "rt"})
 _TRIGGER_BOOST_KEYS = frozenset({"full_at"})
 _CHORD_KEYS = frozenset({"hold_ms"})
 _TRIGGER_KEYS = frozenset({"press", "release"})
-_SWAP_KEYS = frozenset({"label", "pair", "enabled"})
+_SWAP_KEYS = frozenset({"label", "pair", "as_button", "threshold", "enabled"})
 
 
 class _Invalid(Exception):
@@ -453,7 +491,15 @@ def _parse_swaps(document: dict[str, object]) -> tuple[SwapEntry, ...]:
 def _parse_swap(table: dict[str, object], path: str) -> SwapEntry:
     _check_keys(table, _SWAP_KEYS, f"{path}.")
     label = _require_str(table, "label", f"{path}.label")
-    swap = _parse_pair(table, f"{path}.pair")
+    swap: Swap
+    if "as_button" in table:
+        if "pair" in table:
+            raise _Invalid(MixedSwap(path))
+        swap = _parse_as_button(table, path)
+    else:
+        if "threshold" in table:
+            raise _Invalid(UnknownKey(f"{path}.threshold"))
+        swap = _parse_pair(table, f"{path}.pair")
     enabled = _optional_bool(table, "enabled", f"{path}.enabled", default=False)
     return SwapEntry(label=label, swap=swap, enabled=enabled)
 
@@ -475,6 +521,16 @@ def _parse_pair(table: dict[str, object], path: str) -> Swap:
     if swap is None:
         raise _Invalid(InvalidPair(path))
     return swap
+
+
+def _parse_as_button(table: dict[str, object], path: str) -> TriggerAsButton:
+    value = table["as_button"]
+    if not isinstance(value, str) or value not in Trigger:
+        raise _Invalid(WrongType(f"{path}.as_button", '"lt" or "rt"'))
+    threshold = _number(table, "threshold", DEFAULT_THRESHOLD, f"{path}.threshold")
+    if not valid_threshold(threshold):
+        raise _Invalid(OutOfRange(f"{path}.threshold"))
+    return TriggerAsButton(Trigger(value), threshold)
 
 
 def _control(value: object, path: str) -> SwapControl:

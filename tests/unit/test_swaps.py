@@ -3,24 +3,29 @@ import pytest
 from controller_layout_swapper.controls import Button, Stick, Trigger
 from controller_layout_swapper.profile import (
     ButtonSwap,
+    PairSwap,
     StickSwap,
     Swap,
     SwapControl,
+    TriggerAsButton,
     TriggerButtonSwap,
     TriggerSwap,
     make_swap,
 )
 from controller_layout_swapper.swaps import (
     ALL_CONTROLS,
+    AsButton,
     LabelEmpty,
     LabelTaken,
     auto_label,
     check_label,
     control_name,
     first_controls,
+    new_swap,
     pair_controls,
     pair_names,
     pair_text,
+    partner_name,
     partners,
     percent,
 )
@@ -132,7 +137,7 @@ def test_make_swap_refuses_controls_that_are_no_pair(
     ],
 )
 def test_a_pair_in_the_order_of_all_controls(
-    swap: Swap, controls: tuple[SwapControl, SwapControl], names: tuple[str, str], text: str
+    swap: PairSwap, controls: tuple[SwapControl, SwapControl], names: tuple[str, str], text: str
 ) -> None:
     assert pair_controls(swap) == controls
     assert pair_names(swap) == names
@@ -143,8 +148,13 @@ class TestPartners:
     def test_a_button_pairs_with_the_other_buttons_and_the_triggers(self) -> None:
         assert partners(Button.A, []) == (*BUTTONS[1:], Trigger.LT, Trigger.RT)
 
-    def test_a_trigger_pairs_with_the_buttons_and_the_other_trigger(self) -> None:
-        assert partners(Trigger.RT, []) == (*BUTTONS, Trigger.LT)
+    def test_a_trigger_pairs_with_the_buttons_the_other_trigger_and_as_button(self) -> None:
+        assert partners(Trigger.RT, []) == (*BUTTONS, Trigger.LT, AsButton())
+
+    def test_as_button_is_left_out_while_the_trigger_has_an_entry(self) -> None:
+        swaps: list[Swap] = [TriggerAsButton(Trigger.RT, 0.3)]
+        assert partners(Trigger.RT, swaps) == (*BUTTONS, Trigger.LT)
+        assert partners(Trigger.LT, swaps) == (*BUTTONS, Trigger.RT, AsButton())
 
     def test_a_stick_pairs_with_the_other_stick(self) -> None:
         assert partners(Stick.RIGHT, []) == (Stick.LEFT,)
@@ -175,9 +185,57 @@ class TestFirstControls:
         assert first_controls([StickSwap()]) == ALL_CONTROLS[:-2]
 
     def test_a_control_with_every_pair_taken_drops_out(self) -> None:
-        swaps = [make_or_fail(Button.A, other) for other in partners(Button.A, [])]
+        others: tuple[SwapControl, ...] = (*BUTTONS[1:], Trigger.LT, Trigger.RT)
+        swaps = [make_or_fail(Button.A, other) for other in others]
         assert Button.A not in first_controls(swaps)
         assert Button.B in first_controls(swaps)
+
+    def test_a_trigger_with_only_as_button_left_stays_until_it_has_an_entry(self) -> None:
+        others: tuple[SwapControl, ...] = (*BUTTONS, Trigger.LT)
+        swaps = [make_or_fail(Trigger.RT, other) for other in others]
+        assert Trigger.RT in first_controls(swaps)
+        assert Trigger.RT not in first_controls([*swaps, TriggerAsButton(Trigger.RT, 0.1)])
+
+
+class TestNewSwap:
+    def test_as_button_gives_an_entry_with_the_default_threshold(self) -> None:
+        assert new_swap(Trigger.RT, AsButton()) == TriggerAsButton(Trigger.RT, 0.1)
+        assert new_swap(Trigger.LT, AsButton()) == TriggerAsButton(Trigger.LT, 0.1)
+
+    def test_a_control_gives_the_pair(self) -> None:
+        assert new_swap(Button.LB, Trigger.RT) == TriggerButtonSwap(Trigger.RT, Button.LB)
+        assert new_swap(Stick.LEFT, Stick.RIGHT) == StickSwap()
+
+    def test_no_swap_for_as_button_of_a_button_or_a_stick_and_for_no_pair(self) -> None:
+        assert new_swap(Button.A, AsButton()) is None
+        assert new_swap(Stick.LEFT, AsButton()) is None
+        assert new_swap(Button.A, Button.A) is None
+        assert new_swap(Button.A, Stick.LEFT) is None
+
+
+def test_partner_names() -> None:
+    assert partner_name(AsButton()) == "As button"
+    assert partner_name(Trigger.RT) == "RT"
+    assert partner_name(Stick.LEFT) == "Left stick"
+
+
+class TestTriggerAsButtonTexts:
+    @pytest.mark.parametrize(
+        ("swap", "text"),
+        [
+            (TriggerAsButton(Trigger.RT, 0.1), "RT as button, 10%"),
+            (TriggerAsButton(Trigger.RT, 0.35), "RT as button, 35%"),
+            (TriggerAsButton(Trigger.LT, 0.05), "LT as button, 5%"),
+            (TriggerAsButton(Trigger.LT, 0.95), "LT as button, 95%"),
+        ],
+    )
+    def test_pair_text(self, swap: TriggerAsButton, text: str) -> None:
+        assert pair_text(swap) == text
+
+    def test_auto_label(self) -> None:
+        assert auto_label(TriggerAsButton(Trigger.RT, 0.1), set()) == "RT button"
+        assert auto_label(TriggerAsButton(Trigger.LT, 0.5), {"RT button"}) == "LT button"
+        assert auto_label(TriggerAsButton(Trigger.RT, 0.1), {"RT button"}) == "RT button 2"
 
 
 def make_or_fail(first: SwapControl, second: SwapControl) -> Swap:
