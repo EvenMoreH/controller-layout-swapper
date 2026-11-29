@@ -31,23 +31,24 @@
 | 25 | Swap editor in the TUI: `e` opens the swap list; new swap, label, delete with a prompt; `w` writes the list (design.md sections 10 and 14, AC131–AC139, section 20r) | done; checked by the user in the installed tool; release `v0.4.0` |
 | 26 | Window presets: `--open-window` starts Konsole with a preset font and size from `settings.toml`; menu entry actions per preset; `W` saves the current window (design.md section 14d, AC140–AC149, section 20s) | done; checked by the user in KDE Plasma; release `v0.5.0` |
 | 27 | Quit with Shift+q: `Q` quits, `q` does nothing; `q  quit` below `with Shift` (design.md sections 14 and 14b, AC150–AC151, section 20t) | done; checked by the user; release `v0.5.0` |
-| 28 | Trigger booster: `[booster]` in the profile, `t` toggle, `T` box, `Trigger booster` panel, `w`; minimum 80 × 22 and 48 × 22 (design.md section 6b, AC152–AC160, section 20u) | done; the racing game check by the user comes with stage 29, before `v0.6.0` |
-| 29 | Trigger as button: `as_button` entries in the swap list, threshold per entry, ← / → in the swap editor, `w` (design.md section 6, AC161–AC169, section 20v); then release `v0.6.0` | done; release `v0.6.0` after the racing game check by the user |
+| 28 | Trigger booster: `[booster]` in the profile, `t` toggle, `T` box, `Trigger booster` panel, `w`; minimum 80 × 22 and 48 × 22 (design.md section 6b, AC152–AC160, section 20u) | done; checked by the user in a racing game; release `v0.6.0` |
+| 29 | Trigger as button: `as_button` entries in the swap list, threshold per entry, ← / → in the swap editor, `w` (design.md section 6, AC161–AC169, section 20v); then release `v0.6.0` | done; checked by the user in a racing game; release `v0.6.0` |
 | 30 | Background process: the TUI attaches over a Unix socket; closing the window keeps the tool and the virtual pad (design.md section 22) | planned |
 | 31 | Tray icon: StatusNotifierItem and menu over D-Bus (design.md section 22) | planned |
 | 32 | Background and tray finished: Shift+q, tray `Open window`, README (design.md section 22) | planned |
 
 ## Handoff (2026-11-29)
 
-`v0.5.0` is the working beta that the user tests in daily use. Stages 28 (trigger booster) and 29 (trigger as
-button) are done on `main`; waiting for the user's check in a racing game, then release `v0.6.0` (design.md
-section 21), then stage 30 (design.md section 22: overview, stages 30 to 32 and open questions 1 to 7; the open questions are
+`v0.6.0` (stages 28 and 29: trigger booster and trigger as button, checked by the user in a racing game) is
+released; the user installs it with `U`. Next is stage 30 (design.md section 22: overview, stages 30 to 32 and open questions 1 to 7; the open questions are
 asked before the stage that needs them, after a short picture of the behavior).
 
 State:
 
-- `main` is pushed to both remotes; nothing is in progress. After `v0.5.0`: the plans in design.md
-  (section 22, stages 28 and 29) and stages 28 and 29 (code, tests, README); the version is still `0.5.0`.
+- `main` is pushed to both remotes; nothing is in progress.
+- Release `v0.6.0` (commit `35b187a`, stages 28 and 29): tag on both remotes, GitHub release
+  `https://github.com/EvenMoreH/controller-layout-swapper/releases/tag/v0.6.0`. `uv tool install` from GitHub
+  into a separate directory gives `controller-layout-swapper 0.6.0 (35b187a)`.
 - Release `v0.5.0` (commit `1533b1e`, stages 26 and 27): tag on both remotes, GitHub release
   `https://github.com/EvenMoreH/controller-layout-swapper/releases/tag/v0.5.0`. `uv tool install` from GitHub
   into a separate directory gives `controller-layout-swapper 0.5.0 (1533b1e)`.
@@ -289,9 +290,7 @@ test lists in design.md section 20 and its stage sections.
 
 ## Next
 
-- Test period of `v0.5.0` (user); changes found in it come first.
-- Racing game check by the user: the booster (`t`, Shift + `t`) and RT as button (`e`, `n`, RT, `As button`,
-  ← / →); then release `v0.6.0` (design.md section 21).
+- Test period of `v0.6.0` (user); changes found in it come first.
 - Question for the user: window presets accept `rows` from 20 (design.md section 14d), while the screen now
   needs 22 rows; a preset with 20 or 21 rows opens the size message. Raising the range to 22 makes existing
   files with 20 or 21 rows invalid.
@@ -362,5 +361,4 @@ test lists in design.md section 20 and its stage sections.
 
 ## Needs hardware
 
-- Stages 28 and 29: a racing game with the booster and RT as button (user); trigger values of the real pads
-  at rest.
+- Trigger values of the real pads at rest (a value above 0 at rest is raised by the booster).
