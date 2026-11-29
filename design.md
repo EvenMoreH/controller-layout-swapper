@@ -129,7 +129,8 @@ A control is at rest when:
 
 ## 6. Swaps
 
-A swap is a pair of controls. While a swap is active, input from either control is emitted as the other.
+A swap is a pair of controls. While a swap is active, input from either control is emitted as the other. The
+swap list also holds trigger-as-button entries, which have one trigger instead of a pair (below).
 
 | Kind | Pair | Behavior |
 |---|---|---|
@@ -137,6 +138,7 @@ A swap is a pair of controls. While a swap is active, input from either control 
 | Stick ↔ stick | `left_stick`, `right_stick` | the whole stick: `ABS_X` ↔ `ABS_RX`, `ABS_Y` ↔ `ABS_RY`, `l3` ↔ `r3`; values unchanged |
 | Trigger ↔ trigger | `lt`, `rt` | `ABS_Z` ↔ `ABS_RZ`; values unchanged |
 | Trigger ↔ button | one trigger, one button | see below |
+| Trigger as button | one trigger (`as_button`), no pair | see "Trigger as button" below |
 
 Trigger ↔ button:
 
@@ -151,12 +153,33 @@ Controls not covered by an active swap pass through unchanged. The engine emits 
 value of that virtual pad output changes. A stick can only be swapped with the other stick.
 A control cannot be swapped with itself.
 
+### Trigger as button
+
+A trigger-as-button entry names one trigger, `as_button` (`lt` or `rt`), and a `threshold` (0.05 … 0.95,
+default 0.1). It makes the game trigger (that trigger of the virtual pad) act as a button. It applies after the
+pair swaps: its input is the value routed to the game trigger by the physical control that drives it.
+
+- The game trigger outputs 255 when the input rises to `threshold × 255` or more, and 0 when the input falls
+  below `threshold × 255 / 2`. Between the two levels the output keeps its value.
+- With `lt ↔ rt` active, an `as_button = "rt"` entry makes the physical LT act as a button for the game's RT;
+  the physical RT drives the game's LT unchanged.
+- A game trigger driven by a button (trigger ↔ button swap) gets 0 or 255, which the entry keeps. The other
+  direction of that swap, physical trigger → output button, uses `[trigger] press` and `release`, not the entry.
+
+With `threshold = 0.1`: input 25 → 0, 26 → 255, then 13 → 255, 12 → 0.
+
+Turning an entry on or off is a state change (section 7), as for every swap. A threshold change is not: no
+release, no muting; the game trigger is recomputed at once from its current input with the new levels.
+
 ### Shared controls
 
 Two swaps share a control when the same control appears in both, for example `lb ↔ rb` and `rt ↔ rb`. At most
 one swap per control is enabled at a time. Turning a swap on turns off every enabled swap that shares a control
 with it. Both changes form one state change. In the profile file, two enabled swaps that share a control are a
 parse error (`ActiveOverlap`).
+
+A trigger-as-button entry shares no control with the pair swaps, so it is combined with them. Two entries with
+the same trigger share a control.
 
 ### Master switch
 
@@ -208,11 +231,37 @@ stick range.
 Stage 9 game test (SnowRunner, BIGBIG WON dongle, values set with the TUI keys): with `deadzone = 0.35`, the
 game responds to `factor = 0.1`.
 
+## 6b. Trigger booster
+
+The trigger booster raises the output of each game trigger (LT and RT of the virtual pad): the output reaches
+255 at `full_at` of the trigger travel. The values belong to the game trigger, so they follow a trigger swap:
+with `lt ↔ rt` active, the physical LT drives the game's RT with the `rt` value.
+
+The booster toggle turns the booster on and off for both triggers. It is independent of the master switch, as
+the speed toggle is. With the toggle off, or with `full_at = 1.0`, trigger values pass through unchanged.
+
+- Output: `min(255, round(v / full_at))`, where `v` is the value routed to the game trigger (0 … 255) after
+  the swaps and a trigger-as-button entry (section 6).
+- A game trigger driven by a button, or by an active trigger-as-button entry, gets 0 or 255, which the booster
+  keeps.
+
+| Key | Range | Default |
+|---|---|---|
+| `full_at` | 0.1 … 1.0 | 1.0 |
+
+With `full_at = 0.5`: 26 (10 %) → 52, 64 (25 %) → 128, 128 and more → 255.
+
+A muted physical control (section 7) counts as 0. Booster changes (toggle, `full_at`) are not state changes: no
+release, no muting; both game triggers are recomputed at once from the current physical values.
+
+TUI changes move `full_at` in steps of 0.05; `w` writes it into the profile file (section 10, "Saving the
+profile state"). A step that would leave the range does nothing.
+
 ## 7. State change transition
 
 A state change is a master switch change, a swap toggle change while the master switch is on, or a profile
-reload. A swap toggle change while the master switch is off only updates the toggles. On every state change
-the engine:
+reload. A swap toggle change while the master switch is off only updates the toggles. Stick speed, booster and
+threshold changes are not state changes (sections 6, 6a, 6b). On every state change the engine:
 
 1. Emits a rest value for every virtual pad output whose value differs from its rest value: button release,
    stick axis 0, trigger 0, D-pad 0.
@@ -308,28 +357,54 @@ factor = 0.6
 deadzone = 0.25
 ```
 
+Trigger booster (section 6b):
+
+```toml
+[booster]
+enabled = true            # booster toggle state on start
+
+[booster.lt]
+full_at = 1.0             # 0.1 … 1.0
+
+[booster.rt]
+full_at = 0.5
+```
+
+Trigger as button (section 6), an entry of the swap list:
+
+```toml
+[[swaps]]
+label = "RT button"
+as_button = "rt"          # lt or rt
+threshold = 0.1           # 0.05 … 0.95
+enabled = true
+```
+
 Control names: `a`, `b`, `x`, `y`, `lb`, `rb`, `back`, `start`, `guide`, `l3`, `r3`, `lt`, `rt`, `left_stick`,
 `right_stick`.
 
 Optional keys and defaults: `enabled` (top level) = `false`, `chord.hold_ms` = 1000, `trigger.press` = 0.5,
-`trigger.release` = 0.4, `swaps[].enabled` = `false`, `speed.enabled` = `false`, `speed.<stick>.factor` = 1.0,
-`speed.<stick>.deadzone` = 0.0. Required keys: `name`, `swaps`, `swaps[].label`, `swaps[].pair`. At most 9
-swaps. The default profile text contains the `[speed]` section with the toggle off and default values.
+`trigger.release` = 0.4, `swaps[].enabled` = `false`, `swaps[].threshold` = 0.1 (only with `as_button`),
+`speed.enabled` = `false`, `speed.<stick>.factor` = 1.0, `speed.<stick>.deadzone` = 0.0, `booster.enabled` =
+`false`, `booster.<trigger>.full_at` = 1.0. Required keys: `name`, `swaps`, `swaps[].label`, and in each swap
+either `pair` or `as_button`. At most 9 swaps, trigger-as-button entries included. The default profile text
+contains the `[speed]` and `[booster]` sections with the toggles off and default values.
 
 Parse errors. Each one names the key path, for example `swaps[2].pair`:
 
 | Error | Cause |
 |---|---|
 | `TomlSyntaxError` | file is not valid TOML (line and column) |
-| `MissingKey` | required key absent |
-| `UnknownKey` | key not listed above |
-| `WrongType` | value of the wrong type |
+| `MissingKey` | required key absent; a swap without `pair` and `as_button` gives `swaps[<i>].pair` |
+| `UnknownKey` | key not listed above; `threshold` in a swap with `pair` |
+| `WrongType` | value of the wrong type; `as_button` other than `"lt"` or `"rt"` (`expected "lt" or "rt"`) |
 | `UnknownControl` | control name not in the list |
 | `InvalidPair` | pair kinds not in the table in section 6, or not exactly two items |
 | `SelfSwap` | both items are the same control |
 | `DuplicateLabel` | two swaps with the same label |
-| `OutOfRange` | `hold_ms`, `press`, `release`, `factor`, `deadzone` outside their ranges, or more than 9 swaps |
-| `ActiveOverlap` | two enabled swaps share a control |
+| `OutOfRange` | `hold_ms`, `press`, `release`, `factor`, `deadzone`, `full_at`, `threshold` outside their ranges, or more than 9 swaps |
+| `ActiveOverlap` | two enabled swaps share a control, two enabled trigger-as-button entries with the same trigger included |
+| `MixedSwap` | a swap has both `pair` and `as_button` (`a swap has either pair or as_button`) |
 
 ### Load errors
 
@@ -346,23 +421,27 @@ On a load error the tool prints the message to stderr and exits with status 2, b
 The TUI key `w` (section 14) writes the current state of the tool into the profile file:
 
 - `enabled` (top level): the on-load flag (section 10a);
-- `swaps`: the swap list of the swap editor (section 14) with the toggle of each swap;
-- `speed.enabled`, and `factor` and `deadzone` of both game sticks.
+- `swaps`: the swap list of the swap editor (section 14) with the toggle of each swap and the threshold of
+  each trigger-as-button entry;
+- `speed.enabled`, and `factor` and `deadzone` of both game sticks;
+- `booster.enabled`, and `full_at` of both game triggers.
 
 The file is read again and changed with `tomlkit`; every other key, comment and the order of the file stay as
 they are on disk. A value is updated where it is: in a table (`[speed.left_stick]`, `[[swaps]]`), a dotted key
 (`speed.left_stick.factor = 1.0`) or an inline table (`left_stick = { factor = 1.0, deadzone = 0.0 }`,
-`swaps = [{ label = "Sticks", ... }]`). Missing keys and `[speed]`, `[speed.left_stick]` and
-`[speed.right_stick]` tables are added. A comment after a changed value moves by the change in the value's
-length.
+`swaps = [{ label = "Sticks", ... }]`). Missing keys and `[speed]`, `[speed.left_stick]`,
+`[speed.right_stick]`, `[booster]`, `[booster.lt]` and `[booster.rt]` tables are added. A comment after a
+changed value moves by the change in the value's length.
 
 The swaps are matched by position: the labels of the swaps in the file must be the labels of the swaps when
 the profile was loaded or last saved (`ProfileState.base`), in the same order. Otherwise nothing is written
 (`SwapsChanged`). A swap that comes from the file stays in its table with its comments: `label` changes when
-the swap was renamed, `enabled` is set. A deleted swap is removed. An added swap is appended after the last
+the swap was renamed, `enabled` is set, and `threshold` of a trigger-as-button entry is set. A deleted swap is
+removed. An added swap is appended after the last
 swap: a `[[swaps]]` table after an empty line, ending with an empty line when the last swap table did, when
 the file has `[[swaps]]` tables; an inline table in
-`swaps = [...]` otherwise. Its keys are `label`, `pair` and `enabled`. When the last `[[swaps]]` table is
+`swaps = [...]` otherwise. Its keys are `label`, `pair` and `enabled`, or `label`, `as_button`, `threshold` and
+`enabled` for a trigger-as-button entry. When the last `[[swaps]]` table is
 deleted, the file gets `swaps = []` before its other keys (tomlkit).
 
 The changed text is written to a temporary file in the directory of the profile file, which then replaces
@@ -525,7 +604,9 @@ section 14b.
 | `c` / `v` | right game stick `factor` − 0.05 / + 0.05 |
 | `Z` / `X` | left game stick `deadzone` − 0.05 / + 0.05 |
 | `C` / `V` | right game stick `deadzone` − 0.05 / + 0.05 |
-| `w` | write the on-load flag, swap toggles and stick speed into the profile file (section 10, "Saving the profile state") |
+| `t` | flip the booster toggle (section 6b) |
+| `T` | open the box `Trigger booster` |
+| `w` | write the on-load flag, swaps, stick speed and booster into the profile file (section 10, "Saving the profile state") |
 | `r` | reload the profile file |
 | `o` | flip the on-load flag of the active profile (section 10a) |
 | `p` | open the profile list |
@@ -554,18 +635,37 @@ Swap editor, open over the main screen:
 | `n` | new swap: opens the first control list; with 9 swaps the message line shows `At most 9 swaps` |
 | `r` | rename the selected swap: opens the label entry with its label |
 | `x`, Delete | delete the selected swap: opens the swap delete prompt |
+| ← / → | threshold of the selected trigger-as-button entry − 0.05 / + 0.05, within 0.05 … 0.95; on other swaps nothing |
 | Esc, `e` | close the editor |
 
 New swap: the first control list shows the controls of section 10 (in that order) that have a partner left;
 Enter opens the partner list of that control, Esc goes back to the editor. The partner list shows the controls
 that make a pair with it (section 6) and are not already paired with it (same controls as an existing swap);
+for `LT` and `RT` it ends with `As button` while the swap list has no trigger-as-button entry for that trigger.
 Enter adds the swap, Esc goes back to the first control list. The added swap is the last one, selected and
 enabled: enabled swaps that share a control with it are turned off (section 6, "Shared controls"). Its label
 is `<first> / <second>` with the control names in the order of section 10 (`LB / RT`, `LT / RT`), `Sticks` for
-the stick swap; when the label is taken, ` 2`, ` 3` … is appended.
+the stick swap, `LT button` or `RT button` for a trigger-as-button entry; when the label is taken, ` 2`, ` 3` …
+is appended. A trigger-as-button entry is added with `threshold = 0.1`.
 
 Control names: `A`, `B`, `X`, `Y`, `LB`, `RB`, `Back`, `Start`, `Guide`, `L3`, `R3`, `LT`, `RT`, `Left stick`,
-`Right stick`; a pair is shown as `<first> ↔ <second>` in the same order.
+`Right stick`; a pair is shown as `<first> ↔ <second>` in the same order, a trigger-as-button entry as
+`<trigger> as button, <p>%` with `<p>` = `round(threshold × 100)` (`RT as button, 10%`).
+
+A threshold step applies at once without a state change (section 6) and counts as an edit for `● unsaved`;
+the message line shows `<label>: threshold <p>%`, with ` (limit)` when the step does nothing.
+
+Booster box (`T`), open over the main screen:
+
+| Key | Action |
+|---|---|
+| ↑ / ↓ | select LT or RT (LT first; the box opens on LT) |
+| ← / → | `full_at` of the selected trigger − 0.05 / + 0.05, within 0.1 … 1.0 |
+| `t` | flip the booster toggle |
+| Esc, `T` | close the box |
+
+Booster changes apply at once (section 6b) and count for `● unsaved`. Message line texts: `Booster: on|off`,
+`LT booster: full at <p>%`, `RT booster: full at <p>%` (` (limit)` when the step does nothing).
 
 Label entry: typed characters are added up to 40, Backspace removes the last one, Enter renames the swap
 (`Label is empty` when only spaces are left, `Label already used: <label>` when another swap has it; the
@@ -582,13 +682,14 @@ Name entry: typed characters are added, Backspace removes the last one, Enter cr
 the entry. Unsaved prompt: `w` saves and switches, `n` discards and switches, Esc closes the prompt. Delete
 prompt: `y` moves the file to the trash, Esc closes the prompt. Update prompt: `y` updates, `n` and Esc
 close the prompt. Save window box: section 14d. Key table: Esc or `?` closes it. While the
-list, the entry, a prompt or the key table is open, other keys do nothing; pad input and the chord work.
+list, the entry, a prompt, the booster box or the key table is open, other keys do nothing; pad input and the
+chord work.
 
 Keys are read with `get_wch`: characters (including non-ASCII letters) and key codes. The Escape delay is
 25 ms (`curses.set_escdelay`), so Esc acts at once and arrow keys stay one key.
 
 Reload reads the active profile file again (a missing file is not created). On success the new profile replaces the old one: name, swaps and their toggles, trigger thresholds,
-chord hold time, speed toggle and values come from the file; the master switch keeps its current state. The
+chord hold time, speed toggle and values, booster toggle and values come from the file; the master switch keeps its current state. The
 reload is a state change (section 7). On a load error the old profile stays and the message line shows the
 error.
 
@@ -637,7 +738,8 @@ creating the virtual pad. The check runs after the profile is loaded.
 The screen layout is in section 14b. Message line texts:
 `Controller connected: <name>`, `Controller disconnected`, `Controller disconnected: <error text>`,
 `Cannot open <path>: <error text>`, `Profile ON`, `Profile OFF`, `Swap <n> <label>: on|off`, `Speed: on|off`,
-`Left stick speed: <f>`, `Right stick speed: <f>`, `Left stick dead zone: <d>`, `Right stick dead zone: <d>`
+`Left stick speed: <f>`, `Right stick speed: <f>`, `Left stick dead zone: <d>`, `Right stick dead zone: <d>`,
+`Booster: on|off`, `LT booster: full at <p>%`, `RT booster: full at <p>%`, `<label>: threshold <p>%`
 (each with ` (limit)` when the step does nothing),
 `Profile reloaded: <name>`, `Reload failed: <load error message>`, `Profile saved: <path>`,
 `Save failed: <save error message>`, `No profile loaded`, `On at load: on|off`, `Profile loaded: <name>`,
@@ -671,9 +773,9 @@ character turns the other half into a space.
 
 | Terminal | Layout |
 |---|---|
-| at least 80 × 20 | wide: panels in a left column, the key table in a right column |
-| at least 48 × 20, not wide | compact: panels without the key table, one key line, `?` opens the key table |
-| smaller | empty except `Terminal too small: <w> × <h>, needs 48 × 20` in the middle row, centered (`WARN`) |
+| at least 80 × 22 | wide: panels in a left column, the key table in a right column |
+| at least 48 × 22, not wide | compact: panels without the key table, one key line, `?` opens the key table |
+| smaller | empty except `Terminal too small: <w> × <h>, needs 48 × 22` in the middle row, centered (`WARN`) |
 
 The sizes do not depend on the profile, so loading a profile does not change the layout. The swaps take the
 rows they need up to the message line; swaps that do not fit are counted on the last row (below).
@@ -690,24 +792,24 @@ Wide layout at 80 × 24:
 ╭─ Stick speed ─────────────────────────── ON ─╮│ s        stick speed on/off  │
 │ Left   1.00  █████░░░░░  dead zone 0.00      ││ z x      left speed - +      │
 │ Right  0.60  ███░░░░░░░  dead zone 0.25      ││ c v      right speed - +     │
-╰──────────────────────────────────────────────╯│ o        on at load on/off   │
-╭─ Swaps ──────────────────────────────────────╮│ w r      save/reload profile │
-│ 1 ■ Sticks   2 ■ LT / RB   3 □ LB / RT       ││ p        profiles            │
-╰──────────────────────────────────────────────╯│ ── with Shift ────────────── │
-                                                │ z x      left dead zone - +  │
-                                                │ c v      right dead zone - + │
+╰──────────────────────────────────────────────╯│ t        booster on/off      │
+╭─ Trigger booster ─────────────────────── ON ─╮│ o        on at load on/off   │
+│ LT  full at 100%      RT  full at  50%       ││ w r      save/reload profile │
+╰──────────────────────────────────────────────╯│ p        profiles            │
+╭─ Swaps ──────────────────────────────────────╮│ ── with Shift ────────────── │
+│ 1 ■ Sticks   2 ■ LT / RB   3 □ LB / RT       ││ z x      left dead zone - +  │
+│ 4 ■ RT button                                ││ c v      right dead zone - + │
+╰──────────────────────────────────────────────╯│ t        trigger booster     │
                                                 │ w        save window         │
                                                 │ u        update the tool     │
                                                 │ q        quit                │
                                                 ╰──────────────────────────────╯
 
 
-
-
  ✔ Profile saved: /p/one-hand-right.toml
 ```
 
-Compact layout at 48 × 20, master switch off:
+Compact layout at 48 × 22, master switch off:
 
 ```
  ● 8BitDo Ultimate 2C Wire…  /dev/input/event28
@@ -720,11 +822,13 @@ Compact layout at 48 × 20, master switch off:
 │ Left   1.00  █████░░░░░  dead zone 0.00      │
 │ Right  0.60  ███░░░░░░░  dead zone 0.25      │
 ╰──────────────────────────────────────────────╯
+╭─ Trigger booster ─────────────────────── ON ─╮
+│ LT  full at 100%      RT  full at  50%       │
+╰──────────────────────────────────────────────╯
 ╭─ Swaps ──────────────────────── not applied ─╮
 │ 1 ■ Sticks   2 ■ LT / RB   3 □ LB / RT       │
+│ 4 ■ RT button                                │
 ╰──────────────────────────────────────────────╯
-
-
 
 
 
@@ -768,8 +872,9 @@ Wide layout, rows from the top (L = `width − 32`, the left column width):
 | 0 | header with the title (below) |
 | 1–5 | panel `Profile`, columns 0 … L−19, 3 content rows; panel `Switch`, columns L−18 … L−1 |
 | 6–9 | panel `Stick speed`, columns 0 … L−1, 2 content rows |
-| 10 … | panel `Swaps`, columns 0 … L−1, at most `height − 13` content rows |
-| 1–18 | panel `Controls`, columns L … width−1, the key table (16 rows) |
+| 10–12 | panel `Trigger booster`, columns 0 … L−1, 1 content row |
+| 13 … | panel `Swaps`, columns 0 … L−1, at most `height − 16` content rows |
+| 1–20 | panel `Controls`, columns L … width−1, the key table (18 rows) |
 | height−1 | message line |
 
 Compact layout, rows from the top:
@@ -779,7 +884,8 @@ Compact layout, rows from the top:
 | 0 | header without the title |
 | 1–5 | panel `Profile`, columns 0 … width−19; panel `Switch`, columns width−18 … width−1 |
 | 6–9 | panel `Stick speed`, full width |
-| 10 … | panel `Swaps`, full width, at most `height − 14` content rows |
+| 10–12 | panel `Trigger booster`, full width |
+| 13 … | panel `Swaps`, full width, at most `height − 17` content rows |
 | height−2 | message line |
 | height−1 | from column 1: `space switch  p profiles  ? keys  Q quit` (keys `KEY`, descriptions `NORMAL`); `Q` is Shift+q |
 
@@ -818,6 +924,10 @@ with 2 decimals, at column 13 a bar of 10 cells: `int(factor × 5 + 0.5)` cells 
 `dead zone <d>` (2 decimals, `DIM`). With stick speed on, the factor is `NORMAL` and `█` is `ACCENT`; with
 stick speed off, both are `DIM`. `░` is `DIM`.
 
+Trigger booster panel: right title `ON` (`ON`) or `OFF` (`OFF`). One content row: `LT` at column 0 and `RT` at
+column 22 (`NORMAL`), each followed by two spaces and `full at <p>%`, with `<p>` = `round(full_at × 100)`
+right-aligned in 3 cells. With the booster on the values are `NORMAL`, with it off `DIM`.
+
 Swaps panel: with the master switch off and at least one swap, right title `not applied` (`DIM`). A swap is
 `<n>` (`KEY`), ` `, `■` (`ON`) or `□` (`DIM`), ` `, label (`NORMAL` when on, `DIM` when off). Swaps go in lines
 from left to right with 3 spaces between them; a swap that does not fit the rest of a line starts the next
@@ -851,12 +961,14 @@ e        edit swaps
 s        stick speed on/off
 z x      left speed - +
 c v      right speed - +
+t        booster on/off
 o        on at load on/off
 w r      save/reload profile
 p        profiles
 ── with Shift ──────────────
 z x      left dead zone - +
 c v      right dead zone - +
+t        trigger booster
 w        save window
 u        update the tool
 q        quit
@@ -874,7 +986,8 @@ the inside cleared.
 | delete prompt | title `Move to trash` | `<name> (<file>)`; `y  move to the trash`; `Esc  back` |
 | update prompt | title `Update` | `Installed: <version label>`; `Closes the tool, installs the latest`; `version and starts the tool again.`; `The game loses the pad until then.`; `y  update`; `Esc  back` |
 | key table | title `Keys`, width 32 | the key table; a separator `├─…─┤`; `Esc close` |
-| swap editor | title `Swaps`, width `min(width − 8, 60)` | one row per swap; a separator `├─…─┤`; `n new  r rename  x delete  Esc close` (keys `KEY`) |
+| swap editor | title `Swaps`, width `min(width − 8, 60)` | one row per swap; a separator `├─…─┤`; `n new  r rename  x delete  ←→ threshold  Esc close` (keys `KEY`) |
+| booster box | title `Trigger booster` with right title `ON` (`ON`) or `OFF` (`OFF`), width `min(width − 8, 40)` | rows `LT  full at <p>%` and `RT  full at <p>%` (as in the panel); a separator `├─…─┤`; `←→ - +  t on/off  Esc close` |
 | control list | title `New swap: first control` or `New swap: <name> with`, width `min(width − 8, 40)` | one row per visible control; a separator `├─…─┤` (with ` <first>–<last> of <n> ` at its right end when not all are visible); `Enter choose  Esc back` |
 | label entry | title `Rename swap`, width `min(width − 8, 56)` | `Label: <text>█` (as the name entry); `Enter rename  Esc back` |
 | swap delete prompt | title `Delete swap` | `<label> (<pair>)`; `y  delete`; `Esc  back` |
@@ -899,8 +1012,23 @@ visible.
 Swap editor rows: column 0 `▶` for the selected swap; the number at column 2 (`KEY`), the toggle at column 4
 (`■` `ON` or `□` `OFF`), the label at column 6 (24 cells, `NORMAL`, shortened with `…`), the pair at column 32
 (`DIM`). The selected row has the `SELECTED` style in every cell. Without swaps: `(no swaps)` (`DIM`). In a box
-with less than 56 content cells the rows have no pair column and the label takes the rest of the row. The keys
-take 36 cells and fit one row from the compact minimum.
+with less than 56 content cells the rows have no pair column and the label takes the rest of the row; a
+trigger-as-button row then ends with its threshold `<p>%` right-aligned (`DIM`) and the label takes the room
+before it, one space apart. The keys take 50 cells: in a box with less than 50 content cells they take two
+rows, `n new  r rename  x delete` and `←→ threshold  Esc close`, and the box is one row higher.
+
+Booster box rows: column 0 `▶` for the selected trigger, `LT` or `RT` at column 2, `full at <p>%` at column 6
+(`<p>` right-aligned in 3 cells); the selected row has the `SELECTED` style in every cell. The values are `DIM`
+with the booster off.
+
+```
+╭─ Trigger booster ─────────────── ON ─╮
+│ ▶ LT  full at 100%                   │
+│   RT  full at  50%                   │
+├──────────────────────────────────────┤
+│ ←→ - +  t on/off  Esc close          │
+╰──────────────────────────────────────╯
+```
 
 Control list rows: column 0 `▶` for the selected control, the control name at column 2 (`NORMAL`); the selected
 row has the `SELECTED` style in every cell. At most `height − 6` controls are visible; the first visible control
@@ -1228,8 +1356,9 @@ src/controller_layout_swapper/
   config.py          profile file load and save, error messages
   profile_edit.py    profile state and name written into profile text (tomlkit)
   swaps.py           swap pairs, control names and labels of the swap editor
-  engine.py          mapping, swaps, master switch, transition, chord, stick speed routing
+  engine.py          mapping, swaps, master switch, transition, chord, stick speed and trigger routing
   speed.py           stick speed curve (section 6a)
+  booster.py         trigger booster output (section 6b)
   evdev_codes.py     Control ↔ evdev code
   device.py          discovery, grab, read, disconnect (evdev)
   virtual_pad.py     uinput device (evdev)
@@ -1846,6 +1975,131 @@ def profile_file_name(name: str, taken: Collection[str], current: str | None) ->
 # tui.py
 COLOR_PAIRS: Mapping[int, tuple[int, int]]
 def style_attributes(*, colors: bool) -> Mapping[Style, tuple[int, int]]: ...   # (color pair, attribute bits)
+```
+
+### Stage 29 contracts
+
+```python
+# profile.py
+THRESHOLD_MIN = 0.05
+THRESHOLD_MAX = 0.95
+DEFAULT_THRESHOLD = 0.1
+
+@dataclass(frozen=True, slots=True)
+class TriggerAsButton:            # section 6, "Trigger as button"
+    trigger: Trigger
+    threshold: float
+
+type PairSwap = ButtonSwap | StickSwap | TriggerSwap | TriggerButtonSwap
+type Swap = PairSwap | TriggerAsButton
+
+@dataclass(frozen=True, slots=True)
+class ButtonMode:                 # the control a TriggerAsButton entry covers
+    trigger: Trigger
+type SharedControl = SwapControl | ButtonMode
+
+def swap_controls(swap: Swap) -> frozenset[SharedControl]: ...   # TriggerAsButton(t, _) → {ButtonMode(t)}
+def make_swap(first: SwapControl, second: SwapControl) -> PairSwap | None: ...   # pairs only, as before
+def valid_threshold(value: float) -> bool: ...                   # 0.05 ≤ value ≤ 0.95
+
+@dataclass(frozen=True, slots=True)
+class MixedSwap:                  # pair and as_button in one swap
+    path: str
+# ProfileError gains MixedSwap; config.describe_profile_error: "<path>: a swap has either pair or as_button";
+# OutOfRange of swaps[<i>].threshold: "must be 0.05 to 0.95"
+
+# swaps.py
+@dataclass(frozen=True, slots=True)
+class AsButton: ...               # the "As button" partner of LT and RT
+type Partner = SwapControl | AsButton
+def partners(first: SwapControl, swaps: Sequence[Swap]) -> tuple[Partner, ...]: ...
+#   AsButton() last for a trigger without a TriggerAsButton entry in swaps
+def partner_name(partner: Partner) -> str: ...                   # control_name, or "As button"
+def new_swap(first: SwapControl, partner: Partner) -> Swap | None: ...
+#   AsButton → TriggerAsButton(first, DEFAULT_THRESHOLD) for a trigger; None for other controls
+def pair_controls(swap: PairSwap) -> tuple[SwapControl, SwapControl]: ...
+def pair_names(swap: PairSwap) -> tuple[str, str]: ...
+def pair_text(swap: Swap) -> str: ...                            # "LB ↔ RT", "RT as button, 10%"
+def percent(value: float) -> int: ...                            # round(value × 100)
+def auto_label(swap: Swap, taken: Collection[str]) -> str: ...   # "RT button", "RT button 2"
+
+# engine.py
+Engine.set_threshold(index: int, threshold: float) -> Step
+#   IndexError: no swap at index; ValueError: not a TriggerAsButton entry, or threshold outside 0.05 … 0.95
+#   not a state change: the game trigger is recomputed with the new levels
+
+# profile_edit.py: with_swaps sets threshold of a kept TriggerAsButton entry; an added one gets
+# label, as_button, threshold, enabled
+
+# app.py
+# StepValue in the swap editor steps the threshold of the selected TriggerAsButton entry; nothing on others
+# _ChoosingPartner.options: tuple[Partner, ...]
+# SwapListEntry gains: threshold: int | None      # percent of a TriggerAsButton entry, None for a pair swap
+# messages: "<label>: threshold <p>%", with " (limit)" when the step does nothing; INFO
+
+# tui.py: in SwapEditor ← StepValue(False), → StepValue(True)
+
+# view.py: EDITOR_KEYS gains ("←→", "threshold") before ("Esc", "close"); two key rows below 50 content cells
+```
+
+### Stage 28 contracts
+
+```python
+# profile.py
+FULL_AT_MIN = 0.1
+FULL_AT_MAX = 1.0
+
+@dataclass(frozen=True, slots=True)
+class BoosterSettings:
+    enabled: bool
+    lt: float                     # full_at of the game LT
+    rt: float                     # full_at of the game RT
+
+DEFAULT_BOOSTER = BoosterSettings(enabled=False, lt=1.0, rt=1.0)
+def valid_full_at(value: float) -> bool: ...                     # 0.1 ≤ value ≤ 1.0
+def full_at(settings: BoosterSettings, trigger: Trigger) -> float: ...
+def with_full_at(settings: BoosterSettings, trigger: Trigger, value: float) -> BoosterSettings: ...
+# Profile gains: booster: BoosterSettings = DEFAULT_BOOSTER
+# DEFAULT_PROFILE_TEXT gains the [booster] section: toggle off, full_at 1.0 for lt and rt
+
+# booster.py (pure)
+def boost(value: int, full_at: float) -> int: ...               # min(255, round(value / full_at))
+
+# engine.py
+Engine.set_booster_enabled(enabled: bool) -> Step
+Engine.set_full_at(trigger: Trigger, full_at: float) -> Step     # ValueError outside 0.1 … 1.0
+Engine.booster -> BoosterSettings                                # property
+#   both recompute the game triggers from the current physical values; not state changes
+
+# profile_edit.py
+# ProfileState gains: booster: BoosterSettings
+def with_booster(text: str, booster: BoosterSettings) -> str | ProfileError: ...
+# with_state writes the booster after the speed
+
+# config.py: _RANGES gains "booster.lt.full_at" and "booster.rt.full_at": "must be 0.1 to 1"
+
+# app.py
+class FlipBooster: ...            # MainAction (t); also acts in the booster box
+class OpenBooster: ...            # MainAction (T)
+@dataclass(frozen=True, slots=True)
+class StepValue:                  # OverlayAction (← / →): full_at in the booster box, threshold in the swap editor
+    up: bool
+@dataclass(frozen=True, slots=True)
+class BoosterBox:                 # Overlay
+    booster: BoosterSettings
+    selected: Trigger
+# MoveSelection and CloseOverlay also act in the booster box
+# ScreenModel gains: booster: BoosterSettings
+# messages: "Booster: on|off", "LT booster: full at <p>%", "RT booster: full at <p>%",
+#           with " (limit)" when the step does nothing; INFO
+
+# tui.py
+# "t" → FlipBooster(), "T" → OpenBooster() on the main screen
+# in BoosterBox: ↑ MoveSelection(-1), ↓ MoveSelection(1), ← StepValue(False), → StepValue(True),
+#                "t" FlipBooster(), "T" and Esc CloseOverlay()
+
+# view.py: KeyRow("t", "booster on/off") after "c v"; KeyRow("t", "trigger booster") after the Shift "c v";
+# BOOSTER_HEIGHT = 3; WIDE_MIN_HEIGHT = 22; MIN_HEIGHT = 22
 ```
 
 ### Stage 27 contracts
@@ -2719,6 +2973,65 @@ COLOR_PAIRS = {1: cyan, 2: green, 3: yellow, 4: red, 5: black on cyan}   # foreg
   14d; the tool in a pseudo-terminal started with `--window` and `--window-font`, answering `CSI 16 t`, writes
   the preset with the estimated font size into `settings.toml` after `W` and Enter.
 
+### Stage 28: trigger booster
+
+- **AC152** `boost(value, full_at)` gives `min(255, round(value / full_at))`; `full_at = 1.0` gives the value
+  unchanged; with 0.5: 26 → 52, 64 → 128, 128 → 255.
+- **AC153** The profile has `[booster]` with `enabled` and `full_at` of `lt` and `rt` (tables, dotted keys,
+  inline tables); without it the booster is off with `full_at = 1.0`; unknown keys, wrong types and `full_at`
+  outside 0.1 … 1.0 give the errors of section 10 (`booster.lt.full_at: must be 0.1 to 1`); the default
+  profile text has the `[booster]` section with the toggle off and default values.
+- **AC154** With the booster on, each game trigger gets the boosted value of the control that drives it: with
+  `lt ↔ rt` the physical LT gets the `rt` value; a button driving a game trigger gives 0 or 255; with the booster
+  off values are unchanged; the master switch does not change the booster.
+- **AC155** `set_booster_enabled` and `set_full_at` recompute both game triggers from the current physical
+  values without releasing or muting other outputs; a muted trigger stays 0; `set_full_at` raises `ValueError`
+  outside 0.1 … 1.0.
+- **AC156** `t` flips the booster with `Booster: on|off`; `T` opens the booster box on LT; ↑ / ↓ select the
+  trigger; ← / → step `full_at` by 0.05 within 0.1 … 1.0 with `<trigger> booster: full at <p>%` and ` (limit)`;
+  `t` in the box flips the booster; Esc and `T` close it; pad input and the chord work while it is open.
+- **AC157** The `Trigger booster` panel shows `ON` / `OFF` and both values, `DIM` when off; the key table has
+  `t  booster on/off` after `c v` and `t  trigger booster` below `with Shift` after `c v` (18 rows); the wide
+  layout starts at 80 × 22, the compact layout at 48 × 22 (`needs 48 × 22`).
+- **AC158** `w` writes `booster.enabled` and both `full_at` values (tables added when missing, comments kept);
+  `● unsaved` shows while the booster differs from the file; reload reads the booster from the file; a new
+  profile from the profile list copies the current booster.
+- **AC159** README has a "Trigger booster" section, the keys `t` and Shift + `t`, and the new sizes.
+- **AC160** End to end: a profile with the booster on and `rt.full_at = 0.5`; RT 64 on the source pad comes out
+  as 128 on the virtual pad; after `t` the same RT comes out as 64.
+
+### Stage 29: trigger as button
+
+- **AC161** A swap entry with `as_button` (`"lt"` or `"rt"`) and `threshold` (0.05 … 0.95, default 0.1)
+  parses into a trigger-as-button entry; `pair` and `as_button` in one swap give `MixedSwap`; neither gives
+  `MissingKey` `swaps[<i>].pair`; `threshold` with `pair` gives `UnknownKey`; another `as_button` value gives
+  `WrongType` (`expected "lt" or "rt"`); a threshold out of range gives `OutOfRange`; two enabled entries with
+  the same trigger give `ActiveOverlap`; an entry with an enabled pair swap of the same trigger parses.
+- **AC162** An active entry gives its game trigger 255 from an input of `threshold × 255` or more and 0 below
+  `threshold × 255 / 2`, keeping the output between the levels; with `lt ↔ rt` the physical LT acts as a button
+  for the game's RT and the physical RT drives the game's LT unchanged; a button driving the game trigger and
+  the physical trigger → output button direction of a trigger ↔ button swap are unchanged; with the master
+  switch off the entry has no effect.
+- **AC163** With the booster on, an active entry still gives only 0 or 255, and its levels compare the value
+  before the booster.
+- **AC164** Turning an entry on or off is a state change (section 7); `set_threshold(index, threshold)`
+  recomputes the game trigger with the new levels without releasing or muting other outputs; it raises
+  `IndexError` for a missing index and `ValueError` for a pair swap or a threshold out of range.
+- **AC165** In the swap editor the partner list of `LT` and `RT` ends with `As button` while that trigger has no
+  entry; Enter adds `LT button` or `RT button` (` 2` … when taken), enabled, selected, with threshold 0.1; the
+  editor row shows `RT as button, 10%` (in a narrow box `10%` at the right end); the delete prompt shows
+  `RT button (RT as button, 10%)`.
+- **AC166** ← / → on a selected entry step its threshold by 0.05 within 0.05 … 0.95 with
+  `<label>: threshold <p>%` and ` (limit)`; on a pair swap they do nothing; the editor keys show
+  `←→ threshold`, in two rows in a box with less than 50 content cells.
+- **AC167** `w` writes `threshold` of an entry from the file and appends an added entry with `label`,
+  `as_button`, `threshold` and `enabled` (`[[swaps]]` table or inline table); `● unsaved` shows while a
+  threshold differs from the file.
+- **AC168** README has a "Trigger as button" section (profile keys, editor, behavior with swaps and the
+  booster).
+- **AC169** End to end: `e`, `n`, RT, `As button`, Esc, `w` writes the entry into the file; RT 30 on the source
+  pad comes out as 255 on the virtual pad, RT 10 as 0.
+
 ## 20. Test list (stage 2)
 
 All unit tests.
@@ -2941,6 +3254,57 @@ nodes by polling with a deadline. They do not write `BTN_MODE`.
 | 149 | render profile line and overlays | unit | AC74 |
 | 150 | main: preparation, start profile, exit statuses | unit | AC75 |
 | 151 | end to end: default profile at start, switch, set default | e2e | AC76 |
+
+## 20v. Test list (stage 29)
+
+| # | Test | Kind | AC |
+|---|---|---|---|
+| 283 | parse_profile: `as_button` entries for lt and rt, default threshold 0.1, thresholds 0.05 and 0.95 | unit | AC161 |
+| 284 | parse_profile errors: MixedSwap, neither pair nor as_button, threshold with pair, as_button `"rb"` and 1, thresholds 0.0 and 1.0; their messages | unit | AC161 |
+| 285 | swap_controls and ActiveOverlap: two enabled rt entries overlap; an enabled rt entry with enabled `lt ↔ rt`, `lb ↔ rt` or `rt ↔ rb` parses | unit | AC161 |
+| 286 | engine: rt entry with 0.1: RT 25 → 0, 26 → 255, 20 → 255, 13 → 255, 12 → 0; LT unchanged | unit | AC162 |
+| 287 | engine: with `lt ↔ rt` the physical LT is a button for the game's RT, the physical RT drives the game's LT | unit | AC162 |
+| 288 | engine: with `rt ↔ rb` the physical RB gives the game's RT 255 / 0 and the physical RT gives RB by `[trigger]` levels | unit | AC162 |
+| 289 | engine: master off gives the analog value; turning the entry on releases and mutes a held RT until rest | unit | AC162, AC164 |
+| 290 | engine: booster 0.5 with an entry of 0.2: RT 40 → 0 (levels before the booster), RT 60 → 255 | unit | AC163 |
+| 291 | engine: set_threshold with RT held at 30: 0.1 → 255, then 0.3 → 0; other outputs not released, nothing muted; IndexError, ValueError | unit | AC164 |
+| 292 | swaps: partners of RT end with AsButton, not with an rt entry present; first_controls; new_swap; auto_label; pair_text | unit | AC165 |
+| 293 | session: e, n, RT, As button adds `RT button` enabled and selected with its message; editor row, delete prompt | unit | AC165 |
+| 294 | session: ← / → threshold steps, limits and messages, nothing on a pair swap; unsaved and back to saved | unit | AC166, AC167 |
+| 295 | key_action: ← and → in the swap editor | unit | AC166 |
+| 296 | render: editor key line in one row at 80 × 22 and two rows at 48 × 22; entry rows wide and narrow | unit | AC165, AC166 |
+| 297 | with_swaps: threshold of a kept entry; added entry as a `[[swaps]]` table and as an inline table; comments kept | unit | AC167 |
+| 298 | FileProfileStore.save with an added entry and a changed threshold, read back | unit (tmp_path) | AC167 |
+| 299 | end to end: e, n, RT, As button, Esc, w; the file; RT 30 → 255 and RT 10 → 0 on the virtual pad | e2e | AC169 |
+
+Existing tests change with the types: `partners` gives `Partner` values; `make_swap` returns `PairSwap`.
+Checked outside the tests: a racing game with RT as button (user).
+
+## 20u. Test list (stage 28)
+
+| # | Test | Kind | AC |
+|---|---|---|---|
+| 267 | boost: full_at 1.0 keeps 0, 1, 128, 255; 0.5: 26 → 52, 64 → 128, 128 → 255, 255 → 255; 0.1: 26 → 255; 0 → 0 | unit | AC152 |
+| 268 | parse_profile: no `[booster]` gives DEFAULT_BOOSTER; values from tables, dotted keys and inline tables | unit | AC153 |
+| 269 | parse_profile errors: unknown keys, wrong types, full_at 0.05 and 1.05; 0.1 and 1.0 accepted; messages | unit | AC153 |
+| 270 | DEFAULT_PROFILE_TEXT parses with DEFAULT_BOOSTER | unit | AC153 |
+| 271 | engine: booster on, rt 0.5: RT 64 → 128, LT 64 → 64 with lt 1.0; booster off: RT 64 → 64 | unit | AC154 |
+| 272 | engine: with `lt ↔ rt` the physical LT gets the rt value; LB driving RT gives 255 | unit | AC154 |
+| 273 | engine: master off keeps the booster | unit | AC154 |
+| 274 | engine: set_booster_enabled and set_full_at recompute a held RT, no other release, no muting; a muted RT stays 0; ValueError | unit | AC155 |
+| 275 | session: t and its message; T opens the box on LT; ↑ / ↓; ← / → steps, limits, messages; t in the box; Esc and T close; pad events while open | unit | AC156 |
+| 276 | key_action: t and T on the main screen; ↑ ↓ ← → t T Esc in the booster box; other keys give nothing | unit | AC156 |
+| 277 | render: booster panel on and off at 80 × 22 and 48 × 22; booster box | unit | AC157 |
+| 278 | controls(): 18 rows with both t rows; layouts from 80 × 22 and 48 × 22; `needs 48 × 22` | unit | AC157 |
+| 279 | with_booster and with_state: tables, dotted keys, inline tables, missing tables added, comments kept, out of range | unit | AC158 |
+| 280 | session: unsaved after a booster change and back; w writes; reload reads; a new profile copies | unit | AC158 |
+| 281 | FileProfileStore.save writes the booster into a real file | unit (tmp_path) | AC158 |
+| 282 | end to end: booster on, rt 0.5: RT 64 → 128 on the virtual pad; after t, 64 | e2e | AC160 |
+
+Existing tests change with the layout and the state type: `CONTROLS`, the layout tests at 80 × 22 and
+48 × 22 (Swaps panel 3 rows lower), the size messages, the e2e screen slices and resize steps; every
+`ProfileState` gets `booster`. Checked outside the tests: the booster in a racing game (user); trigger values of
+the real pads at rest (a value above 0 at rest is raised by the booster).
 
 ## 20t. Test list (stage 27)
 
@@ -3185,10 +3549,11 @@ Known type gap: the `UInput` constructor in `evdev` 2.0.0 annotates `events` as 
 At runtime it also accepts `(code, AbsInfo)` pairs for axes, which the virtual pad needs. `virtual_pad.py`
 contains one `# type: ignore[arg-type]` for this call. mypy reports it as unused once the annotation changes.
 
-## 22. Plan: background process and tray (stages 28 to 30)
+## 22. Plan: background process and tray (stages 30 to 32)
 
 Overview of a planned change; not built. The work starts after the test period of `v0.5.0`; changes found in
-that period come first. Decisions so far (status.md Q46): a background process with a tray icon, the TUI
+that period come first, among them the trigger booster and trigger-as-button entries (stages 28 and 29).
+Decisions so far (status.md Q46): a background process with a tray icon, the TUI
 attaches to it, no start at login, the tray icon through a small pure Python D-Bus library. The open questions
 at the end are answered before the stage that needs them.
 
@@ -3261,7 +3626,7 @@ Physical pad ──► background process ──► virtual pad ──► game
 - `Activate` is the left click (open question 2); the right click shows the menu.
 - Without a `StatusNotifierWatcher` on the bus (a desktop without tray support), the background process runs
   without the icon; the menu entry opens the window and `--quit` ends it.
-- Library: chosen at the start of stage 29 by type hints (`py.typed`), maintenance, and use from the `select`
+- Library: chosen at the start of stage 31 by type hints (`py.typed`), maintenance, and use from the `select`
   loop without asyncio. Candidates: `jeepney`, `dbus-fast`. Tests run on a private session bus
   (`dbus-run-session`; `dbus-daemon` is installed on this machine).
 
@@ -3281,9 +3646,9 @@ question 1).
 
 | Stage | Content | Result |
 |---|---|---|
-| 28 | `--background`, the socket and the protocol, start and attach from the TUI, single instance, take-over, start errors passed to the TUI, `W` over the protocol, the update flow, `--quit` | closing the window keeps the tool and the virtual pad; the menu entry opens the window again with the same state; Shift+q quits everything (no tray yet) |
-| 29 | tray icon: StatusNotifierItem and dbusmenu, the icon and tooltip follow the state, left click, menu, Quit | the tool can be left in the tray |
-| 30 | Shift+q per open question 1, `Open window` with the window presets in the tray menu, README "Background and tray", check in KDE Plasma (user) | release |
+| 30 | `--background`, the socket and the protocol, start and attach from the TUI, single instance, take-over, start errors passed to the TUI, `W` over the protocol, the update flow, `--quit` | closing the window keeps the tool and the virtual pad; the menu entry opens the window again with the same state; Shift+q quits everything (no tray yet) |
+| 31 | tray icon: StatusNotifierItem and dbusmenu, the icon and tooltip follow the state, left click, menu, Quit | the tool can be left in the tray |
+| 32 | Shift+q per open question 1, `Open window` with the window presets in the tray menu, README "Background and tray", check in KDE Plasma (user) | release |
 
 ### Tests
 

@@ -31,15 +31,18 @@
 | 25 | Swap editor in the TUI: `e` opens the swap list; new swap, label, delete with a prompt; `w` writes the list (design.md sections 10 and 14, AC131–AC139, section 20r) | done; checked by the user in the installed tool; release `v0.4.0` |
 | 26 | Window presets: `--open-window` starts Konsole with a preset font and size from `settings.toml`; menu entry actions per preset; `W` saves the current window (design.md section 14d, AC140–AC149, section 20s) | done; checked by the user in KDE Plasma; release `v0.5.0` |
 | 27 | Quit with Shift+q: `Q` quits, `q` does nothing; `q  quit` below `with Shift` (design.md sections 14 and 14b, AC150–AC151, section 20t) | done; checked by the user; release `v0.5.0` |
-| 28 | Background process: the TUI attaches over a Unix socket; closing the window keeps the tool and the virtual pad (design.md section 22) | planned |
-| 29 | Tray icon: StatusNotifierItem and menu over D-Bus (design.md section 22) | planned |
-| 30 | Background and tray finished: Shift+q, tray `Open window`, README (design.md section 22) | planned |
+| 28 | Trigger booster: `[booster]` in the profile, `t` toggle, `T` box, `Trigger booster` panel, `w`; minimum 80 × 22 and 48 × 22 (design.md section 6b, AC152–AC160, section 20u) | planned |
+| 29 | Trigger as button: `as_button` entries in the swap list, threshold per entry, ← / → in the swap editor, `w` (design.md section 6, AC161–AC169, section 20v); then release `v0.6.0` | planned |
+| 30 | Background process: the TUI attaches over a Unix socket; closing the window keeps the tool and the virtual pad (design.md section 22) | planned |
+| 31 | Tray icon: StatusNotifierItem and menu over D-Bus (design.md section 22) | planned |
+| 32 | Background and tray finished: Shift+q, tray `Open window`, README (design.md section 22) | planned |
 
 ## Handoff (2026-11-28)
 
 Paused for a test period: `v0.5.0` is the working beta that the user tests in daily use. Resume with the
-changes found in it, then stage 28 (design.md section 22: overview, stages 28 to 30 and open questions 1 to 7;
-the open questions are asked before the stage that needs them, after a short picture of the behavior).
+changes found in it: stages 28 and 29 (trigger booster and trigger as button, planned 2026-11-29), then
+stage 30 (design.md section 22: overview, stages 30 to 32 and open questions 1 to 7; the open questions are
+asked before the stage that needs them, after a short picture of the behavior).
 
 State:
 
@@ -268,12 +271,14 @@ test lists in design.md section 20 and its stage sections.
 ## Next
 
 - Test period of `v0.5.0` (user); changes found in it come first.
-- Then stages 28 to 30, background process and tray (design.md section 22, overview and open questions),
-  starting with stage 28, the split into the background process and the TUI.
+- Stages 28 and 29: trigger booster and trigger as button (design.md sections 6 and 6b, stages 28 and 29);
+  then release `v0.6.0` after the user's check in a racing game.
+- Then stages 30 to 32, background process and tray (design.md section 22, overview and open questions),
+  starting with stage 30, the split into the background process and the TUI.
 
 ## Later
 
-- Start at login (systemd user service or XDG autostart); not part of stages 28 to 30.
+- Start at login (systemd user service or XDG autostart); not part of stages 30 to 32.
 - Steam Input test in SnowRunner with Steam Input on (user), when the other features are done; until then
   README "Games" tells users to turn Steam Input off.
 
@@ -327,7 +332,13 @@ test lists in design.md section 20 and its stage sections.
 | Q44 | Quit key | Shift+q (`Q`); `q` does nothing; Ctrl+C still quits; the compact key line shows `Q quit` |
 | Q45 | Steam Input | README tells users to turn it off for the game; the test with Steam Input on waits until the other features are done |
 | Q46 | Background and tray | like a program that minimizes to the tray: a background process holds the pads and the tray icon, the TUI attaches to it, no start at login, a small pure Python D-Bus library; plan in design.md section 22 |
+| Q47 | Trigger booster | per game trigger, `full_at`: full output at X % of the travel (10 … 100 %, step 5 %); its own toggle, independent of the master switch, like stick speed |
+| Q48 | Trigger as button | an entry of the swap list, toggled with `1` … `9` and applied only with the master switch on; 255 from the threshold, 0 below half of it |
+| Q49 | Trigger as button with a swap of the same trigger | combined: the entry acts on the game trigger, whichever control drives it |
+| Q50 | Threshold of a trigger-as-button entry | per entry, default 10 %, ← / → in the swap editor within 5 … 95 % |
+| Q51 | Booster keys | `t` flips the booster, `T` (Shift+t) opens the box `Trigger booster` |
 
 ## Needs hardware
 
-- none
+- Stages 28 and 29: a racing game with the booster and RT as button (user); trigger values of the real pads
+  at rest.
