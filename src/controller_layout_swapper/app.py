@@ -6,7 +6,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Protocol, assert_never
 
-from controller_layout_swapper.controls import Stick
+from controller_layout_swapper.controls import Stick, Trigger
 from controller_layout_swapper.device import Disconnected
 from controller_layout_swapper.engine import Engine, MasterChanged, Step
 from controller_layout_swapper.events import PadEvent
@@ -16,14 +16,17 @@ from controller_layout_swapper.profile import (
     DEFAULT_SPEED,
     DEFAULT_THRESHOLDS,
     MAX_SWAPS,
+    BoosterSettings,
     Profile,
     SpeedSettings,
     StickSpeed,
     Swap,
     SwapControl,
     SwapEntry,
+    full_at,
     make_swap,
     stick_speed,
+    valid_full_at,
     valid_stick_speed,
 )
 from controller_layout_swapper.profile_dir import (
@@ -44,6 +47,7 @@ from controller_layout_swapper.swaps import (
     first_controls,
     pair_text,
     partners,
+    percent,
 )
 from controller_layout_swapper.windows import (
     FONT_SIZES,
@@ -58,6 +62,7 @@ from controller_layout_swapper.windows import (
 RECONNECT_MS = 1000
 SPEED_STEP = 0.05
 DEADZONE_STEP = 0.05
+FULL_AT_STEP = 0.05
 NOT_UV_TOOL = "Update works only for an installation made with uv tool install"
 NOT_A_PRESET_WINDOW = "Open the tool from the menu to save its window"
 
@@ -200,6 +205,23 @@ class StepDeadzone:
     """Move the dead zone of game stick ``stick`` one step up or down."""
 
     stick: Stick
+    up: bool
+
+
+@dataclass(frozen=True, slots=True)
+class FlipBooster:
+    """Flip the booster toggle; also in the booster box."""
+
+
+@dataclass(frozen=True, slots=True)
+class OpenBooster:
+    """Open the booster box."""
+
+
+@dataclass(frozen=True, slots=True)
+class StepValue:
+    """Move the value of the selected row one step up or down: ``full_at`` in the booster box."""
+
     up: bool
 
 
@@ -350,6 +372,8 @@ type MainAction = (
     | FlipSpeed
     | StepSpeed
     | StepDeadzone
+    | FlipBooster
+    | OpenBooster
     | SaveProfile
     | Reload
     | FlipOnLoad
@@ -378,6 +402,7 @@ type OverlayAction = (
     | ChooseSelected
     | StepFontSize
     | FlipDefault
+    | StepValue
     | CloseOverlay
 )
 type KeyAction = MainAction | OverlayAction
@@ -510,6 +535,14 @@ class WindowSaveBox:
     default: bool
 
 
+@dataclass(frozen=True, slots=True)
+class BoosterBox:
+    """The booster box is open; ``selected`` is the trigger whose value the arrow keys step."""
+
+    booster: BoosterSettings
+    selected: Trigger
+
+
 type Overlay = (
     ProfileList
     | UnsavedPrompt
@@ -522,6 +555,7 @@ type Overlay = (
     | LabelEntry
     | SwapDeletePrompt
     | WindowSaveBox
+    | BoosterBox
 )
 
 
@@ -546,6 +580,7 @@ class ScreenModel:
     unsaved: bool
     swaps: tuple[tuple[str, bool], ...]
     speed: SpeedSettings
+    booster: BoosterSettings
     hold_ms: int
     message: str
     tone: Tone
@@ -619,6 +654,11 @@ class _DeletingSwap:
 
 
 @dataclass(frozen=True, slots=True)
+class _Boosting:
+    selected: Trigger
+
+
+@dataclass(frozen=True, slots=True)
 class _SavingWindow:
     text: str
     font_size: int
@@ -640,6 +680,7 @@ type _Mode = (
     | _Labeling
     | _DeletingSwap
     | _SavingWindow
+    | _Boosting
 )
 
 
@@ -745,10 +786,13 @@ class Session:
                 | ChooseSelected()
                 | StepFontSize()
                 | FlipDefault()
+                | StepValue()
                 | CloseOverlay()
             ):
                 if self._mode is not None:
                     self._on_overlay(self._mode, action)
+            case FlipBooster() if isinstance(self._mode, _Boosting):
+                self._flip_booster()
             case _:
                 if self._mode is None:
                     self._on_main(action)
@@ -798,6 +842,7 @@ class Session:
             unsaved=self._unsaved(),
             swaps=self._swap_toggles(),
             speed=self._engine.speed,
+            booster=self._engine.booster,
             hold_ms=self._profile.hold_ms,
             message=self._message,
             tone=self._tone,
@@ -824,6 +869,10 @@ class Session:
                 self._step_speed(stick, up=up)
             case StepDeadzone(stick=stick, up=up):
                 self._step_deadzone(stick, up=up)
+            case FlipBooster():
+                self._flip_booster()
+            case OpenBooster():
+                self._mode = _Boosting(Trigger.LT)
             case SaveProfile():
                 self._save_profile()
             case Reload():
@@ -873,8 +922,14 @@ class Session:
                     self._say("The active profile cannot be deleted", Tone.ERROR)
                 elif selected is not None:
                     self._mode = _Deleting(mode, selected)
-            case _Picking() | _Keys() | _Updating() | _Editing(), CloseOverlay():
+            case _Picking() | _Keys() | _Updating() | _Editing() | _Boosting(), CloseOverlay():
                 self._mode = None
+            case _Boosting(selected=selected), MoveSelection(step=step):
+                triggers = tuple(Trigger)
+                index = _moved(triggers.index(selected), step, len(triggers))
+                self._mode = _Boosting(triggers[index])
+            case _Boosting(selected=selected), StepValue(up=up):
+                self._step_full_at(selected, up=up)
             case _Editing(), MoveSelection(step=step):
                 self._mode = _Editing(_moved(mode.selected, step, len(self._listed)))
             case _Editing(), NewSwap():
@@ -1135,6 +1190,8 @@ class Session:
             ):
                 family = "" if self._window is None else self._window.font.family
                 return WindowSaveBox(text, family, size, columns, rows, default)
+            case _Boosting(selected=selected):
+                return BoosterBox(self._engine.booster, selected)
             case _:
                 assert_never(self._mode)
 
@@ -1161,7 +1218,13 @@ class Session:
             for listed, enabled in zip(self._listed, self._engine.state.swaps, strict=True)
         )
         saved = saved_state(self._profile)
-        return replace(saved, on_load=self._on_load, swaps=swaps, speed=self._engine.speed)
+        return replace(
+            saved,
+            on_load=self._on_load,
+            swaps=swaps,
+            speed=self._engine.speed,
+            booster=self._engine.booster,
+        )
 
     def _swap_pairs(self) -> tuple[Swap, ...]:
         return tuple(listed.swap for listed in self._listed)
@@ -1179,7 +1242,9 @@ class Session:
             SwapEntry(swap.label, swap.swap, enabled)
             for swap, enabled in zip(listed, toggles, strict=True)
         )
-        profile = replace(self._profile, swaps=entries, speed=self._engine.speed)
+        profile = replace(
+            self._profile, swaps=entries, speed=self._engine.speed, booster=self._engine.booster
+        )
         self._apply(self._engine.set_profile(profile))
 
     def _add_swap(self, first: SwapControl, second: SwapControl) -> None:
@@ -1265,6 +1330,21 @@ class Session:
             return
         self._apply(self._engine.set_stick_speed(stick, candidate))
         self._say(f"{label} stick dead zone: {deadzone:.2f}", Tone.INFO)
+
+    def _flip_booster(self) -> None:
+        enabled = not self._engine.booster.enabled
+        self._apply(self._engine.set_booster_enabled(enabled))
+        self._say(f"Booster: {'on' if enabled else 'off'}", Tone.INFO)
+
+    def _step_full_at(self, trigger: Trigger, *, up: bool) -> None:
+        current = full_at(self._engine.booster, trigger)
+        value = round(current + (FULL_AT_STEP if up else -FULL_AT_STEP), 2)
+        label = f"{control_name(trigger)} booster: full at"
+        if not valid_full_at(value):
+            self._say(f"{label} {percent(current)}% (limit)", Tone.INFO)
+            return
+        self._apply(self._engine.set_full_at(trigger, value))
+        self._say(f"{label} {percent(value)}%", Tone.INFO)
 
     def _swap_toggles(self) -> tuple[tuple[str, bool], ...]:
         """(label, enabled) of each swap of the swap list."""
@@ -1367,6 +1447,8 @@ def _listed_swaps(profile: Profile) -> tuple[_ListedSwap, ...]:
 
 
 def _with_state(profile: Profile, state: ProfileState) -> Profile:
-    """``profile`` with the on-load flag, swaps and stick speed of ``state``."""
+    """``profile`` with the on-load flag, swaps, stick speed and booster of ``state``."""
     swaps = tuple(SwapEntry(swap.label, swap.swap, swap.enabled) for swap in state.swaps)
-    return replace(profile, enabled=state.on_load, swaps=swaps, speed=state.speed)
+    return replace(
+        profile, enabled=state.on_load, swaps=swaps, speed=state.speed, booster=state.booster
+    )

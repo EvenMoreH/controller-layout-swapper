@@ -22,6 +22,7 @@ from controller_layout_swapper.swaps import (
     pair_names,
     pair_text,
     partners,
+    percent,
 )
 
 BUTTONS = tuple(Button)
@@ -211,3 +212,10 @@ class TestLabels:
 
     def test_check_label_refuses_the_label_of_another_swap(self) -> None:
         assert check_label(" Sticks", {"Sticks"}) == LabelTaken("Sticks")
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"), [(0.1, 10), (0.55, 55), (0.95, 95), (1.0, 100), (0.07, 7), (0.625, 62)]
+)
+def test_percent_rounds_to_a_whole_percentage(value: float, expected: int) -> None:
+    assert percent(value) == expected

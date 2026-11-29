@@ -59,6 +59,11 @@ def control_name(control: SwapControl) -> str:
     return _NAMES[control]
 
 
+def percent(value: float) -> int:
+    """``value`` as a whole percentage: ``round(value * 100)``."""
+    return round(value * 100)
+
+
 def pair_controls(swap: Swap) -> tuple[SwapControl, SwapControl]:
     """The two controls of ``swap``, in the order of ``ALL_CONTROLS``."""
     pair = _controls_of(swap)

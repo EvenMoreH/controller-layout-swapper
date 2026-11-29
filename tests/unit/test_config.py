@@ -16,6 +16,7 @@ from controller_layout_swapper.config import (
 )
 from controller_layout_swapper.controls import Button
 from controller_layout_swapper.profile import (
+    DEFAULT_BOOSTER,
     ActiveOverlap,
     ButtonSwap,
     DuplicateLabel,
@@ -58,7 +59,7 @@ class TestLoadProfile:
 
 
 SPEED = SpeedSettings(enabled=True, left=StickSpeed(0.35, 0.3), right=StickSpeed(0.25, 0.35))
-STATE = ProfileState(on_load=True, base=(), swaps=(), speed=SPEED)
+STATE = ProfileState(on_load=True, base=(), swaps=(), speed=SPEED, booster=DEFAULT_BOOSTER)
 PROFILE_TEXT = 'name = "Mine"   # comment\nswaps = []\n\n[speed.left_stick]\nfactor = 1.0 # left\n'
 
 
@@ -119,7 +120,9 @@ class TestSaveState:
         text = 'name = "Mine"\nenabled = true # on\n\n[[swaps]]\nlabel = "Bumpers"\npair = ["lb", "rb"]\n'
         path = profile_file(tmp_path, text)
         bumpers = SwapState("Bumpers", ButtonSwap(Button.LB, Button.RB), enabled=True, origin=0)
-        state = ProfileState(on_load=False, base=("Bumpers",), swaps=(bumpers,), speed=SPEED)
+        state = ProfileState(
+            on_load=False, base=("Bumpers",), swaps=(bumpers,), speed=SPEED, booster=DEFAULT_BOOSTER
+        )
         assert save_state(path, state) is None
         profile = load_profile(path)
         assert isinstance(profile, Profile)
@@ -184,6 +187,8 @@ PROFILE_ERROR_MESSAGES: list[tuple[ProfileError, str]] = [
     (OutOfRange("swaps"), "swaps: at most 9 swaps"),
     (OutOfRange("speed.left_stick.factor"), "speed.left_stick.factor: must be 0.1 to 2"),
     (OutOfRange("speed.right_stick.factor"), "speed.right_stick.factor: must be 0.1 to 2"),
+    (OutOfRange("booster.lt.full_at"), "booster.lt.full_at: must be 0.1 to 1"),
+    (OutOfRange("booster.rt.full_at"), "booster.rt.full_at: must be 0.1 to 1"),
     (
         OutOfRange("speed.left_stick.deadzone"),
         "speed.left_stick.deadzone: must be at least 0 and less than 1",

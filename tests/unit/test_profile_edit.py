@@ -4,7 +4,9 @@ import pytest
 
 from controller_layout_swapper.controls import Button, Trigger
 from controller_layout_swapper.profile import (
+    DEFAULT_BOOSTER,
     DEFAULT_PROFILE_TEXT,
+    BoosterSettings,
     ButtonSwap,
     MissingKey,
     OutOfRange,
@@ -22,6 +24,7 @@ from controller_layout_swapper.profile_edit import (
     SwapsDiffer,
     SwapState,
     saved_state,
+    with_booster,
     with_speed,
     with_state,
     with_swaps,
@@ -159,6 +162,99 @@ def test_with_speed_returns_the_error_of_an_invalid_profile(text: str, error: Pr
 def test_with_speed_returns_out_of_range_for_an_invalid_speed() -> None:
     speed = SpeedSettings(enabled=True, left=StickSpeed(5.0, 0.0), right=StickSpeed(1.0, 0.0))
     assert with_speed(BASE, speed) == OutOfRange("speed.left_stick.factor")
+
+
+BOOSTER = BoosterSettings(enabled=True, lt=0.75, rt=0.5)
+
+
+def boosted(text: str, booster: BoosterSettings = BOOSTER) -> str:
+    result = with_booster(text, booster)
+    assert isinstance(result, str)
+    return result
+
+
+def test_with_booster_updates_standard_tables_and_keeps_comments_and_order() -> None:
+    text = (
+        BASE
+        + "\n[booster]\nenabled = false   # on start\n"
+        + "\n[booster.lt]\nfull_at = 1.0   # share of the travel\n"
+        + "\n[booster.rt]\nfull_at = 1.0\n"
+        + "\n[chord]\nhold_ms = 800   # last\n"
+    )
+    assert boosted(text) == (
+        BASE
+        + "\n[booster]\nenabled = true   # on start\n"
+        + "\n[booster.lt]\nfull_at = 0.75   # share of the travel\n"
+        + "\n[booster.rt]\nfull_at = 0.5\n"
+        + "\n[chord]\nhold_ms = 800   # last\n"
+    )
+
+
+def test_with_booster_updates_the_default_profile_text() -> None:
+    expected = (
+        DEFAULT_PROFILE_TEXT.replace(
+            "enabled = false           # trigger", "enabled = true           # trigger"
+        )
+        .replace("full_at = 1.0             # full", "full_at = 0.75             # full")
+        .replace("[booster.rt]\nfull_at = 1.0\n", "[booster.rt]\nfull_at = 0.5\n")
+    )
+    assert boosted(DEFAULT_PROFILE_TEXT) == expected
+    assert parsed(expected).booster == BOOSTER
+
+
+def test_with_booster_updates_dotted_keys_and_inline_tables_in_place() -> None:
+    text = (
+        TOP
+        + "booster.enabled = false # a\n"
+        + "booster.lt.full_at = 1.0 # b\n"
+        + "booster.rt = { full_at = 1.0 } # c\n"
+        + SWAPS
+    )
+    assert boosted(text) == (
+        TOP
+        + "booster.enabled = true # a\n"
+        + "booster.lt.full_at = 0.75 # b\n"
+        + "booster.rt = { full_at = 0.5 } # c\n"
+        + SWAPS
+    )
+
+
+@pytest.mark.parametrize(
+    "booster_text",
+    [
+        "",
+        "\n[booster]\nenabled = false\n",
+        "\n[booster.lt]\nfull_at = 0.5\n",
+        "\n[booster]\n\n[booster.rt]\n",
+    ],
+)
+def test_with_booster_adds_missing_tables_and_keys(booster_text: str) -> None:
+    result = boosted(BASE + booster_text)
+    assert result.startswith(BASE)
+    assert parsed(result).booster == BOOSTER
+
+
+def test_with_booster_writes_a_turned_off_toggle() -> None:
+    booster = BoosterSettings(enabled=False, lt=0.1, rt=1.0)
+    assert parsed(boosted(BASE + "\n[booster]\nenabled = true\n", booster)).booster == booster
+
+
+@pytest.mark.parametrize(
+    ("text", "error"),
+    [
+        ("enabled = true\nswaps = []\n", MissingKey("name")),
+        (BASE + "\n[booster.rt]\nfull_at = 2.0\n", OutOfRange("booster.rt.full_at")),
+    ],
+)
+def test_with_booster_returns_the_error_of_an_invalid_profile(
+    text: str, error: ProfileError
+) -> None:
+    assert with_booster(text, BOOSTER) == error
+
+
+def test_with_booster_returns_out_of_range_for_an_invalid_value() -> None:
+    booster = BoosterSettings(enabled=True, lt=0.05, rt=1.0)
+    assert with_booster(BASE, booster) == OutOfRange("booster.lt.full_at")
 
 
 TWO_SWAPS = """\
@@ -327,6 +423,11 @@ def test_with_swaps_returns_the_error_of_an_invalid_profile() -> None:
     assert with_swaps("swaps = []\n", True, (), ()) == MissingKey("name")
 
 
+def test_saved_state_has_the_booster_of_the_file() -> None:
+    profile = parsed(BASE + "\n[booster]\nenabled = true\n\n[booster.rt]\nfull_at = 0.5\n")
+    assert saved_state(profile).booster == BoosterSettings(enabled=True, lt=1.0, rt=0.5)
+
+
 def test_saved_state_has_the_swaps_of_the_file_in_order() -> None:
     profile = parsed(TWO_SWAPS)
     assert saved_state(profile) == ProfileState(
@@ -334,6 +435,7 @@ def test_saved_state_has_the_swaps_of_the_file_in_order() -> None:
         base=TWO_BASE,
         swaps=(STICKS_ON, LT_RB_OFF),
         speed=profile.speed,
+        booster=profile.booster,
     )
 
 
@@ -343,17 +445,19 @@ def test_with_state_writes_switches_and_speed_into_the_default_profile() -> None
     swaps = tuple(
         replace(swap, enabled=enabled) for swap, enabled in zip(saved.swaps, toggles, strict=True)
     )
-    state = replace(saved, on_load=False, swaps=swaps, speed=SPEED)
+    state = replace(saved, on_load=False, swaps=swaps, speed=SPEED, booster=BOOSTER)
     result = with_state(DEFAULT_PROFILE_TEXT, state)
     assert isinstance(result, str)
     profile = parsed(result)
     assert not profile.enabled
     assert tuple(entry.enabled for entry in profile.swaps) == toggles
     assert profile.speed == SPEED
+    assert profile.booster == BOOSTER
+    assert "# trigger booster toggle state on start\n" in result
     assert "# master switch state on start\n" in result
     assert "# 0.1 to 2.0\n" in result
 
 
 def test_with_state_returns_swaps_differ() -> None:
-    state = ProfileState(on_load=True, base=(), swaps=(), speed=SPEED)
+    state = ProfileState(on_load=True, base=(), swaps=(), speed=SPEED, booster=DEFAULT_BOOSTER)
     assert with_state(DEFAULT_PROFILE_TEXT, state) == SwapsDiffer()

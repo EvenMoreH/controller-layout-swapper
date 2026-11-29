@@ -7,6 +7,7 @@ import pytest
 
 from controller_layout_swapper.app import (
     NAME_LIMIT,
+    BoosterBox,
     ChooseSelected,
     CloseOverlay,
     ConfirmDelete,
@@ -18,6 +19,7 @@ from controller_layout_swapper.app import (
     DeleteSelected,
     DeleteText,
     DiscardAndSwitch,
+    FlipBooster,
     FlipMaster,
     FlipOnLoad,
     FlipSpeed,
@@ -33,6 +35,7 @@ from controller_layout_swapper.app import (
     NewProfile,
     NewSwap,
     NoProfile,
+    OpenBooster,
     OpenProfiles,
     OpenSwaps,
     Overlay,
@@ -49,6 +52,7 @@ from controller_layout_swapper.app import (
     StartProfile,
     StepDeadzone,
     StepSpeed,
+    StepValue,
     SwapDeletePrompt,
     SwapEditor,
     SwapListEntry,
@@ -62,8 +66,10 @@ from controller_layout_swapper.controls import Button, Stick, StickAxis, Trigger
 from controller_layout_swapper.device import Disconnected
 from controller_layout_swapper.events import ButtonEvent, StickEvent, TriggerEvent
 from controller_layout_swapper.profile import (
+    DEFAULT_BOOSTER,
     DEFAULT_SPEED,
     MAX_SWAPS,
+    BoosterSettings,
     ButtonSwap,
     Profile,
     SpeedSettings,
@@ -93,6 +99,7 @@ def make_profile(
     master: bool = True,
     speed: SpeedSettings = DEFAULT_SPEED,
     name: str = "One-hand",
+    booster: BoosterSettings = DEFAULT_BOOSTER,
 ) -> Profile:
     return Profile(
         name=name,
@@ -101,10 +108,16 @@ def make_profile(
         thresholds=TriggerThresholds(press=0.5, release=0.4),
         swaps=swaps,
         speed=speed,
+        booster=booster,
     )
 
 
-def state_of(on_load: bool, swaps: Sequence[SwapEntry], speed: SpeedSettings) -> ProfileState:
+def state_of(
+    on_load: bool,
+    swaps: Sequence[SwapEntry],
+    speed: SpeedSettings,
+    booster: BoosterSettings = DEFAULT_BOOSTER,
+) -> ProfileState:
     """The state of a profile file whose swaps are ``swaps``, with their toggles."""
     return ProfileState(
         on_load=on_load,
@@ -114,6 +127,7 @@ def state_of(on_load: bool, swaps: Sequence[SwapEntry], speed: SpeedSettings) ->
             for index, entry in enumerate(swaps)
         ),
         speed=speed,
+        booster=booster,
     )
 
 
@@ -594,6 +608,158 @@ class TestStart:
         h.session.on_key(action, 0)
         assert h.session.screen.message == "No profile loaded"
         assert h.store.saves == []
+
+
+def booster_of(h: Harness) -> BoosterSettings:
+    return h.session.screen.booster
+
+
+class TestBooster:
+    def test_booster_key_flips_the_booster_and_writes_the_triggers(self) -> None:
+        h = Harness(make_profile(booster=BoosterSettings(enabled=False, lt=1.0, rt=0.5)))
+        h.session.on_tick(0)
+        h.pad.pending.append((TriggerEvent(Trigger.RT, 64),))
+        h.session.on_readable(10)
+        h.session.on_key(FlipBooster(), 20)
+        assert booster_of(h).enabled
+        assert h.session.screen.message == "Booster: on"
+        assert h.sink.writes[-1] == (TriggerEvent(Trigger.RT, 128),)
+        h.session.on_key(FlipBooster(), 30)
+        assert not booster_of(h).enabled
+        assert h.session.screen.message == "Booster: off"
+        assert h.sink.writes[-1] == (TriggerEvent(Trigger.RT, 64),)
+        assert h.notifier.calls == []
+
+    def test_the_box_opens_on_lt_and_the_selection_moves_between_the_triggers(self) -> None:
+        h = Harness(make_profile(booster=BoosterSettings(enabled=True, lt=1.0, rt=0.5)))
+        h.session.on_key(OpenBooster(), 0)
+        booster = BoosterSettings(enabled=True, lt=1.0, rt=0.5)
+        assert h.session.screen.overlay == BoosterBox(booster, Trigger.LT)
+        h.session.on_key(MoveSelection(1), 0)
+        assert h.session.screen.overlay == BoosterBox(booster, Trigger.RT)
+        h.session.on_key(MoveSelection(1), 0)
+        assert h.session.screen.overlay == BoosterBox(booster, Trigger.RT)
+        h.session.on_key(MoveSelection(-1), 0)
+        assert h.session.screen.overlay == BoosterBox(booster, Trigger.LT)
+
+    def test_steps_move_full_at_of_the_selected_trigger_and_write_its_output(self) -> None:
+        h = Harness(make_profile(booster=BoosterSettings(enabled=True, lt=1.0, rt=1.0)))
+        h.session.on_tick(0)
+        h.pad.pending.append((TriggerEvent(Trigger.RT, 100),))
+        h.session.on_readable(10)
+        h.session.on_key(OpenBooster(), 20)
+        h.session.on_key(MoveSelection(1), 20)
+        h.session.on_key(StepValue(up=False), 20)
+        assert booster_of(h) == BoosterSettings(enabled=True, lt=1.0, rt=0.95)
+        assert h.session.screen.message == "RT booster: full at 95%"
+        assert h.sink.writes[-1] == (TriggerEvent(Trigger.RT, 105),)
+        assert h.session.screen.overlay == BoosterBox(booster_of(h), Trigger.RT)
+        h.session.on_key(MoveSelection(-1), 30)
+        h.session.on_key(StepValue(up=False), 30)
+        assert booster_of(h) == BoosterSettings(enabled=True, lt=0.95, rt=0.95)
+        assert h.session.screen.message == "LT booster: full at 95%"
+
+    @pytest.mark.parametrize(
+        ("booster", "move", "up", "message"),
+        [
+            (BoosterSettings(True, lt=1.0, rt=1.0), 0, True, "LT booster: full at 100% (limit)"),
+            (BoosterSettings(True, lt=1.0, rt=0.1), 1, False, "RT booster: full at 10% (limit)"),
+        ],
+    )
+    def test_a_step_outside_the_range_does_nothing(
+        self, booster: BoosterSettings, move: int, up: bool, message: str
+    ) -> None:
+        h = Harness(make_profile(booster=booster))
+        h.session.on_key(OpenBooster(), 0)
+        h.session.on_key(MoveSelection(move), 0)
+        h.session.on_key(StepValue(up=up), 0)
+        assert booster_of(h) == booster
+        assert h.session.screen.message == message
+
+    def test_steps_keep_two_decimals_after_a_file_value(self) -> None:
+        h = Harness(make_profile(booster=BoosterSettings(enabled=True, lt=0.62, rt=1.0)))
+        h.session.on_key(OpenBooster(), 0)
+        for _ in range(3):
+            h.session.on_key(StepValue(up=True), 0)
+        assert booster_of(h).lt == 0.77
+        assert h.session.screen.message == "LT booster: full at 77%"
+
+    def test_the_booster_key_works_in_the_box_and_the_box_stays_open(self) -> None:
+        h = Harness(make_profile())
+        h.session.on_key(OpenBooster(), 0)
+        h.session.on_key(FlipBooster(), 0)
+        assert booster_of(h).enabled
+        assert h.session.screen.message == "Booster: on"
+        assert h.session.screen.overlay == BoosterBox(booster_of(h), Trigger.LT)
+
+    def test_close_closes_the_box(self) -> None:
+        h = Harness(make_profile())
+        h.session.on_key(OpenBooster(), 0)
+        h.session.on_key(CloseOverlay(), 0)
+        assert h.session.screen.overlay is None
+
+    def test_main_keys_do_nothing_while_the_box_is_open_and_pad_input_works(self) -> None:
+        h = Harness(make_profile(BUMPERS))
+        h.session.on_tick(0)
+        h.session.on_key(OpenBooster(), 0)
+        h.session.on_key(FlipMaster(), 0)
+        h.session.on_key(OpenBooster(), 0)
+        assert master_of(h) is True
+        assert h.session.screen.overlay == BoosterBox(DEFAULT_BOOSTER, Trigger.LT)
+        h.pad.pending.append((press(Button.LB),))
+        h.session.on_readable(10)
+        assert h.sink.writes[-1] == (press(Button.RB),)
+
+    def test_booster_changes_are_unsaved_and_saved_with_w(self) -> None:
+        h = Harness(make_profile(BUMPERS))
+        h.session.on_key(FlipBooster(), 0)
+        assert unsaved_of(h) is True
+        h.session.on_key(FlipBooster(), 0)
+        assert unsaved_of(h) is False
+        h.session.on_key(OpenBooster(), 0)
+        h.session.on_key(MoveSelection(1), 0)
+        h.session.on_key(StepValue(up=False), 0)
+        h.session.on_key(CloseOverlay(), 0)
+        assert unsaved_of(h) is True
+        h.session.on_key(SaveProfile(), 0)
+        booster = BoosterSettings(enabled=False, lt=1.0, rt=0.95)
+        assert h.store.saves == [
+            (PROFILE_PATH, state_of(True, [BUMPERS], DEFAULT_SPEED, booster)),
+        ]
+        assert unsaved_of(h) is False
+        assert booster_of(h) == booster
+
+    def test_reload_takes_the_booster_of_the_file(self) -> None:
+        h = Harness(make_profile(BUMPERS))
+        booster = BoosterSettings(enabled=True, lt=0.4, rt=0.6)
+        h.store.profiles[PROFILE_PATH] = make_profile(BUMPERS, booster=booster)
+        h.session.on_key(FlipBooster(), 0)
+        h.session.on_key(Reload(), 0)
+        assert booster_of(h) == booster
+        assert unsaved_of(h) is False
+
+    def test_a_new_profile_copies_the_current_booster(self) -> None:
+        h = Harness(make_profile(BUMPERS))
+        h.session.on_key(FlipBooster(), 0)
+        h.session.on_key(OpenProfiles(), 0)
+        h.session.on_key(NewProfile(), 0)
+        h.session.on_key(TypeText("Kid"), 0)
+        new = Path("/p/kid.toml")
+        h.store.create_results.append(new)
+        h.store.profiles[new] = make_profile(BUMPERS, name="Kid")
+        h.session.on_key(ConfirmName(), 0)
+        booster = BoosterSettings(enabled=True, lt=1.0, rt=1.0)
+        assert h.store.creates == [
+            ("Kid", PROFILE_PATH, state_of(True, [BUMPERS], DEFAULT_SPEED, booster))
+        ]
+
+    def test_editing_the_swap_list_keeps_the_booster(self) -> None:
+        h = Harness(make_profile(BUMPERS, FACE))
+        h.session.on_key(FlipBooster(), 0)
+        h.session.on_key(OpenSwaps(), 0)
+        h.session.on_key(DeleteSelected(), 0)
+        h.session.on_key(ConfirmDelete(), 0)
+        assert booster_of(h).enabled
 
 
 class TestUnsaved:
@@ -1311,6 +1477,19 @@ TONES: list[tuple[str, Callable[[Harness], tuple[str, Tone]], str, Tone]] = [
         "Right stick dead zone: 0.00 (limit)",
         Tone.INFO,
     ),
+    ("booster", lambda h: tone_after(h, FlipBooster()), "Booster: on", Tone.INFO),
+    (
+        "full at",
+        lambda h: tone_after(h, OpenBooster(), StepValue(up=False)),
+        "LT booster: full at 95%",
+        Tone.INFO,
+    ),
+    (
+        "full at limit",
+        lambda h: tone_after(h, OpenBooster(), StepValue(up=True)),
+        "LT booster: full at 100% (limit)",
+        Tone.INFO,
+    ),
 ]
 
 
@@ -1632,6 +1811,7 @@ class TestSavingTheList:
                         SwapState("LB / RT", LB_RT, enabled=True, origin=None),
                     ),
                     speed=DEFAULT_SPEED,
+                    booster=DEFAULT_BOOSTER,
                 ),
             )
         ]

@@ -1,9 +1,10 @@
 """Swap engine: maps physical pad events to virtual pad events."""
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import assert_never
 
+from controller_layout_swapper.booster import boost
 from controller_layout_swapper.controls import (
     STICK_REST_LIMIT,
     TRIGGER_REST_LIMIT,
@@ -22,6 +23,7 @@ from controller_layout_swapper.events import (
     TriggerEvent,
 )
 from controller_layout_swapper.profile import (
+    BoosterSettings,
     ButtonSwap,
     Profile,
     SpeedSettings,
@@ -30,9 +32,12 @@ from controller_layout_swapper.profile import (
     Swap,
     TriggerButtonSwap,
     TriggerSwap,
+    full_at,
     stick_speed,
     swap_controls,
+    valid_full_at,
     valid_stick_speed,
+    with_full_at,
     with_stick_speed,
 )
 from controller_layout_swapper.speed import shape
@@ -92,6 +97,8 @@ def _stick_at_rest(value: int) -> bool:
 class _Routes:
     digital: dict[Digital, Digital]
     sticks: dict[StickAxis, StickAxis]
+    trigger_sources: dict[Trigger, Digital]
+    """The physical control that drives each game trigger."""
 
 
 def _build_routes(swaps: Iterable[Swap]) -> _Routes:
@@ -111,11 +118,12 @@ def _build_routes(swaps: Iterable[Swap]) -> _Routes:
                 sticks[StickAxis.LY], sticks[StickAxis.RY] = StickAxis.RY, StickAxis.LY
             case _:
                 assert_never(swap)
-    return _Routes(digital=digital, sticks=sticks)
+    sources = {target: source for source, target in digital.items() if isinstance(target, Trigger)}
+    return _Routes(digital=digital, sticks=sticks, trigger_sources=sources)
 
 
 class Engine:
-    """Applies a profile's swaps and stick speed to physical pad events."""
+    """Applies a profile's swaps, stick speed and trigger booster to physical pad events."""
 
     _profile: Profile
     _hold_ms: int
@@ -123,6 +131,7 @@ class Engine:
     _release_level: float
     _enabled: list[bool]
     _speed: SpeedSettings
+    _booster: BoosterSettings
 
     def __init__(self, profile: Profile) -> None:
         self._master = profile.enabled
@@ -228,6 +237,24 @@ class Engine:
         self._speed = with_stick_speed(self._speed, stick, speed)
         return Step(outputs=self._recompute_sticks(), master_changed=None)
 
+    def set_booster_enabled(self, enabled: bool) -> Step:
+        """Set the booster toggle and recompute both game triggers."""
+        if enabled == self._booster.enabled:
+            return Step(outputs=(), master_changed=None)
+        self._booster = replace(self._booster, enabled=enabled)
+        return Step(outputs=self._recompute_triggers(), master_changed=None)
+
+    def set_full_at(self, trigger: Trigger, value: float) -> Step:
+        """Set ``full_at`` of game trigger ``trigger`` and recompute both game triggers.
+
+        Raises ``ValueError`` when ``value`` is outside 0.1 to 1.0.
+        """
+        if not valid_full_at(value):
+            msg = f"invalid full_at: {value}"
+            raise ValueError(msg)
+        self._booster = with_full_at(self._booster, trigger, value)
+        return Step(outputs=self._recompute_triggers(), master_changed=None)
+
     def set_profile(self, profile: Profile) -> Step:
         """Replace the profile, keeping the master switch. This is a state change."""
         out = self._rest_outputs()
@@ -239,6 +266,11 @@ class Engine:
     def speed(self) -> SpeedSettings:
         """Current speed toggle and stick values."""
         return self._speed
+
+    @property
+    def booster(self) -> BoosterSettings:
+        """Current booster toggle and trigger values."""
+        return self._booster
 
     @property
     def state(self) -> EngineState:
@@ -253,6 +285,7 @@ class Engine:
         self._release_level = profile.thresholds.release * TRIGGER_FULL
         self._enabled = [swap_entry.enabled for swap_entry in profile.swaps]
         self._speed = profile.speed
+        self._booster = profile.booster
 
     def _reset_physical(self) -> None:
         self._buttons_in.clear()
@@ -329,11 +362,11 @@ class Engine:
                 if isinstance(target, Button):
                     self._emit_button(target, pressed, out)
                 else:
-                    self._emit_trigger(target, TRIGGER_FULL if pressed else 0, out)
+                    self._drive_trigger(target, TRIGGER_FULL if pressed else 0, out)
             case TriggerEvent(trigger=trigger, value=value):
                 target = self._routes.digital[trigger]
                 if isinstance(target, Trigger):
-                    self._emit_trigger(target, value, out)
+                    self._drive_trigger(target, value, out)
                 else:
                     self._emit_trigger_as_button(target, value, out)
             case StickEvent(axis=axis):
@@ -353,6 +386,29 @@ class Engine:
             x, y = shape(x, y, stick_speed(self._speed, _STICK_OF_AXIS[out_x]))
         self._emit_stick(out_x, x, out)
         self._emit_stick(out_y, y, out)
+
+    def _drive_trigger(self, trigger: Trigger, value: int, out: list[PadEvent]) -> None:
+        """Emit game trigger ``trigger`` for the value routed to it, through the booster."""
+        if self._booster.enabled:
+            value = boost(value, full_at(self._booster, trigger))
+        self._emit_trigger(trigger, value, out)
+
+    def _recompute_triggers(self) -> tuple[PadEvent, ...]:
+        """Drive both game triggers from the current physical values; muted controls count as 0."""
+        out: list[PadEvent] = []
+        for trigger in Trigger:
+            self._drive_trigger(
+                trigger, self._source_value(self._routes.trigger_sources[trigger]), out
+            )
+        return tuple(out)
+
+    def _source_value(self, source: Digital) -> int:
+        """The value a physical control routes to a game trigger: 0 while muted."""
+        if source in self._muted:
+            return 0
+        if isinstance(source, Trigger):
+            return self._triggers_in[source]
+        return TRIGGER_FULL if source in self._buttons_in else 0
 
     def _recompute_sticks(self) -> tuple[PadEvent, ...]:
         out: list[PadEvent] = []

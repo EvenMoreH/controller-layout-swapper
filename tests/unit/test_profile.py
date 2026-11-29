@@ -4,9 +4,11 @@ import pytest
 
 from controller_layout_swapper.controls import Button, Stick, Trigger
 from controller_layout_swapper.profile import (
+    DEFAULT_BOOSTER,
     DEFAULT_PROFILE_TEXT,
     DEFAULT_SPEED,
     ActiveOverlap,
+    BoosterSettings,
     ButtonSwap,
     DuplicateLabel,
     InvalidPair,
@@ -26,9 +28,12 @@ from controller_layout_swapper.profile import (
     UnknownControl,
     UnknownKey,
     WrongType,
+    full_at,
     parse_profile,
     stick_speed,
+    valid_full_at,
     valid_stick_speed,
+    with_full_at,
     with_stick_speed,
 )
 
@@ -403,3 +408,77 @@ def test_stick_speed_and_with_stick_speed_address_one_stick() -> None:
     assert with_stick_speed(settings, Stick.LEFT, StickSpeed(0.9, 0.0)) == SpeedSettings(
         enabled=True, left=StickSpeed(0.9, 0.0), right=StickSpeed(0.6, 0.25)
     )
+
+
+def booster_of(text: str) -> BoosterSettings:
+    profile = parse_profile(BASE + text)
+    assert isinstance(profile, Profile)
+    return profile.booster
+
+
+class TestBoosterSection:
+    def test_reads_the_toggle_and_both_triggers(self) -> None:
+        text = "[booster]\nenabled = true\n\n[booster.lt]\nfull_at = 0.8\n\n[booster.rt]\nfull_at = 0.5\n"
+        assert booster_of(text) == BoosterSettings(enabled=True, lt=0.8, rt=0.5)
+
+    def test_reads_dotted_keys_and_inline_tables(self) -> None:
+        assert booster_of("booster.rt.full_at = 0.4\n") == BoosterSettings(False, lt=1.0, rt=0.4)
+        assert booster_of("booster = { enabled = true, lt = { full_at = 0.3 } }\n") == (
+            BoosterSettings(True, lt=0.3, rt=1.0)
+        )
+
+    def test_without_the_section_the_booster_is_off_with_full_at_1(self) -> None:
+        assert booster_of("") == DEFAULT_BOOSTER == BoosterSettings(False, lt=1.0, rt=1.0)
+
+    def test_applies_defaults_for_missing_keys(self) -> None:
+        assert booster_of("[booster]\nenabled = true\n") == BoosterSettings(True, lt=1.0, rt=1.0)
+        assert booster_of("[booster.lt]\n") == DEFAULT_BOOSTER
+
+    def test_accepts_integer_values_and_the_range_limits(self) -> None:
+        text = "[booster.lt]\nfull_at = 1\n[booster.rt]\nfull_at = 0.1\n"
+        assert booster_of(text) == BoosterSettings(False, lt=1.0, rt=0.1)
+
+    def test_default_profile_text_has_the_booster_section_off(self) -> None:
+        assert tomllib.loads(DEFAULT_PROFILE_TEXT)["booster"] == {
+            "enabled": False,
+            "lt": {"full_at": 1.0},
+            "rt": {"full_at": 1.0},
+        }
+        profile = parse_profile(DEFAULT_PROFILE_TEXT)
+        assert isinstance(profile, Profile)
+        assert profile.booster == DEFAULT_BOOSTER
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("booster = 3\n", WrongType("booster", "table")),
+        ("[booster]\nenabled = 1\n", WrongType("booster.enabled", "boolean")),
+        ("[booster]\nfast = true\n", UnknownKey("booster.fast")),
+        ("[booster]\nlt = 0.5\n", WrongType("booster.lt", "table")),
+        ("[booster.lt]\nfactor = 0.5\n", UnknownKey("booster.lt.factor")),
+        ('[booster.rt]\nfull_at = "x"\n', WrongType("booster.rt.full_at", "number")),
+        ("[booster.rt]\nfull_at = true\n", WrongType("booster.rt.full_at", "number")),
+        ("[booster.lt]\nfull_at = 0.05\n", OutOfRange("booster.lt.full_at")),
+        ("[booster.rt]\nfull_at = 1.05\n", OutOfRange("booster.rt.full_at")),
+        ("[booster.rt]\nfull_at = 0\n", OutOfRange("booster.rt.full_at")),
+    ],
+)
+def test_reports_booster_errors_with_their_key_path(text: str, expected: ProfileError) -> None:
+    assert parse_profile(BASE + text) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "valid"),
+    [(0.1, True), (0.5, True), (1.0, True), (0.09, False), (1.01, False), (0.0, False)],
+)
+def test_valid_full_at(value: float, valid: bool) -> None:
+    assert valid_full_at(value) is valid
+
+
+def test_full_at_and_with_full_at_address_one_trigger() -> None:
+    settings = BoosterSettings(enabled=True, lt=1.0, rt=0.5)
+    assert full_at(settings, Trigger.LT) == 1.0
+    assert full_at(settings, Trigger.RT) == 0.5
+    assert with_full_at(settings, Trigger.RT, 0.55) == BoosterSettings(True, lt=1.0, rt=0.55)
+    assert with_full_at(settings, Trigger.LT, 0.9) == BoosterSettings(True, lt=0.9, rt=0.5)

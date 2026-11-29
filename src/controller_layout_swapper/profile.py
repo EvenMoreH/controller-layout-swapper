@@ -126,8 +126,39 @@ def with_stick_speed(settings: SpeedSettings, stick: Stick, speed: StickSpeed) -
 
 
 @dataclass(frozen=True, slots=True)
+class BoosterSettings:
+    """Trigger booster toggle and ``full_at`` of the game LT and RT: full output at that share of the travel."""
+
+    enabled: bool
+    lt: float
+    rt: float
+
+
+FULL_AT_MIN = 0.1
+FULL_AT_MAX = 1.0
+DEFAULT_BOOSTER = BoosterSettings(enabled=False, lt=1.0, rt=1.0)
+
+
+def valid_full_at(value: float) -> bool:
+    """Return whether ``value`` is 0.1 to 1.0."""
+    return FULL_AT_MIN <= value <= FULL_AT_MAX
+
+
+def full_at(settings: BoosterSettings, trigger: Trigger) -> float:
+    """Return ``full_at`` of ``trigger`` in ``settings``."""
+    return settings.lt if trigger is Trigger.LT else settings.rt
+
+
+def with_full_at(settings: BoosterSettings, trigger: Trigger, value: float) -> BoosterSettings:
+    """Return ``settings`` with ``full_at`` of ``trigger`` replaced by ``value``."""
+    if trigger is Trigger.LT:
+        return replace(settings, lt=value)
+    return replace(settings, rt=value)
+
+
+@dataclass(frozen=True, slots=True)
 class Profile:
-    """A named set of swaps, with stick speed settings."""
+    """A named set of swaps, with stick speed and trigger booster settings."""
 
     name: str
     enabled: bool
@@ -135,6 +166,7 @@ class Profile:
     thresholds: TriggerThresholds
     swaps: tuple[SwapEntry, ...]
     speed: SpeedSettings = DEFAULT_SPEED
+    booster: BoosterSettings = DEFAULT_BOOSTER
 
 
 @dataclass(frozen=True, slots=True)
@@ -267,11 +299,22 @@ deadzone = 0.0            # game dead zone to skip: 0 <= deadzone < 1
 [speed.right_stick]
 factor = 1.0
 deadzone = 0.0
+
+[booster]
+enabled = false           # trigger booster toggle state on start
+
+[booster.lt]
+full_at = 1.0             # full output at this share of the trigger travel: 0.1 to 1.0
+
+[booster.rt]
+full_at = 1.0
 """
 
-_TOP_KEYS = frozenset({"name", "enabled", "chord", "trigger", "swaps", "speed"})
+_TOP_KEYS = frozenset({"name", "enabled", "chord", "trigger", "swaps", "speed", "booster"})
 _SPEED_KEYS = frozenset({"enabled", "left_stick", "right_stick"})
 _STICK_SPEED_KEYS = frozenset({"factor", "deadzone"})
+_BOOSTER_KEYS = frozenset({"enabled", "lt", "rt"})
+_TRIGGER_BOOST_KEYS = frozenset({"full_at"})
 _CHORD_KEYS = frozenset({"hold_ms"})
 _TRIGGER_KEYS = frozenset({"press", "release"})
 _SWAP_KEYS = frozenset({"label", "pair", "enabled"})
@@ -305,6 +348,7 @@ def _parse_document(document: dict[str, object]) -> Profile:
     thresholds = _parse_thresholds(_optional_table(document, "trigger"))
     swaps = _parse_swaps(document)
     speed = _parse_speed(_optional_table(document, "speed"))
+    booster = _parse_booster(_optional_table(document, "booster"))
     return Profile(
         name=name,
         enabled=enabled,
@@ -312,6 +356,7 @@ def _parse_document(document: dict[str, object]) -> Profile:
         thresholds=thresholds,
         swaps=swaps,
         speed=speed,
+        booster=booster,
     )
 
 
@@ -362,6 +407,26 @@ def _parse_stick_speed(table: dict[str, object] | None, path: str) -> StickSpeed
     if not valid_stick_speed(speed):
         raise _Invalid(OutOfRange(f"{path}.deadzone"))
     return speed
+
+
+def _parse_booster(table: dict[str, object] | None) -> BoosterSettings:
+    if table is None:
+        return DEFAULT_BOOSTER
+    _check_keys(table, _BOOSTER_KEYS, "booster.")
+    enabled = _optional_bool(table, "enabled", "booster.enabled", default=DEFAULT_BOOSTER.enabled)
+    lt = _parse_full_at(_optional_table(table, "lt", "booster."), "booster.lt", DEFAULT_BOOSTER.lt)
+    rt = _parse_full_at(_optional_table(table, "rt", "booster."), "booster.rt", DEFAULT_BOOSTER.rt)
+    return BoosterSettings(enabled=enabled, lt=lt, rt=rt)
+
+
+def _parse_full_at(table: dict[str, object] | None, path: str, default: float) -> float:
+    if table is None:
+        return default
+    _check_keys(table, _TRIGGER_BOOST_KEYS, f"{path}.")
+    value = _number(table, "full_at", default, f"{path}.full_at")
+    if not valid_full_at(value):
+        raise _Invalid(OutOfRange(f"{path}.full_at"))
+    return value
 
 
 def _parse_swaps(document: dict[str, object]) -> tuple[SwapEntry, ...]:

@@ -10,6 +10,7 @@ from contextlib import suppress
 from typing import Protocol, assert_never
 
 from controller_layout_swapper.app import (
+    BoosterBox,
     ChooseSelected,
     CloseOverlay,
     ConfirmDelete,
@@ -20,6 +21,7 @@ from controller_layout_swapper.app import (
     DeleteSelected,
     DeleteText,
     DiscardAndSwitch,
+    FlipBooster,
     FlipDefault,
     FlipMaster,
     FlipOnLoad,
@@ -33,6 +35,7 @@ from controller_layout_swapper.app import (
     NameEntry,
     NewProfile,
     NewSwap,
+    OpenBooster,
     OpenProfiles,
     OpenSwaps,
     OpenWindowSave,
@@ -51,6 +54,7 @@ from controller_layout_swapper.app import (
     StepDeadzone,
     StepFontSize,
     StepSpeed,
+    StepValue,
     SwapDeletePrompt,
     SwapEditor,
     TypeText,
@@ -115,6 +119,15 @@ _WINDOW_SAVE_ACTIONS: Mapping[int | str, KeyAction] = {
     curses.KEY_DOWN: StepFontSize(up=False),
     "\t": FlipDefault(),
 }
+_BOOSTER_ACTIONS: Mapping[int | str, KeyAction] = {
+    curses.KEY_UP: MoveSelection(-1),
+    curses.KEY_DOWN: MoveSelection(1),
+    curses.KEY_LEFT: StepValue(up=False),
+    curses.KEY_RIGHT: StepValue(up=True),
+    "t": FlipBooster(),
+    "T": CloseOverlay(),
+    ESCAPE: CloseOverlay(),
+}
 _KEYS_ACTIONS: Mapping[int | str, KeyAction] = {
     ESCAPE: CloseOverlay(),
     "?": CloseOverlay(),
@@ -139,6 +152,8 @@ _LETTER_ACTIONS: Mapping[str, KeyAction] = {
     "U": RequestUpdate(),
     "e": OpenSwaps(),
     "W": OpenWindowSave(),
+    "t": FlipBooster(),
+    "T": OpenBooster(),
 }
 TICK_S = 0.05
 CELL_TIMEOUT_S = 0.2
@@ -352,6 +367,8 @@ def key_action(key: int | str, overlay: Overlay | None) -> KeyAction | None:
             return _PICKER_ACTIONS.get(key)
         case WindowSaveBox():
             return _WINDOW_SAVE_ACTIONS.get(key) or _name_action(key)
+        case BoosterBox():
+            return _BOOSTER_ACTIONS.get(key)
         case _:
             assert_never(overlay)
 

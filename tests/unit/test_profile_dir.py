@@ -6,8 +6,10 @@ import pytest
 from controller_layout_swapper.config import ProfileInvalid, ProfileNotFound, ProfileUnreadable
 from controller_layout_swapper.controls import Button, Trigger
 from controller_layout_swapper.profile import (
+    DEFAULT_BOOSTER,
     DEFAULT_PROFILE_TEXT,
     DEFAULT_SPEED,
+    BoosterSettings,
     ButtonSwap,
     MissingKey,
     Profile,
@@ -451,12 +453,22 @@ class TestFileProfileStore:
         store, directory = self.store(tmp_path)
         a = write(directory.profiles / "a.toml", profile_text("A"))
         speed = SpeedSettings(enabled=True, left=StickSpeed(0.5, 0.1), right=StickSpeed(1.0, 0.0))
-        assert store.save(a, ProfileState(on_load=False, base=(), swaps=(), speed=speed)) is None
+        booster = BoosterSettings(enabled=True, lt=1.0, rt=0.45)
+        assert (
+            store.save(
+                a,
+                ProfileState(on_load=False, base=(), swaps=(), speed=speed, booster=booster),
+            )
+            is None
+        )
         loaded = parse_profile(a.read_text(encoding="utf-8"))
         assert isinstance(loaded, Profile)
-        assert (loaded.enabled, loaded.speed) == (False, speed)
+        assert (loaded.enabled, loaded.speed, loaded.booster) == (False, speed, booster)
         assert store.save(
-            a, ProfileState(on_load=False, base=("X",), swaps=(X_SWAP,), speed=speed)
+            a,
+            ProfileState(
+                on_load=False, base=("X",), swaps=(X_SWAP,), speed=speed, booster=DEFAULT_BOOSTER
+            ),
         ) == (f"{a}: swaps differ from the loaded profile")
 
     def test_create_copies_the_source_with_the_name_and_state(self, tmp_path: Path) -> None:
@@ -464,7 +476,9 @@ class TestFileProfileStore:
         a = write(directory.profiles / "a.toml", profile_text("A", "  # copied comment"))
         speed = SpeedSettings(enabled=True, left=StickSpeed(0.5, 0.1), right=StickSpeed(1.0, 0.0))
         created = store.create(
-            "Copy", a, ProfileState(on_load=False, base=(), swaps=(), speed=speed)
+            "Copy",
+            a,
+            ProfileState(on_load=False, base=(), swaps=(), speed=speed, booster=DEFAULT_BOOSTER),
         )
         assert created == directory.profiles / "copy.toml"
         text = created.read_text(encoding="utf-8")
@@ -477,7 +491,9 @@ class TestFileProfileStore:
     def test_create_reports_a_source_that_differs_or_is_missing(self, tmp_path: Path) -> None:
         store, directory = self.store(tmp_path)
         a = write(directory.profiles / "a.toml", profile_text("A"))
-        state = ProfileState(on_load=True, base=("X",), swaps=(X_SWAP,), speed=DEFAULT_SPEED)
+        state = ProfileState(
+            on_load=True, base=("X",), swaps=(X_SWAP,), speed=DEFAULT_SPEED, booster=DEFAULT_BOOSTER
+        )
         assert store.create("Copy", a, state) == f"{a}: swaps differ from the loaded profile"
         missing = directory.profiles / "missing.toml"
         assert store.create("Copy", missing, None) == f"{missing}: file not found"
@@ -500,6 +516,7 @@ class TestFileProfileStore:
             ),
         ),
         speed=DEFAULT_SPEED,
+        booster=DEFAULT_BOOSTER,
     )
     EDITED_TEXT = (
         'name = "Edit"\nenabled = true\n\n'

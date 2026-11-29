@@ -31,23 +31,23 @@
 | 25 | Swap editor in the TUI: `e` opens the swap list; new swap, label, delete with a prompt; `w` writes the list (design.md sections 10 and 14, AC131–AC139, section 20r) | done; checked by the user in the installed tool; release `v0.4.0` |
 | 26 | Window presets: `--open-window` starts Konsole with a preset font and size from `settings.toml`; menu entry actions per preset; `W` saves the current window (design.md section 14d, AC140–AC149, section 20s) | done; checked by the user in KDE Plasma; release `v0.5.0` |
 | 27 | Quit with Shift+q: `Q` quits, `q` does nothing; `q  quit` below `with Shift` (design.md sections 14 and 14b, AC150–AC151, section 20t) | done; checked by the user; release `v0.5.0` |
-| 28 | Trigger booster: `[booster]` in the profile, `t` toggle, `T` box, `Trigger booster` panel, `w`; minimum 80 × 22 and 48 × 22 (design.md section 6b, AC152–AC160, section 20u) | planned |
+| 28 | Trigger booster: `[booster]` in the profile, `t` toggle, `T` box, `Trigger booster` panel, `w`; minimum 80 × 22 and 48 × 22 (design.md section 6b, AC152–AC160, section 20u) | done; the racing game check by the user comes with stage 29, before `v0.6.0` |
 | 29 | Trigger as button: `as_button` entries in the swap list, threshold per entry, ← / → in the swap editor, `w` (design.md section 6, AC161–AC169, section 20v); then release `v0.6.0` | planned |
 | 30 | Background process: the TUI attaches over a Unix socket; closing the window keeps the tool and the virtual pad (design.md section 22) | planned |
 | 31 | Tray icon: StatusNotifierItem and menu over D-Bus (design.md section 22) | planned |
 | 32 | Background and tray finished: Shift+q, tray `Open window`, README (design.md section 22) | planned |
 
-## Handoff (2026-11-28)
+## Handoff (2026-11-29)
 
-Paused for a test period: `v0.5.0` is the working beta that the user tests in daily use. Resume with the
-changes found in it: stages 28 and 29 (trigger booster and trigger as button, planned 2026-11-29), then
-stage 30 (design.md section 22: overview, stages 30 to 32 and open questions 1 to 7; the open questions are
+`v0.5.0` is the working beta that the user tests in daily use. Stage 28 (trigger booster) is done on `main`;
+resume with stage 29 (trigger as button, design.md section 6, AC161–AC169, section 20v), then release `v0.6.0`
+after the user's check in a racing game, then stage 30 (design.md section 22: overview, stages 30 to 32 and open questions 1 to 7; the open questions are
 asked before the stage that needs them, after a short picture of the behavior).
 
 State:
 
-- `main` is clean and pushed to both remotes; nothing is in progress. Commits after `v0.5.0` change only
-  design.md (section 22) and status.md; the code, tests and README are those of `v0.5.0`.
+- `main` is pushed to both remotes; nothing is in progress. After `v0.5.0`: the plans in design.md
+  (section 22, stages 28 and 29) and stage 28 (code, tests, README).
 - Release `v0.5.0` (commit `1533b1e`, stages 26 and 27): tag on both remotes, GitHub release
   `https://github.com/EvenMoreH/controller-layout-swapper/releases/tag/v0.5.0`. `uv tool install` from GitHub
   into a separate directory gives `controller-layout-swapper 0.5.0 (1533b1e)`.
@@ -61,7 +61,7 @@ State:
   helper over HTTPS). `main` is pushed to both remotes.
 - `uv tool install git+https://github.com/EvenMoreH/controller-layout-swapper.git` into a separate directory
   installs `evdev-binary` without a build and gives a working command.
-- `scripts/check.sh`: format, lint and strict type check clean; 1115 tests pass (unit, integration with a
+- `scripts/check.sh`: format, lint and strict type check clean; 1229 tests pass (unit, integration with a
   uinput test source pad, end to end in a pseudo-terminal read with `pyte`; one end to end test installs a copy
   with `uv tool install --offline` into a temporary directory and runs `U` with a fake `uv`; the window preset
   end to end tests use a fake `konsole` on `PATH` and answer `CSI 16 t` from the test terminal).
@@ -265,14 +265,27 @@ test lists in design.md section 20 and its stage sections.
   compact key line ends with `Q quit`. README "Keys". Existing tests changed with the key: `CONTROLS`, the
   section row in the style tests one row up, the compact key line, the overlay key tests use `Q`, `q` is an
   unmapped key, and the e2e tests quit with `Q`. 1115 tests pass.
+- Stage 28: `booster.py` (`boost`); `[booster]` in the profile (`BoosterSettings`, `full_at` 0.1 to 1.0,
+  errors with their key path); the engine boosts each game trigger from the control that drives it and
+  recomputes both triggers on a booster change without a release; `t`, `T` and the booster box (↑ ↓ ← → `t`
+  Esc `T`); the `Trigger booster` panel (rows 10–12, the Swaps panel 3 rows lower); `t` rows in the key table
+  (18 rows); minimum 80 × 22 and 48 × 22; `w`, reload, `● unsaved` and a new profile carry the booster;
+  `percent` in `swaps.py`. README "Trigger booster", keys and sizes. Existing tests changed with the layout
+  and the state type: `CONTROLS`, the layout tests at 80 × 22 and 48 × 22, the size messages, the overlay rows
+  at 48 × 22, the control list scroll test with 17 names (15 controls fit at 48 × 22), the e2e screen slices
+  and resize steps, `ProfileState` with `booster`. The end to end booster test fails with `boost` broken and
+  with `t` unmapped. 1229 tests pass.
 - tomlkit: a table appended to `[[swaps]]` after a table that ends the file follows it without an empty line,
   so the tool adds one; deleting every `[[swaps]]` table gives `swaps = []` before the other top-level keys.
 
 ## Next
 
 - Test period of `v0.5.0` (user); changes found in it come first.
-- Stages 28 and 29: trigger booster and trigger as button (design.md sections 6 and 6b, stages 28 and 29);
-  then release `v0.6.0` after the user's check in a racing game.
+- Stage 29: trigger as button (design.md section 6, stage 29); then release `v0.6.0` after the user's check
+  in a racing game (booster and RT as button).
+- Question for the user: window presets accept `rows` from 20 (design.md section 14d), while the screen now
+  needs 22 rows; a preset with 20 or 21 rows opens the size message. Raising the range to 22 makes existing
+  files with 20 or 21 rows invalid.
 - Then stages 30 to 32, background process and tray (design.md section 22, overview and open questions),
   starting with stage 30, the split into the background process and the TUI.
 

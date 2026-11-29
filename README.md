@@ -114,16 +114,17 @@ with Konsole, so after a start the exit status is the one of Konsole.
 ### Screen
 
 The screen shows the controller, the profile (name, file, `★ default`, the on-load flag, `● unsaved`), the
-profile switch in large block letters, the stick speed and the swaps in panels, and the last message (`✔`
-done, `✖` error). The profile list, the swap editor and the prompts open as boxes in the middle.
+profile switch in large block letters, the stick speed, the trigger booster and the swaps in panels, and the
+last message (`✔` done, `✖` error). The profile list, the swap editor, the booster box and the prompts open as
+boxes in the middle.
 
 | Terminal size | Layout |
 |---|---|
-| 80 × 20 cells or more | the panels on the left, all keys in the `Controls` panel on the right |
-| 48 × 20 cells or more | the panels without the `Controls` panel, one line of keys; `?` shows all keys in a box |
+| 80 × 22 cells or more | the panels on the left, all keys in the `Controls` panel on the right |
+| 48 × 22 cells or more | the panels without the `Controls` panel, one line of keys; `?` shows all keys in a box |
 | smaller | the terminal size and the size needed |
 
-The text size is the font size of the terminal: a larger font gives fewer cells, and below 80 × 20 the compact
+The text size is the font size of the terminal: a larger font gives fewer cells, and below 80 × 22 the compact
 layout is shown. With `NO_COLOR` set to a non-empty value, the screen uses bold, dim and reverse text instead
 of colors.
 
@@ -140,7 +141,9 @@ of colors.
 | `c` / `v` | right stick `factor` − 0.05 / + 0.05 |
 | Shift + `z` / `x` | left stick `deadzone` − 0.05 / + 0.05 |
 | Shift + `c` / `v` | right stick `deadzone` − 0.05 / + 0.05 |
-| `w` | write the on-load flag, the swaps and their toggles, and the stick speed into the profile file |
+| `t` | switch the trigger booster on or off |
+| Shift + `t` | open the booster box (see [Trigger booster](#trigger-booster)) |
+| `w` | write the on-load flag, the swaps and their toggles, the stick speed and the trigger booster into the profile file |
 | `r` | reload the profile file |
 | `o` | switch the on-load flag of the profile on or off |
 | `p` | open the profile list |
@@ -152,9 +155,10 @@ of colors.
 The `Controls` panel and the `?` box list the keys pressed with Shift below the line `with Shift`.
 
 `w` writes the current state of the tool into the profile file, so the next load begins with it: the on-load
-flag (`enabled`), the swaps of the swap editor with their toggles (`swaps`, `swaps[].enabled`) and the stick
-speed (`speed.enabled`, and `factor` and `deadzone` of both sticks). Comments and all other content of the file
-stay; missing keys and `[speed]` tables are added. Nothing is written, and the error is shown, when the file
+flag (`enabled`), the swaps of the swap editor with their toggles (`swaps`, `swaps[].enabled`), the stick
+speed (`speed.enabled`, and `factor` and `deadzone` of both sticks) and the trigger booster (`booster.enabled`,
+and `full_at` of both triggers). Comments and all other content of the file stay; missing keys and `[speed]`
+and `[booster]` tables are added. Nothing is written, and the error is shown, when the file
 is missing, is not a valid profile, or its swaps changed since the profile was loaded or written (labels and
 their order; `r` loads them).
 
@@ -219,12 +223,13 @@ Profile list (`p`):
 The list shows each file with its `name`; a file with an error is listed with the error and cannot be
 loaded. While the list is open, the other keys do nothing; the controller and the L3 + R3 combination work.
 
-- Loading a profile is a switch: the swaps, stick speed and the profile switch (by its on-load flag) come from
-  the file. With unsaved changes (on-load flag, swaps, swap toggles or stick speed different from the file as
-  last loaded or saved; the screen shows `● unsaved`), a prompt asks first: `w` saves and loads, `n`
+- Loading a profile is a switch: the swaps, stick speed, trigger booster and the profile switch (by its
+  on-load flag) come from the file. With unsaved changes (on-load flag, swaps, swap toggles, stick speed or
+  trigger booster different from the file as last loaded or saved; the screen shows `● unsaved`), a prompt
+  asks first: `w` saves and loads, `n`
   discards the changes and loads, Esc goes back.
 - A new profile is a copy of the active profile file with the new name and the current on-load flag, swaps,
-  swap toggles and stick speed; comments stay. The active profile file is not changed. Without an active profile,
+  swap toggles, stick speed and trigger booster; comments stay. The active profile file is not changed. Without an active profile,
   the new file is the built-in profile (the one written to `one-hand-right.toml`) with the new name. The new
   profile becomes the active one.
 - The file name comes from the name: lower case, accents removed (`Zażółć gęślą` → `zazolc-gesla.toml`),
@@ -270,6 +275,15 @@ deadzone = 0.0            # 0 or more, less than 1
 [speed.right_stick]
 factor = 0.3
 deadzone = 0.35
+
+[booster]
+enabled = false           # trigger booster on start
+
+[booster.lt]
+full_at = 1.0             # 0.1 to 1.0
+
+[booster.rt]
+full_at = 0.5
 ```
 
 Controls: `a`, `b`, `x`, `y`, `lb`, `rb`, `back`, `start`, `guide`, `l3`, `r3`, `lt`, `rt`, `left_stick`,
@@ -313,6 +327,30 @@ Finding the game's dead zone while the game runs:
 
 The values belong to the game's sticks: with the `left_stick` / `right_stick` swap active, the physical left
 stick moves the game's right stick with the `right_stick` values. The direction of the stick is kept.
+
+### Trigger booster
+
+The trigger booster makes a trigger reach full output before it is fully pressed, for players who cannot hold
+a trigger all the way down (full throttle in a racing game). Each trigger has a value `full_at`, the share of
+the trigger travel at which the game receives the trigger fully pressed; below it the output rises in
+proportion. With `full_at = 0.5`, a trigger pressed 25 % gives 50 % and a trigger pressed halfway or more
+gives 100 %.
+
+The booster has its own on/off switch (`booster.enabled`, key `t`), independent of the profile switch.
+Without a `[booster]` section, the booster is off and both triggers use `full_at = 1.0` (no change).
+
+Shift + `t` opens the booster box:
+
+| Key | Action |
+|---|---|
+| ↑ / ↓ | select LT or RT |
+| ← / → | `full_at` of the selected trigger − 0.05 / + 0.05, from 0.1 to 1.0 |
+| `t` | switch the booster on or off |
+| Esc, Shift + `t` | close the box |
+
+Changes apply at once, also to a trigger held down; `w` writes them into the profile file. The values belong
+to the game's triggers: with the `lt` / `rt` swap active, the physical LT drives the game's RT with the `rt`
+value. A trigger driven by a button is fully pressed or released and stays so.
 
 ### Menu entry
 

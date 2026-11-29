@@ -3,6 +3,7 @@ import curses
 import pytest
 
 from controller_layout_swapper.app import (
+    BoosterBox,
     ChooseSelected,
     CloseOverlay,
     ConfirmDelete,
@@ -13,6 +14,7 @@ from controller_layout_swapper.app import (
     DeleteSelected,
     DeleteText,
     DiscardAndSwitch,
+    FlipBooster,
     FlipDefault,
     FlipMaster,
     FlipOnLoad,
@@ -26,6 +28,7 @@ from controller_layout_swapper.app import (
     NameEntry,
     NewProfile,
     NewSwap,
+    OpenBooster,
     OpenProfiles,
     OpenSwaps,
     OpenWindowSave,
@@ -42,6 +45,7 @@ from controller_layout_swapper.app import (
     StepDeadzone,
     StepFontSize,
     StepSpeed,
+    StepValue,
     SwapDeletePrompt,
     SwapEditor,
     TypeText,
@@ -49,7 +53,8 @@ from controller_layout_swapper.app import (
     UpdatePrompt,
     WindowSaveBox,
 )
-from controller_layout_swapper.controls import Stick
+from controller_layout_swapper.controls import Stick, Trigger
+from controller_layout_swapper.profile import DEFAULT_BOOSTER
 from controller_layout_swapper.tui import COLOR_PAIRS, colors_enabled, key_action, style_attributes
 from controller_layout_swapper.view import Style
 
@@ -79,6 +84,8 @@ from controller_layout_swapper.view import Style
         ("U", RequestUpdate()),
         ("e", OpenSwaps()),
         ("W", OpenWindowSave()),
+        ("t", FlipBooster()),
+        ("T", OpenBooster()),
     ],
 )
 def test_key_action_maps_main_screen_keys(key: str, action: KeyAction) -> None:
@@ -103,6 +110,7 @@ PICKER = ControlPicker(title="New swap: first control", options=(), selected=0)
 LABEL = LabelEntry(text="")
 SWAP_DELETE = SwapDeletePrompt(label="Sticks", pair="Left stick ↔ Right stick")
 WINDOW_SAVE = WindowSaveBox("Side screen", "Hack", 13, 93, 27, default=True)
+BOOSTER = BoosterBox(DEFAULT_BOOSTER, Trigger.LT)
 
 
 @pytest.mark.parametrize(
@@ -176,6 +184,13 @@ WINDOW_SAVE = WindowSaveBox("Side screen", "Hack", 13, 93, 27, default=True)
         (WINDOW_SAVE, "W", TypeText("W")),
         (WINDOW_SAVE, "ł", TypeText("ł")),
         (WINDOW_SAVE, " ", TypeText(" ")),
+        (BOOSTER, curses.KEY_UP, MoveSelection(-1)),
+        (BOOSTER, curses.KEY_DOWN, MoveSelection(1)),
+        (BOOSTER, curses.KEY_LEFT, StepValue(up=False)),
+        (BOOSTER, curses.KEY_RIGHT, StepValue(up=True)),
+        (BOOSTER, "t", FlipBooster()),
+        (BOOSTER, "T", CloseOverlay()),
+        (BOOSTER, "\x1b", CloseOverlay()),
     ],
 )
 def test_key_action_maps_overlay_keys(overlay: Overlay, key: int | str, action: KeyAction) -> None:
@@ -220,6 +235,14 @@ def test_key_action_maps_overlay_keys(overlay: Overlay, key: int | str, action: 
         (SWAP_DELETE, "\n"),
         (WINDOW_SAVE, curses.KEY_LEFT),
         (WINDOW_SAVE, curses.KEY_DC),
+        (BOOSTER, " "),
+        (BOOSTER, "1"),
+        (BOOSTER, "s"),
+        (BOOSTER, "w"),
+        (BOOSTER, "Q"),
+        (BOOSTER, "\n"),
+        (EDITOR, "t"),
+        (LIST, "T"),
     ],
 )
 def test_key_action_returns_none_for_other_overlay_keys(overlay: Overlay, key: int | str) -> None:

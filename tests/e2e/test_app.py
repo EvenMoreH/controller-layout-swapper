@@ -364,6 +364,32 @@ def test_save_key_writes_the_on_load_flag_swaps_and_speed_into_the_profile_file(
         assert process.wait(timeout=STARTUP_S) == 0
 
 
+PROFILE_BOOSTED = PROFILE + "\n[booster]\nenabled = true\n\n[booster.rt]\nfull_at = 0.5\n"
+RT_64 = 257  # 257 of 0 to 1023 is 64 of 0 to 255
+
+
+def test_the_booster_raises_rt_on_the_virtual_pad_and_t_turns_it_off(
+    tmp_path: Path, source_pad: UInput
+) -> None:
+    profile = tmp_path / "profile.toml"
+    profile.write_text(PROFILE_BOOSTED, encoding="utf-8")
+    source_path = os.fsdecode(source_pad.device.path)
+    with running_tool(tmp_path, source_path, profile) as (process, terminal, virtual_path, _):
+        reader = InputDevice(virtual_path)
+        try:
+            source_pad.write(ecodes.EV_ABS, ecodes.ABS_RZ, RT_64)
+            source_pad.syn()
+            assert read_raw(reader, 2) == [(ecodes.EV_ABS, ecodes.ABS_RZ, 128), SYN]
+            terminal.type("t")
+            assert read_raw(reader, 2) == [(ecodes.EV_ABS, ecodes.ABS_RZ, 64), SYN]
+            terminal.type("t")
+            assert read_raw(reader, 2) == [(ecodes.EV_ABS, ecodes.ABS_RZ, 128), SYN]
+        finally:
+            reader.close()
+        terminal.type("Q")
+        assert process.wait(timeout=STARTUP_S) == 0
+
+
 def test_the_default_profile_is_loaded_at_start_and_the_list_switches_and_sets_the_default(
     tmp_path: Path, source_pad: UInput
 ) -> None:
@@ -464,10 +490,12 @@ SCREEN_LEFT = [
     left("Left   1.00  " + "█" * 5 + "░" * 5 + "  dead zone 0.00"),
     left("Right  1.00  " + "█" * 5 + "░" * 5 + "  dead zone 0.00"),
     bottom(48),
+    top("Trigger booster", 48, "OFF"),
+    left("LT  full at 100%      RT  full at 100%"),
+    bottom(48),
     top("Swaps", 48),
     left("1 ■ Bumpers"),
     bottom(48),
-    " " * 48,
     " " * 48,
     " " * 48,
     " " * 48,
@@ -500,14 +528,14 @@ def test_the_screen_shows_the_panels_in_colors_and_the_profile_list_box(
         assert lines[0].startswith(" Controller Layout Swapper ")
         assert "● controller-layout-swapper" in lines[0]
         assert lines[0].endswith(f"  {source_path} ")
-        assert lines[1:19] == SCREEN_PANELS
-        assert lines[19:23] == [" " * 80] * 4
+        assert lines[1:21] == SCREEN_PANELS
+        assert lines[21:23] == [" " * 80] * 2
         assert lines[23].startswith(" ✔ Controller connected: controller-layout-swapper")
         title = reader.screen.buffer[0][1]
         assert (title.data, title.fg, title.bold) == ("C", "cyan", True)
         letter = reader.screen.buffer[3][34]
         assert (letter.data, letter.fg, letter.bg, letter.bold) == ("█", "green", "default", True)
-        line, section = reader.screen.buffer[12][50], reader.screen.buffer[12][53]
+        line, section = reader.screen.buffer[13][50], reader.screen.buffer[13][53]
         assert (line.data, line.fg, line.bold) == ("─", "default", False)
         assert (section.data, section.fg, section.bold) == ("w", "cyan", True)
 
@@ -527,10 +555,10 @@ def test_the_screen_shows_the_panels_in_colors_and_the_profile_list_box(
         reader.wait_for(lambda lines: lines[9] == SCREEN_PANELS[8], time.monotonic() + STARTUP_S)
 
         terminal.type("?")
-        lines = reader.wait_for(lambda lines: "Keys" in lines[2], time.monotonic() + STARTUP_S)
-        assert [line[24:56] for line in lines[2:22]] == [
+        lines = reader.wait_for(lambda lines: "Keys" in lines[1], time.monotonic() + STARTUP_S)
+        assert [line[24:56] for line in lines[1:23]] == [
             top("Keys", 32),
-            *CONTROLS_A[1:17],
+            *CONTROLS_A[1:19],
             "├" + "─" * 30 + "┤",
             boxed("Esc close", 28),
             bottom(32),
@@ -552,7 +580,7 @@ def test_no_color_draws_with_attributes_only(tmp_path: Path, source_pad: UInput)
     ):
         reader = ScreenReader(terminal)
         lines = reader.wait_for(connected, time.monotonic() + STARTUP_S)
-        assert lines[1:19] == SCREEN_PANELS
+        assert lines[1:21] == SCREEN_PANELS
         letter = reader.screen.buffer[3][34]
         assert (letter.data, letter.fg, letter.bold, letter.reverse) == (
             "█",
@@ -580,32 +608,32 @@ def test_a_resize_redraws_the_screen_at_the_new_size(tmp_path: Path, source_pad:
         )
         assert lines[0].endswith(f"  {source_path} ")
         assert lines[29].startswith(" ✔ Controller connected: controller-layout-swapper")
-        terminal.resize(60, 20)
-        reader.resize(60, 20)
+        terminal.resize(60, 22)
+        reader.resize(60, 22)
         process.send_signal(signal.SIGWINCH)
         lines = reader.wait_for(
-            lambda lines: lines[19] == COMPACT_KEYS.ljust(60), time.monotonic() + STARTUP_S
+            lambda lines: lines[21] == COMPACT_KEYS.ljust(60), time.monotonic() + STARTUP_S
         )
         assert lines[1] == top("Profile", 42) + top("Switch", 18)
-        assert lines[18].startswith(" ✔ Controller connected: controller-layout-swapper")
-        terminal.resize(46, 20)
-        reader.resize(46, 20)
+        assert lines[20].startswith(" ✔ Controller connected: controller-layout-swapper")
+        terminal.resize(46, 22)
+        reader.resize(46, 22)
         process.send_signal(signal.SIGWINCH)
         lines = reader.wait_for(
-            lambda lines: "Terminal too small" in lines[10], time.monotonic() + STARTUP_S
+            lambda lines: "Terminal too small" in lines[11], time.monotonic() + STARTUP_S
         )
-        assert lines[10] == (
-            "  Terminal too small: 46 \N{MULTIPLICATION SIGN} 20, needs 48 \N{MULTIPLICATION SIGN} 20  "
+        assert lines[11] == (
+            "  Terminal too small: 46 \N{MULTIPLICATION SIGN} 22, needs 48 \N{MULTIPLICATION SIGN} 22  "
         )
-        terminal.resize(48, 19)
-        reader.resize(48, 19)
+        terminal.resize(48, 21)
+        reader.resize(48, 21)
         process.send_signal(signal.SIGWINCH)
         lines = reader.wait_for(
-            lambda lines: "48 \N{MULTIPLICATION SIGN} 19" in lines[9], time.monotonic() + STARTUP_S
+            lambda lines: "48 \N{MULTIPLICATION SIGN} 21" in lines[10], time.monotonic() + STARTUP_S
         )
         assert (
-            lines[9]
-            == "   Terminal too small: 48 \N{MULTIPLICATION SIGN} 19, needs 48 \N{MULTIPLICATION SIGN} 20   "
+            lines[10]
+            == "   Terminal too small: 48 \N{MULTIPLICATION SIGN} 21, needs 48 \N{MULTIPLICATION SIGN} 22   "
         )
         terminal.type("Q")
         assert process.wait(timeout=STARTUP_S) == 0

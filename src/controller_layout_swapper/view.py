@@ -8,6 +8,7 @@ from enum import Enum
 from typing import assert_never
 
 from controller_layout_swapper.app import (
+    BoosterBox,
     Connected,
     ControlPicker,
     DeletePrompt,
@@ -27,12 +28,14 @@ from controller_layout_swapper.app import (
     Waiting,
     WindowSaveBox,
 )
-from controller_layout_swapper.profile import SpeedSettings
+from controller_layout_swapper.controls import Trigger
+from controller_layout_swapper.profile import BoosterSettings, SpeedSettings, full_at
+from controller_layout_swapper.swaps import control_name, percent
 
 WIDE_MIN_WIDTH = 80
-WIDE_MIN_HEIGHT = 20
+WIDE_MIN_HEIGHT = 22
 MIN_WIDTH = 48
-MIN_HEIGHT = 20
+MIN_HEIGHT = 22
 TITLE = "Controller Layout Swapper"
 ELLIPSIS = "…"
 TIMES = "\N{MULTIPLICATION SIGN}"
@@ -46,6 +49,10 @@ SECTION_LEAD = "── "
 SWITCH_WIDTH = 18
 PROFILE_HEIGHT = 5
 SPEED_HEIGHT = 4
+BOOSTER_HEIGHT = 3
+BOOSTER_RT_COLUMN = 22
+BOOSTER_BOX_WIDTH = 40
+BOOSTER_VALUE_COLUMN = 4
 VALUE_COLUMN = 13
 FACTOR_COLUMN = 7
 BAR_COLUMN = 13
@@ -95,6 +102,7 @@ EDITOR_KEYS = (
     ("Esc", "close"),
 )
 PICKER_KEYS = (("Enter", "choose"), ("Esc", "back"))
+BOOSTER_KEYS = (("←→", "- +"), ("t", "on/off"), ("Esc", "close"))
 LIST_KEYS = (
     ("Enter", "load"),
     ("d", "default"),
@@ -169,12 +177,14 @@ def controls(hold_ms: int) -> tuple[ControlRow, ...]:
         KeyRow("s", "stick speed on/off"),
         KeyRow("z x", "left speed - +"),
         KeyRow("c v", "right speed - +"),
+        KeyRow("t", "booster on/off"),
         KeyRow("o", "on at load on/off"),
         KeyRow("w r", "save/reload profile"),
         KeyRow("p", "profiles"),
         SectionRow(SHIFT_SECTION),
         KeyRow("z x", "left dead zone - +"),
         KeyRow("c v", "right dead zone - +"),
+        KeyRow("t", "trigger booster"),
         KeyRow("w", "save window"),
         KeyRow("u", "update the tool"),
         KeyRow("q", "quit"),
@@ -364,7 +374,9 @@ def _compact_screen(canvas: _Canvas, model: ScreenModel) -> None:
 
 
 def _panels(canvas: _Canvas, model: ScreenModel, width: int, last_row: int) -> None:
-    """The Profile and Switch panels, then the Stick speed and Swaps panels, from row 1, ``width`` cells wide.
+    """The Profile and Switch panels, then the Stick speed, Trigger booster and Swaps panels, from row 1.
+
+    The panels are ``width`` cells wide.
 
     The Swaps panel ends at ``last_row`` or earlier.
     """
@@ -377,7 +389,13 @@ def _panels(canvas: _Canvas, model: ScreenModel, width: int, last_row: int) -> N
     speed = ("ON", Style.ON) if model.speed.enabled else ("OFF", Style.OFF)
     _frame(canvas, speed_row, 0, (width, SPEED_HEIGHT), "Stick speed", speed)
     _speed_panel(canvas, speed_row + 1, 2, model.speed)
-    swaps_row = speed_row + SPEED_HEIGHT
+    booster_row = speed_row + SPEED_HEIGHT
+    _frame(
+        canvas, booster_row, 0, (width, BOOSTER_HEIGHT), "Trigger booster", _on_off(model.booster)
+    )
+    for trigger, col in ((Trigger.LT, 2), (Trigger.RT, 2 + BOOSTER_RT_COLUMN)):
+        _booster_value(canvas, booster_row + 1, col, model.booster, trigger)
+    swaps_row = booster_row + BOOSTER_HEIGHT
     lines = _swap_lines(model.swaps, width - 4, last_row - swaps_row - 1)
     not_applied = ("not applied", Style.DIM) if not model.master and model.swaps else None
     _frame(canvas, swaps_row, 0, (width, max(1, len(lines)) + 2), "Swaps", not_applied)
@@ -449,6 +467,29 @@ def _speed_panel(canvas: _Canvas, row: int, col: int, speed: SpeedSettings) -> N
         end = canvas.put(line, col + BAR_COLUMN, "█" * filled, bar_style)
         canvas.put(line, end, "░" * (BAR_CELLS - filled), Style.DIM)
         canvas.put(line, col + DEADZONE_COLUMN, f"dead zone {stick.deadzone:.2f}", Style.DIM)
+
+
+def _on_off(booster: BoosterSettings) -> Part:
+    return ("ON", Style.ON) if booster.enabled else ("OFF", Style.OFF)
+
+
+def _booster_value(
+    canvas: _Canvas,
+    row: int,
+    col: int,
+    booster: BoosterSettings,
+    trigger: Trigger,
+    style: Style | None = None,
+) -> None:
+    """``LT  full at <p>%`` from ``col``; ``style`` replaces the styles of the row (the selected box row)."""
+    name_style, value_style = (
+        (style, style)
+        if style is not None
+        else (Style.NORMAL, Style.NORMAL if booster.enabled else Style.DIM)
+    )
+    canvas.put(row, col, control_name(trigger), name_style)
+    text = f"full at {percent(full_at(booster, trigger)):>3}%"
+    canvas.put(row, col + BOOSTER_VALUE_COLUMN, text, value_style)
 
 
 def _swap_lines(swaps: tuple[tuple[str, bool], ...], width: int, rows: int) -> list[list[Part]]:
@@ -602,6 +643,8 @@ def _overlay(canvas: _Canvas, overlay: Overlay, hold_ms: int) -> None:
             )
         case WindowSaveBox():
             _window_save_box(canvas, overlay)
+        case BoosterBox():
+            _booster_box(canvas, overlay)
         case _:
             assert_never(overlay)
 
@@ -706,6 +749,22 @@ def _swap_editor_row(
     canvas.put(row, col + EDITOR_LABEL_COLUMN, label, style(Style.NORMAL))
     pair = _fit(entry.pair, width - EDITOR_PAIR_COLUMN)
     canvas.put(row, col + EDITOR_PAIR_COLUMN, pair, style(Style.DIM))
+
+
+def _booster_box(canvas: _Canvas, box: BoosterBox) -> None:
+    width = min(canvas.width - OVERLAY_MARGIN, BOOSTER_BOX_WIDTH)
+    inner = width - 4
+    row, col = _box(canvas, (width, 6), "Trigger booster")
+    _right_title(canvas, row - 1, col - 2 + width, _on_off(box.booster))
+    for offset, trigger in enumerate(Trigger):
+        selected = trigger is box.selected
+        if selected:
+            canvas.put(row + offset, col - 1, " " * (inner + 2), Style.SELECTED)
+            canvas.put(row + offset, col, "▶", Style.SELECTED)
+        style = Style.SELECTED if selected else None
+        _booster_value(canvas, row + offset, col + 2, box.booster, trigger, style)
+    canvas.put(row + 2, col - 2, "├" + "─" * (width - 2) + "┤", Style.BORDER)
+    _keys(canvas, row + 3, col, BOOSTER_KEYS, inner)
 
 
 def _control_picker(canvas: _Canvas, picker: ControlPicker) -> None:

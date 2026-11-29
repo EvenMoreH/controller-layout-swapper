@@ -11,6 +11,8 @@ from controller_layout_swapper.controls import Button, Stick, Trigger
 from controller_layout_swapper.profile import (
     FACTOR_MAX,
     FACTOR_MIN,
+    FULL_AT_MAX,
+    FULL_AT_MIN,
     HOLD_MS_MAX,
     HOLD_MS_MIN,
     MAX_SWAPS,
@@ -149,6 +151,10 @@ _RANGES = {
             ("factor", f"must be {FACTOR_MIN:g} to {FACTOR_MAX:g}"),
             ("deadzone", "must be at least 0 and less than 1"),
         )
+    },
+    **{
+        f"booster.{trigger}.full_at": f"must be {FULL_AT_MIN:g} to {FULL_AT_MAX:g}"
+        for trigger in Trigger
     },
 }
 

@@ -10,6 +10,7 @@ from controller_layout_swapper.events import (
     TriggerEvent,
 )
 from controller_layout_swapper.profile import (
+    BoosterSettings,
     ButtonSwap,
     Profile,
     SpeedSettings,
@@ -459,6 +460,99 @@ class TestStickSpeed:
         with pytest.raises(ValueError, match="invalid stick speed"):
             engine.set_stick_speed(Stick.LEFT, speed)
         assert engine.speed.left == NEUTRAL
+
+
+def booster_profile(
+    *entries: SwapEntry,
+    lt: float = 1.0,
+    rt: float = 1.0,
+    enabled: bool = True,
+    master: bool = True,
+) -> Profile:
+    return Profile(
+        name="booster",
+        enabled=master,
+        hold_ms=1000,
+        thresholds=TriggerThresholds(press=0.5, release=0.4),
+        swaps=entries,
+        booster=BoosterSettings(enabled=enabled, lt=lt, rt=rt),
+    )
+
+
+class TestTriggerBooster:
+    def test_each_game_trigger_uses_its_own_value(self) -> None:
+        engine = Engine(booster_profile(rt=0.5))
+        assert outputs(engine, TriggerEvent(Trigger.RT, 64)) == (TriggerEvent(Trigger.RT, 128),)
+        assert outputs(engine, TriggerEvent(Trigger.LT, 64)) == (TriggerEvent(Trigger.LT, 64),)
+        assert outputs(engine, TriggerEvent(Trigger.RT, 200)) == (TriggerEvent(Trigger.RT, 255),)
+
+    def test_with_the_toggle_off_triggers_pass_unchanged(self) -> None:
+        engine = Engine(booster_profile(lt=0.5, rt=0.5, enabled=False))
+        assert outputs(engine, TriggerEvent(Trigger.RT, 64), TriggerEvent(Trigger.LT, 30)) == (
+            TriggerEvent(Trigger.RT, 64),
+            TriggerEvent(Trigger.LT, 30),
+        )
+
+    def test_the_booster_applies_with_the_master_switch_off(self) -> None:
+        engine = Engine(booster_profile(entry(TriggerSwap()), lt=0.5, master=False))
+        assert outputs(engine, TriggerEvent(Trigger.LT, 50)) == (TriggerEvent(Trigger.LT, 100),)
+
+    def test_the_value_belongs_to_the_game_trigger_across_a_trigger_swap(self) -> None:
+        engine = Engine(booster_profile(entry(TriggerSwap()), rt=0.5))
+        assert outputs(engine, TriggerEvent(Trigger.LT, 64)) == (TriggerEvent(Trigger.RT, 128),)
+        assert outputs(engine, TriggerEvent(Trigger.RT, 64)) == (TriggerEvent(Trigger.LT, 64),)
+
+    def test_a_button_driving_a_game_trigger_gives_full_and_zero(self) -> None:
+        engine = Engine(booster_profile(entry(TriggerButtonSwap(Trigger.RT, Button.LB)), rt=0.9))
+        assert outputs(engine, press(Button.LB)) == (TriggerEvent(Trigger.RT, 255),)
+        assert outputs(engine, release(Button.LB)) == (TriggerEvent(Trigger.RT, 0),)
+
+    def test_set_booster_enabled_recomputes_triggers_without_a_release(self) -> None:
+        engine = Engine(booster_profile(rt=0.5, enabled=False))
+        outputs(engine, TriggerEvent(Trigger.RT, 64), press(Button.A))
+        assert engine.set_booster_enabled(True) == Step(
+            outputs=(TriggerEvent(Trigger.RT, 128),), master_changed=None
+        )
+        assert engine.booster == BoosterSettings(enabled=True, lt=1.0, rt=0.5)
+        assert engine.set_booster_enabled(True) == Step(outputs=(), master_changed=None)
+        assert outputs(engine, release(Button.A)) == (release(Button.A),)
+        assert outputs(engine, TriggerEvent(Trigger.RT, 30)) == (TriggerEvent(Trigger.RT, 60),)
+        assert engine.set_booster_enabled(False).outputs == (TriggerEvent(Trigger.RT, 30),)
+
+    def test_set_full_at_recomputes_the_game_trigger(self) -> None:
+        engine = Engine(booster_profile())
+        outputs(engine, TriggerEvent(Trigger.LT, 40))
+        assert engine.set_full_at(Trigger.LT, 0.5) == Step(
+            outputs=(TriggerEvent(Trigger.LT, 80),), master_changed=None
+        )
+        assert engine.booster == BoosterSettings(enabled=True, lt=0.5, rt=1.0)
+
+    def test_set_full_at_with_the_toggle_off_only_stores_the_value(self) -> None:
+        engine = Engine(booster_profile(enabled=False))
+        outputs(engine, TriggerEvent(Trigger.RT, 40))
+        assert engine.set_full_at(Trigger.RT, 0.5).outputs == ()
+        assert engine.booster.rt == 0.5
+
+    def test_a_muted_trigger_stays_zero_when_the_booster_changes(self) -> None:
+        engine = Engine(booster_profile(entry(TriggerSwap(), enabled=False)))
+        outputs(engine, TriggerEvent(Trigger.RT, 100))
+        assert engine.set_swap(0, enabled=True).outputs == (TriggerEvent(Trigger.RT, 0),)
+        assert engine.set_full_at(Trigger.LT, 0.5).outputs == ()
+        assert engine.set_booster_enabled(False).outputs == ()
+        assert outputs(engine, TriggerEvent(Trigger.RT, 5)) == (TriggerEvent(Trigger.LT, 5),)
+
+    @pytest.mark.parametrize("value", [0.05, 1.05, 0.0])
+    def test_set_full_at_rejects_values_out_of_range(self, value: float) -> None:
+        engine = Engine(booster_profile())
+        with pytest.raises(ValueError, match="invalid full_at"):
+            engine.set_full_at(Trigger.RT, value)
+        assert engine.booster.rt == 1.0
+
+    def test_set_profile_takes_the_booster_of_the_new_profile(self) -> None:
+        engine = make_engine()
+        engine.set_profile(booster_profile(lt=0.5))
+        assert engine.booster == BoosterSettings(enabled=True, lt=0.5, rt=1.0)
+        assert outputs(engine, TriggerEvent(Trigger.LT, 50)) == (TriggerEvent(Trigger.LT, 100),)
 
 
 class TestSetProfile:

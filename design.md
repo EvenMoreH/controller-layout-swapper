@@ -2020,7 +2020,7 @@ def new_swap(first: SwapControl, partner: Partner) -> Swap | None: ...
 def pair_controls(swap: PairSwap) -> tuple[SwapControl, SwapControl]: ...
 def pair_names(swap: PairSwap) -> tuple[str, str]: ...
 def pair_text(swap: Swap) -> str: ...                            # "LB ↔ RT", "RT as button, 10%"
-def percent(value: float) -> int: ...                            # round(value × 100)
+# percent (stage 28) also gives the threshold percentage
 def auto_label(swap: Swap, taken: Collection[str]) -> str: ...   # "RT button", "RT button 2"
 
 # engine.py
@@ -2077,6 +2077,9 @@ def with_booster(text: str, booster: BoosterSettings) -> str | ProfileError: ...
 # with_state writes the booster after the speed
 
 # config.py: _RANGES gains "booster.lt.full_at" and "booster.rt.full_at": "must be 0.1 to 1"
+
+# swaps.py
+def percent(value: float) -> int: ...                            # round(value × 100), for <p> in the texts
 
 # app.py
 class FlipBooster: ...            # MainAction (t); also acts in the booster box

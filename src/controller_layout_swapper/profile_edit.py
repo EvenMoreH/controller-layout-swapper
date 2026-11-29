@@ -8,6 +8,7 @@ import tomlkit
 from tomlkit.items import AoT, Array
 
 from controller_layout_swapper.profile import (
+    BoosterSettings,
     Profile,
     ProfileError,
     SpeedSettings,
@@ -39,6 +40,7 @@ class ProfileState:
     swaps: tuple[SwapState, ...]
     """The swaps from the file in file order, then the added ones."""
     speed: SpeedSettings
+    booster: BoosterSettings
 
 
 def saved_state(profile: Profile) -> ProfileState:
@@ -51,6 +53,7 @@ def saved_state(profile: Profile) -> ProfileState:
             for index, entry in enumerate(profile.swaps)
         ),
         speed=profile.speed,
+        booster=profile.booster,
     )
 
 
@@ -63,11 +66,14 @@ type EditError = ProfileError | SwapsDiffer
 
 
 def with_state(text: str, state: ProfileState) -> str | EditError:
-    """Return ``text`` with the master switch, swap toggles and stick speed of ``state``."""
+    """Return ``text`` with the on-load flag, swaps, stick speed and booster of ``state``."""
     switched = with_swaps(text, state.on_load, state.base, state.swaps)
     if not isinstance(switched, str):
         return switched
-    return with_speed(switched, state.speed)
+    sped = with_speed(switched, state.speed)
+    if not isinstance(sped, str):
+        return sped
+    return with_booster(sped, state.booster)
 
 
 def with_name(text: str, name: str) -> str | ProfileError:
@@ -172,6 +178,23 @@ def with_speed(text: str, speed: SpeedSettings) -> str | ProfileError:
     return _checked(tomlkit.dumps(document))
 
 
+def with_booster(text: str, booster: BoosterSettings) -> str | ProfileError:
+    """Return ``text`` with ``booster`` as its ``[booster]`` values, or the error of ``text``.
+
+    ``text`` must parse as a valid profile. Other keys, comments and the order stay. The result is
+    checked with ``parse_profile``; its error is returned when ``booster`` is out of range.
+    """
+    current = parse_profile(text)
+    if not isinstance(current, Profile):
+        return current
+    document = tomlkit.parse(text)
+    table = _table(document, "booster")
+    table["enabled"] = booster.enabled
+    for key, value in (("lt", booster.lt), ("rt", booster.rt)):
+        _table(table, key)["full_at"] = value
+    return _checked(tomlkit.dumps(document))
+
+
 def _checked(text: str) -> str | ProfileError:
     """Return ``text``, or its error when it is not a valid profile."""
     result = parse_profile(text)
@@ -183,7 +206,7 @@ def _table(parent: MutableMapping[str, object], key: str) -> MutableMapping[str,
     if key not in parent:
         parent[key] = tomlkit.table()
     child = parent[key]
-    # parse_profile has checked that "speed" and its stick keys are tables.
+    # parse_profile has checked that "speed", "booster" and their keys are tables.
     if not isinstance(child, MutableMapping):
         raise TypeError(f"{key} is not a table")
     return child
