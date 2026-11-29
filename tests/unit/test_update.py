@@ -7,12 +7,15 @@ import pytest
 
 from controller_layout_swapper.update import (
     RECEIPT_FILE,
+    OtherInstall,
     TerminalIO,
+    UvTool,
     find_uv,
+    home_relative,
+    installation,
     is_uv_tool,
     restart_command,
     update_and_restart,
-    update_version,
     upgrade_command,
 )
 from controller_layout_swapper.version import installed_label
@@ -67,13 +70,29 @@ class TestIsUvTool:
         assert is_uv_tool(tmp_path) is False
 
 
-class TestUpdateVersion:
-    def test_the_installed_label_in_a_uv_tool_environment(self, tmp_path: Path) -> None:
-        (tmp_path / RECEIPT_FILE).write_text("[tool]\n", encoding="utf-8")
-        assert update_version(tmp_path) == installed_label()
+class TestHomeRelative:
+    @pytest.mark.parametrize(
+        ("path", "shown"),
+        [
+            ("/home/user/repo/.venv", "~/repo/.venv"),
+            ("/home/user", "~"),
+            ("/opt/tool", "/opt/tool"),
+            ("/home/userx/.venv", "/home/userx/.venv"),
+        ],
+    )
+    def test_the_home_directory_is_shown_as_tilde(self, path: str, shown: str) -> None:
+        assert home_relative(Path(path), Path("/home/user")) == shown
 
-    def test_none_in_another_environment(self, tmp_path: Path) -> None:
-        assert update_version(tmp_path) is None
+
+class TestInstallation:
+    def test_a_uv_tool_environment_gives_the_installed_label(self, tmp_path: Path) -> None:
+        (tmp_path / RECEIPT_FILE).write_text("[tool]\n", encoding="utf-8")
+        assert installation(tmp_path, Path("/nowhere")) == UvTool(installed_label())
+
+    def test_another_environment_gives_its_path(self, tmp_path: Path) -> None:
+        prefix = tmp_path / ".venv"
+        prefix.mkdir()
+        assert installation(prefix, tmp_path) == OtherInstall("~/.venv")
 
 
 class TestFindUv:

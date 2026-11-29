@@ -53,6 +53,7 @@ from controller_layout_swapper.swaps import (
     partners,
     percent,
 )
+from controller_layout_swapper.update import Installation, OtherInstall, UvTool
 from controller_layout_swapper.windows import (
     FONT_SIZES,
     MAX_WINDOWS,
@@ -68,7 +69,7 @@ SPEED_STEP = 0.05
 DEADZONE_STEP = 0.05
 FULL_AT_STEP = 0.05
 THRESHOLD_STEP = 0.05
-NOT_UV_TOOL = "Update works only for an installation made with uv tool install"
+NOT_UV_TOOL = "Not a uv tool install"
 NOT_A_PRESET_WINDOW = "Open the tool from the menu to save its window"
 
 
@@ -713,11 +714,11 @@ class Session:
         device_path: str | None,
         store: ProfileStore,
         *,
-        update_version: str | None = None,
+        installation: Installation,
         window: OpenedWindow | None = None,
         windows: WindowStore | None = None,
     ) -> None:
-        """``update_version`` is the installed version label; ``None`` outside a ``uv tool`` installation.
+        """``installation`` is the environment the tool runs from, for the update key.
 
         ``window`` is the preset the window was opened with (``--window``); ``windows`` stores presets.
         """
@@ -734,7 +735,7 @@ class Session:
         self._pad: PadSource | None = None
         self._next_attempt_ms: int | None = None
         self._quit = False
-        self._update_version = update_version
+        self._installation = installation
         self._update = False
         self._mode: _Mode | None = None
         match start:
@@ -891,10 +892,13 @@ class Session:
             case ShowKeys():
                 self._mode = _Keys()
             case RequestUpdate():
-                if self._update_version is None:
-                    self._say(NOT_UV_TOOL, Tone.ERROR)
-                else:
-                    self._mode = _Updating(self._update_version)
+                match self._installation:
+                    case UvTool(version=version):
+                        self._mode = _Updating(version)
+                    case OtherInstall(prefix=prefix):
+                        self._say(f"{NOT_UV_TOOL}: {prefix}", Tone.ERROR)
+                    case _:
+                        assert_never(self._installation)
             case OpenSwaps():
                 if self._path is None:
                     self._say("No profile loaded", Tone.ERROR)

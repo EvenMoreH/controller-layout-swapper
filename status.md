@@ -33,14 +33,17 @@
 | 27 | Quit with Shift+q: `Q` quits, `q` does nothing; `q  quit` below `with Shift` (design.md sections 14 and 14b, AC150–AC151, section 20t) | done; checked by the user; release `v0.5.0` |
 | 28 | Trigger booster: `[booster]` in the profile, `t` toggle, `T` box, `Trigger booster` panel, `w`; minimum 80 × 22 and 48 × 22 (design.md section 6b, AC152–AC160, section 20u) | done; checked by the user in a racing game; release `v0.6.0` |
 | 29 | Trigger as button: `as_button` entries in the swap list, threshold per entry, ← / → in the swap editor, `w` (design.md section 6, AC161–AC169, section 20v); then release `v0.6.0` | done; checked by the user in a racing game; release `v0.6.0` |
+| 29a | Path in the `U` message outside a `uv tool` installation: `Not a uv tool install: <sys.prefix>`, home as `~` (design.md section 14c, AC170, section 20w) | done; not released |
 | 30 | Background process: the TUI attaches over a Unix socket; closing the window keeps the tool and the virtual pad (design.md section 22) | planned |
 | 31 | Tray icon: StatusNotifierItem and menu over D-Bus (design.md section 22) | planned |
 | 32 | Background and tray finished: Shift+q, tray `Open window`, README (design.md section 22) | planned |
 
-## Handoff (2026-11-29)
+## Handoff (2026-11-30)
 
 `v0.6.0` (stages 28 and 29: trigger booster and trigger as button, checked by the user in a racing game) is
-released; the user installs it with `U`. Next is stage 30 (design.md section 22: overview, stages 30 to 32 and open questions 1 to 7; the open questions are
+released; the user installs it with `U`. Stage 29a (path in the `U` message, found in the test period of
+`v0.6.0`: `U` in the repository `.venv` showed the message without saying which copy runs) is done and not
+released. Next is stage 30 (design.md section 22: overview, stages 30 to 32 and open questions 1 to 7; the open questions are
 asked before the stage that needs them, after a short picture of the behavior).
 
 State:
@@ -62,7 +65,7 @@ State:
   helper over HTTPS). `main` is pushed to both remotes.
 - `uv tool install git+https://github.com/EvenMoreH/controller-layout-swapper.git` into a separate directory
   installs `evdev-binary` without a build and gives a working command.
-- `scripts/check.sh`: format, lint and strict type check clean; 1309 tests pass (unit, integration with a
+- `scripts/check.sh`: format, lint and strict type check clean; 1313 tests pass (unit, integration with a
   uinput test source pad, end to end in a pseudo-terminal read with `pyte`; one end to end test installs a copy
   with `uv tool install --offline` into a temporary directory and runs `U` with a fake `uv`; the window preset
   end to end tests use a fake `konsole` on `PATH` and answer `CSI 16 t` from the test terminal).
@@ -285,6 +288,10 @@ test lists in design.md section 20 and its stage sections.
   threshold at the end of narrow rows; `w` writes a changed threshold and appends entries. README "Trigger as
   button" and the swap editor. The end to end test fails with the levels off and with a wrong `as_button` in
   the file. 1309 tests pass.
+- Stage 29a: `update.py` `UvTool`, `OtherInstall`, `Installation`, `home_relative`, `installation` (replaces
+  `update_version`); `Session(installation=…)`; `U` outside a `uv tool` installation shows
+  `Not a uv tool install: <sys.prefix>` with the home directory as `~`. The unit test of the message and the end
+  to end test fail with the path left out. 1313 tests pass.
 - tomlkit: a table appended to `[[swaps]]` after a table that ends the file follows it without an empty line,
   so the tool adds one; deleting every `[[swaps]]` table gives `swaps = []` before the other top-level keys.
 

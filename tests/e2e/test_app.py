@@ -797,23 +797,26 @@ def test_w_and_enter_save_the_window_with_the_estimated_font_size(
         assert process.wait(timeout=STARTUP_S) == 0
 
 
-NOT_UV_TOOL = "Update works only for an installation made with uv tool install"
+NOT_UV_TOOL = "Not a uv tool install"
 FAKE_UV = """#!/bin/sh
 echo "fake uv: $*"
 """
 
 
-def test_the_update_key_outside_a_uv_tool_install_shows_the_message(
+def test_the_update_key_outside_a_uv_tool_install_shows_the_message_with_its_path(
     tmp_path: Path, source_pad: UInput
 ) -> None:
     profile_home(tmp_path)
     source_path = os.fsdecode(source_pad.device.path)
-    with running_tool(tmp_path, source_path) as (process, terminal, _, _):
+    prefix = Path(sys.prefix)
+    message = f"✖ {NOT_UV_TOOL}: ~/{prefix.name}"
+    env = {"HOME": str(prefix.parent)}
+    with running_tool(tmp_path, source_path, extra_env=env) as (process, terminal, _, _):
         reader = ScreenReader(terminal)
         reader.wait_for(connected, time.monotonic() + STARTUP_S)
         terminal.type("U")
         lines = reader.wait_for(
-            lambda lines: NOT_UV_TOOL in lines[23], time.monotonic() + STARTUP_S
+            lambda lines: lines[23].strip() == message, time.monotonic() + STARTUP_S
         )
         assert "Update" not in "".join(lines[:23])
         terminal.type("Q")

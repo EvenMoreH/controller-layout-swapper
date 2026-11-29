@@ -19,6 +19,7 @@ from controller_layout_swapper.app import (
 )
 from controller_layout_swapper.profile import DEFAULT_PROFILE_TEXT, Profile, parse_profile
 from controller_layout_swapper.profile_dir import TooManyWindows
+from controller_layout_swapper.update import OtherInstall
 from controller_layout_swapper.windows import CellSize, Font, WindowPreset
 
 from .fakes import FakeFinder, FakeOpener, FakePad, FakeStore, RecordingNotifier, RecordingSink
@@ -75,6 +76,7 @@ def session(window: OpenedWindow | None, store: FakeWindowStore) -> Session:
         FakeFinder("/dev/input/event26"),
         None,
         FakeStore({PROFILE_PATH: profile}),
+        installation=OtherInstall("~/repo/.venv"),
         window=window,
         windows=store,
     )

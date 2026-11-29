@@ -51,7 +51,7 @@ from controller_layout_swapper.profile_dir import (
     trash_dir,
 )
 from controller_layout_swapper.tui import run
-from controller_layout_swapper.update import TerminalIO, update_and_restart, update_version
+from controller_layout_swapper.update import TerminalIO, installation, update_and_restart
 from controller_layout_swapper.version import installed_version
 from controller_layout_swapper.virtual_pad import UinputAccess, VirtualPad, uinput_access
 from controller_layout_swapper.windows import KONSOLE, parse_font_text
@@ -221,7 +221,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         finder,
         options.device,
         store,
-        update_version=update_version(Path(sys.prefix)),
+        installation=installation(Path(sys.prefix), Path(os.path.expanduser("~"))),
         window=options.window,
         windows=FileWindowStore(
             directory,

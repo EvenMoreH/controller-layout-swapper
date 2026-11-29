@@ -3,6 +3,7 @@
 import os
 import subprocess
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
@@ -43,9 +44,36 @@ def is_uv_tool(prefix: Path) -> bool:
     return (prefix / RECEIPT_FILE).is_file()
 
 
-def update_version(prefix: Path) -> str | None:
-    """The installed version label for the update prompt; ``None`` when ``prefix`` is not a ``uv tool`` environment."""
-    return installed_label() if is_uv_tool(prefix) else None
+@dataclass(frozen=True, slots=True)
+class UvTool:
+    """An environment made by ``uv tool install``; ``version`` is the installed version label."""
+
+    version: str
+
+
+@dataclass(frozen=True, slots=True)
+class OtherInstall:
+    """An environment not made by ``uv tool install``; ``prefix`` is its path, the home directory as ``~``."""
+
+    prefix: str
+
+
+type Installation = UvTool | OtherInstall
+
+
+def home_relative(path: Path, home: Path) -> str:
+    """``path`` with ``home`` shown as ``~``; unchanged when it is outside ``home``."""
+    if not path.is_relative_to(home):
+        return str(path)
+    rest = path.relative_to(home)
+    return "~" if rest == Path() else f"~/{rest}"
+
+
+def installation(prefix: Path, home: Path) -> Installation:
+    """The kind of the environment at ``prefix``, for the update key."""
+    if is_uv_tool(prefix):
+        return UvTool(installed_label())
+    return OtherInstall(home_relative(prefix, home))
 
 
 def find_uv(env: Mapping[str, str]) -> Path | None:

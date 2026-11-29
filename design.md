@@ -612,7 +612,7 @@ section 14b.
 | `o` | flip the on-load flag of the active profile (section 10a) |
 | `p` | open the profile list |
 | `?` | open the key table (box `Keys`) |
-| `U` | open the update prompt (section 14c, "Update from the TUI"); in an installation not made with `uv tool install` the message line shows `Update works only for an installation made with uv tool install` |
+| `U` | open the update prompt (section 14c, "Update from the TUI"); in an installation not made with `uv tool install` the message line shows `Not a uv tool install: <sys.prefix>` (section 14c) |
 | `W` | open the box `Save window` (section 14d); in a window not opened by `--open-window` the message line shows `Open the tool from the menu to save its window` |
 | `Q` | quit; `q` does nothing |
 
@@ -748,7 +748,7 @@ The screen layout is in section 14b. Message line texts:
 `Profile created: <file name>`, `Create failed: <message>`, `Name is empty`, `Profile renamed: <file name>`,
 `Rename failed: <message>`, `Moved to trash: <file name>`, `Delete failed: <message>`,
 `The active profile cannot be deleted`, `Default profile not set`,
-`Update works only for an installation made with uv tool install`, `Swap added: <label>`,
+`Not a uv tool install: <path>`, `Swap added: <label>`,
 `Swap renamed: <label>`, `Swap deleted: <label>`, `At most 9 swaps`, `Label is empty`,
 `Label already used: <label>`, `Window saved: <name>`, `Save window failed: <message>`,
 `At most 9 window presets`, `Open the tool from the menu to save its window`.
@@ -758,7 +758,7 @@ Each message has a tone (`Tone`), which sets its symbol and style on the message
 | Tone | Messages |
 |---|---|
 | `SUCCESS` (`✔`, green) | `Controller connected`, `Profile reloaded`, `Profile saved`, `Profile loaded`, `Default profile`, `Profile created`, `Profile renamed`, `Moved to trash`, `Swap added`, `Swap renamed`, `Swap deleted`, `Window saved` |
-| `ERROR` (`✖`, red) | `Controller disconnected` (both), `Cannot open`, `Reload failed`, `Save failed`, `No profile loaded`, `Load failed`, `Default failed`, `Create failed`, `Name is empty`, `Rename failed`, `Delete failed`, `The active profile cannot be deleted`, `Update works only for an installation made with uv tool install`, `At most 9 swaps`, `Label is empty`, `Label already used`, `Save window failed`, `At most 9 window presets`, `Open the tool from the menu to save its window`, the start message without a profile, `Profile ON` / `Profile OFF` with a notification error |
+| `ERROR` (`✖`, red) | `Controller disconnected` (both), `Cannot open`, `Reload failed`, `Save failed`, `No profile loaded`, `Load failed`, `Default failed`, `Create failed`, `Name is empty`, `Rename failed`, `Delete failed`, `The active profile cannot be deleted`, `Not a uv tool install`, `At most 9 swaps`, `Label is empty`, `Label already used`, `Save window failed`, `At most 9 window presets`, `Open the tool from the menu to save its window`, the start message without a profile, `Profile ON` / `Profile OFF` with a notification error |
 | `INFO` (no symbol) | the other messages, and no message |
 
 ## 14b. Screen layout
@@ -1152,7 +1152,9 @@ The installed version comes from the package metadata (`importlib.metadata`), th
 Without installed package metadata (the sources run without an installation) the version is `unknown`.
 
 Update from the TUI (key `U`): available when `sys.prefix` holds `uv-receipt.toml`, the file uv writes into
-the environment of a tool installed with `uv tool install`. The prompt shows the version label (`0.2.0
+the environment of a tool installed with `uv tool install`. Without that file `U` shows
+`Not a uv tool install: <sys.prefix>`, with the home directory shown as `~` (for example
+`~/Projekty/controller-layout-swapper/.venv`); a path longer than the message line ends with `…`. The prompt shows the version label (`0.2.0
 (dbd838a)`, section "Versions" below). `y` ends the TUI with an update request; then, after the clean-up of a
 quit (engine release, physical pad closed, virtual pad removed, notifier closed), the terminal shows:
 
@@ -1976,6 +1978,29 @@ def profile_file_name(name: str, taken: Collection[str], current: str | None) ->
 # tui.py
 COLOR_PAIRS: Mapping[int, tuple[int, int]]
 def style_attributes(*, colors: bool) -> Mapping[Style, tuple[int, int]]: ...   # (color pair, attribute bits)
+```
+
+### Stage 29a contracts
+
+```python
+# update.py
+@dataclass(frozen=True, slots=True)
+class UvTool:                     # uv-receipt.toml in the environment
+    version: str                  # installed_label()
+
+@dataclass(frozen=True, slots=True)
+class OtherInstall:               # no uv-receipt.toml
+    prefix: str                   # home_relative(prefix, home)
+
+type Installation = UvTool | OtherInstall
+
+def home_relative(path: Path, home: Path) -> str: ...      # "~", "~/<rest>", or str(path) outside home
+def installation(prefix: Path, home: Path) -> Installation: ...   # replaces update_version
+
+# app.py
+# Session(..., *, installation: Installation, window=None, windows=None)   replaces update_version
+# NOT_UV_TOOL = "Not a uv tool install"; U with OtherInstall(prefix) shows f"{NOT_UV_TOOL}: {prefix}"
+# __main__.main: Session(..., installation=installation(Path(sys.prefix), Path(os.path.expanduser("~"))))
 ```
 
 ### Stage 29 contracts
@@ -3036,6 +3061,13 @@ COLOR_PAIRS = {1: cyan, 2: green, 3: yellow, 4: red, 5: black on cyan}   # foreg
 - **AC169** End to end: `e`, `n`, RT, `As button`, Esc, `w` writes the entry into the file; RT 30 on the source
   pad comes out as 255 on the virtual pad, RT 10 as 0.
 
+### Stage 29a: path in the update message
+
+- **AC170** `U` in an installation without `uv-receipt.toml` shows `Not a uv tool install: <sys.prefix>`
+  (`ERROR`) and opens nothing; a path in the home directory starts with `~/`, the home directory itself is
+  `~`, a path outside it (also `/home/userx` for the home `/home/user`) is shown unchanged; with
+  `uv-receipt.toml` `U` opens the update prompt as in AC117.
+
 ## 20. Test list (stage 2)
 
 All unit tests.
@@ -3258,6 +3290,17 @@ nodes by polling with a deadline. They do not write `BTN_MODE`.
 | 149 | render profile line and overlays | unit | AC74 |
 | 150 | main: preparation, start profile, exit statuses | unit | AC75 |
 | 151 | end to end: default profile at start, switch, set default | e2e | AC76 |
+
+## 20w. Test list (stage 29a)
+
+| # | Test | Kind | AC |
+|---|---|---|---|
+| 300 | home_relative: in the home directory, the home directory, outside it, a directory next to it | unit | AC170 |
+| 301 | installation: UvTool with installed_label() with uv-receipt.toml, OtherInstall with `~/.venv` without it | unit (tmp_path) | AC170 |
+| 302 | session: U with OtherInstall shows `Not a uv tool install: ~/repo/.venv`; U with UvTool opens the prompt | unit | AC170 |
+| 303 | end to end: U in the development environment with HOME the parent of `sys.prefix` shows `✖ Not a uv tool install: ~/<name>` | e2e | AC170 |
+
+Existing tests change with the types: the session gets `installation` instead of `update_version`.
 
 ## 20v. Test list (stage 29)
 

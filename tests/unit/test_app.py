@@ -82,6 +82,7 @@ from controller_layout_swapper.profile import (
 )
 from controller_layout_swapper.profile_edit import ProfileState, SwapState
 from controller_layout_swapper.swaps import ALL_CONTROLS, control_name
+from controller_layout_swapper.update import Installation, OtherInstall, UvTool
 
 from .fakes import (
     FakeFinder,
@@ -94,6 +95,7 @@ from .fakes import (
 
 PAD_PATH = "/dev/input/event26"
 PROFILE_PATH = Path("/p/one-hand.toml")
+REPO_COPY = OtherInstall("~/repo/.venv")
 
 
 def make_profile(
@@ -149,7 +151,7 @@ class Harness:
         others: dict[Path, Profile | str] | None = None,
         start: StartProfile | None = None,
         default: Path | None = None,
-        update_version: str | None = None,
+        installation: Installation = REPO_COPY,
     ) -> None:
         self.profile = profile or make_profile(BUMPERS)
         self.store = FakeStore({PROFILE_PATH: self.profile} if start is None else {})
@@ -170,7 +172,7 @@ class Harness:
             self.finder,
             device_path,
             self.store,
-            update_version=update_version,
+            installation=installation,
         )
 
 
@@ -291,7 +293,14 @@ def test_after_a_disconnect_the_next_attempt_is_1000_ms_later() -> None:
     h = Harness()
     h.opener = FakeOpener({PAD_PATH: [h.pad, second]})
     h.session = Session(
-        Loaded(PROFILE_PATH, h.profile), h.sink, h.notifier, h.opener, h.finder, None, h.store
+        Loaded(PROFILE_PATH, h.profile),
+        h.sink,
+        h.notifier,
+        h.opener,
+        h.finder,
+        None,
+        h.store,
+        installation=REPO_COPY,
     )
     h.session.on_tick(0)
     h.pad.pending.append(Disconnected())
@@ -1149,40 +1158,40 @@ class TestDelete:
 
 
 VERSION = "0.2.0 (dbd838a)"
-NOT_UV_TOOL = "Update works only for an installation made with uv tool install"
+NOT_UV_TOOL = "Not a uv tool install: ~/repo/.venv"
 
 
 class TestUpdate:
     def test_u_opens_the_prompt_with_the_version(self) -> None:
-        h = Harness(update_version=VERSION)
+        h = Harness(installation=UvTool(VERSION))
         h.session.on_key(RequestUpdate(), 0)
         assert overlay_of(h) == UpdatePrompt(version=VERSION)
         assert h.session.update_requested is False
         assert h.session.quit_requested is False
 
     def test_y_requests_the_update_and_quits(self) -> None:
-        h = Harness(update_version=VERSION)
+        h = Harness(installation=UvTool(VERSION))
         h.session.on_key(RequestUpdate(), 0)
         h.session.on_key(ConfirmUpdate(), 0)
         assert h.session.update_requested is True
         assert h.session.quit_requested is True
 
     def test_close_keeps_the_tool_running(self) -> None:
-        h = Harness(update_version=VERSION)
+        h = Harness(installation=UvTool(VERSION))
         h.session.on_key(RequestUpdate(), 0)
         h.session.on_key(CloseOverlay(), 0)
         assert overlay_of(h) is None
         assert h.session.update_requested is False
         assert h.session.quit_requested is False
 
-    def test_without_an_update_version_the_message_is_shown(self) -> None:
-        h = Harness()
+    def test_outside_a_uv_tool_install_the_message_shows_its_path(self) -> None:
+        h = Harness(installation=REPO_COPY)
         h.session.on_key(RequestUpdate(), 0)
         assert overlay_of(h) is None
         assert (h.session.screen.message, h.session.screen.tone) == (NOT_UV_TOOL, Tone.ERROR)
 
     def test_the_prompt_blocks_other_keys_and_pad_input_works(self) -> None:
-        h = Harness(update_version=VERSION)
+        h = Harness(installation=UvTool(VERSION))
         h.session.on_tick(0)
         h.session.on_key(RequestUpdate(), 0)
         for action in (FlipMaster(), Quit(), OpenProfiles(), ConfirmDelete(), LoadSelected()):
@@ -1195,7 +1204,7 @@ class TestUpdate:
         assert h.sink.writes == [(press(Button.RB),)]
 
     def test_confirm_update_outside_the_prompt_does_nothing(self) -> None:
-        h = Harness(update_version=VERSION)
+        h = Harness(installation=UvTool(VERSION))
         h.session.on_key(ConfirmUpdate(), 0)
         h.session.on_key(OpenProfiles(), 0)
         h.session.on_key(ConfirmUpdate(), 0)
